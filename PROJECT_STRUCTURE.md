@@ -1,0 +1,190 @@
+# ReqPilot 项目目录设计
+
+## 1. 根目录
+
+本地路径：
+
+```text
+D:/开发/reqpilot
+```
+
+推荐目录：
+
+```text
+reqpilot/
+├── apps/
+│   ├── api/
+│   │   ├── main.py
+│   │   ├── dependencies.py
+│   │   ├── lifespan.py
+│   │   └── routers/
+│   │       ├── projects.py
+│   │       ├── documents.py
+│   │       ├── reviews.py
+│   │       ├── requirements.py
+│   │       ├── decisions.py
+│   │       └── evaluations.py
+│   └── web/
+│       ├── Home.py
+│       ├── api_client.py
+│       ├── components/
+│       │   ├── evidence_card.py
+│       │   ├── requirement_table.py
+│       │   ├── workflow_status.py
+│       │   └── decision_form.py
+│       └── pages/
+│           ├── 01_Project_Workspace.py
+│           ├── 02_Document_Manager.py
+│           ├── 03_AI_Requirement_Review.py
+│           ├── 04_Human_Review.py
+│           ├── 05_Requirement_Registry.py
+│           └── 06_Evaluation_Dashboard.py
+├── src/
+│   └── reqpilot/
+│       ├── core/
+│       ├── domain/
+│       │   ├── projects/
+│       │   ├── documents/
+│       │   ├── requirements/
+│       │   ├── reviews/
+│       │   └── decisions/
+│       ├── application/
+│       │   ├── dto/
+│       │   └── services/
+│       ├── ai/
+│       │   ├── graph/
+│       │   │   ├── state.py
+│       │   │   ├── builder.py
+│       │   │   ├── routing.py
+│       │   │   └── nodes/
+│       │   ├── models/
+│       │   │   ├── gateway.py
+│       │   │   ├── router.py
+│       │   │   └── providers/
+│       │   ├── retrieval/
+│       │   ├── prompts/
+│       │   ├── schemas/
+│       │   └── tools/
+│       └── infrastructure/
+│           ├── database/
+│           ├── vector/
+│           ├── parsers/
+│           ├── storage/
+│           └── observability/
+├── tests/
+│   ├── unit/
+│   ├── integration/
+│   └── e2e/
+├── evals/
+│   ├── datasets/
+│   ├── evaluators/
+│   └── run_evals.py
+├── alembic/
+├── data/
+│   ├── uploads/
+│   └── demo/
+├── docs/
+│   └── decisions/
+├── scripts/
+├── docker/
+├── CLAUDE.md
+├── PROJECT_BRIEF.md
+├── REQUIREMENTS.md
+├── ARCHITECTURE.md
+├── PROJECT_STRUCTURE.md
+├── AI_WORKFLOW.md
+├── MODEL_STRATEGY.md
+├── ROADMAP.md
+├── pyproject.toml
+├── uv.lock
+├── alembic.ini
+├── docker-compose.yml
+├── .env.example
+├── .gitignore
+└── Makefile
+```
+
+## 2. 依赖方向
+
+允许：
+
+```text
+apps → application → domain
+application → ai interfaces / infrastructure interfaces
+ai → domain types / model and retrieval interfaces
+infrastructure → domain repository interfaces / external SDKs
+```
+
+禁止：
+
+```text
+domain → FastAPI / Streamlit / LangGraph / Qdrant / provider SDK
+web → database / Qdrant / model API
+```
+
+## 3. 目录职责
+
+### `apps/api`
+
+HTTP 边界，只做路由、请求响应 DTO、依赖注入、身份和项目上下文入口，以及错误转换。
+
+### `apps/web`
+
+展示层，只通过 API Client 与后端交互。
+
+### `domain`
+
+业务规则核心，代码应尽可能纯净、可单元测试。
+
+### `application`
+
+实现用户用例，例如 CreateProject、UploadDocument、StartReview、SubmitHumanDecision 和 ExportReport。
+
+### `ai/graph`
+
+LangGraph 主流程。每个 Node 只做一件事。
+
+### `ai/models`
+
+统一封装 GLM-5.2、Embedding-3 和 Rerank API。Node 不得直接 import 智谱 SDK；生成模型 Provider 只保留 GLM 实现，但仍通过 ModelGateway 隔离业务代码。
+
+### `ai/retrieval`
+
+从用户意图到最终 Evidence 的完整检索链路。
+
+### `ai/prompts`
+
+Prompt 必须可追踪版本、与输出 Schema 对应，并有 Evaluation Case。
+
+### `ai/schemas`
+
+仅存放模型结构化输出 Schema，不与 ORM Model 混用。
+
+### `infrastructure/database`
+
+PostgreSQL、ORM 和 Repository 实现。
+
+### `infrastructure/vector`
+
+Qdrant Client、Collection 和索引实现。
+
+### `evals`
+
+评估 AI 质量，不等同于普通代码测试。
+
+## 4. 命名规则
+
+- Python 文件：`snake_case.py`
+- Class：`PascalCase`
+- Function / Variable：`snake_case`
+- Pydantic Schema：表达输出语义，例如 `RequirementExtractionResult`
+- ORM Model：表达数据库记录，例如 `RequirementRecord`
+- Domain Entity：表达业务实体，例如 `Requirement`
+- LangGraph Node：动词开头，例如 `retrieve_evidence`
+- Prompt：与 Node 或 Task 对应
+
+## 5. 初始化原则
+
+第一阶段只创建实际需要的目录和最小文件。
+
+不要一次生成全部空模块。每进入一个 Roadmap 阶段，再创建对应实现和测试，避免大量空壳。

@@ -1,0 +1,32 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: reqpilot-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-reqpilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_DB: ${POSTGRES_DB:-reqpilot}
+    ports:
+      - "5433:5432"
+    volumes:
+      - reqpilot_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:v1.18.3
+    container_name: reqpilot-qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - reqpilot_qdrant:/qdrant/storage
+    restart: unless-stopped
+
+volumes:
+  reqpilot_pgdata:
+  reqpilot_qdrant:

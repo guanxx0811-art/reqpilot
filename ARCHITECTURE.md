@@ -1,0 +1,283 @@
+# ReqPilot 技术架构
+
+## 1. 架构目标
+
+架构需要同时满足：
+
+- 快速完成可运行 Demo。
+- 清楚展示 AI 产品和工程能力。
+- 业务流程可控。
+- 模型和供应商可替换。
+- 支持证据追踪、HITL 和 Evaluation。
+- 不引入与 MVP 无关的分布式复杂度。
+
+因此采用：
+
+> Monorepo + 模块化单体 + LangGraph 状态工作流。
+
+## 2. 总体架构
+
+```text
+┌──────────────────────────────────────────────┐
+│                  Streamlit                   │
+│ Project / Documents / Review / HITL / Eval  │
+└──────────────────────┬───────────────────────┘
+                       │ HTTP / SSE
+┌──────────────────────▼───────────────────────┐
+│                    FastAPI                   │
+│ Routers / DTO / Dependency Injection        │
+└──────────────────────┬───────────────────────┘
+                       │
+┌──────────────────────▼───────────────────────┐
+│               Application Services           │
+│ Project / Document / Review / Evaluation     │
+└───────────────┬──────────────────┬───────────┘
+                │                  │
+┌───────────────▼────────────┐  ┌──▼────────────────────────┐
+│          Domain            │  │        LangGraph          │
+│ Entities / Policies        │  │ State / Nodes / Routing   │
+│ Lifecycle / Risk Rules     │  │ Interrupt / Checkpoint    │
+└───────────────┬────────────┘  └──┬──────────┬─────────────┘
+                │                  │          │
+┌───────────────▼──────────────────▼───┐  ┌───▼──────────────┐
+│            Infrastructure            │  │  Model Gateway   │
+│ PostgreSQL / Qdrant / Parsers        │  │    GLM-5.2       │
+│ Storage / Observability              │  │ Embed / Rerank    │
+└──────────────────────────────────────┘  └──────────────────┘
+```
+
+## 3. 为什么使用 LangGraph
+
+ReqPilot 的核心不是一个自由工具循环，而是确定性业务流程中嵌入 AI 判断：
+
+```text
+Parse
+→ Index
+→ Retrieve
+→ Extract
+→ Validate
+→ Compare
+→ Detect Issues
+→ Assess Risk
+→ Human Review
+→ Save
+→ Report
+```
+
+LangGraph 负责：
+
+- 显式 State。
+- 节点和条件路由。
+- 确定性步骤与 LLM 步骤混合。
+- Checkpoint。
+- 暂停和恢复。
+- Human-in-the-loop。
+- 节点级重试和可观测性。
+
+LangChain 可用于模型消息、Tool 抽象、供应商集成、Structured Output 辅助和部分 Retriever 组件，但不替代主业务流程。
+
+## 4. 模块职责
+
+### Streamlit
+
+负责页面、表单、工作流状态、证据卡片、人工审核和 Evaluation 图表。
+
+不得直接访问数据库、Qdrant 或模型 API。
+
+### FastAPI
+
+负责 API、参数校验、依赖注入、Application Service 调用、状态接口和统一错误响应。
+
+### Domain
+
+负责 Requirement 生命周期、风险策略、Decision 规则、业务枚举和不变量。
+
+Domain 不知道 LangGraph、Qdrant、FastAPI 或具体模型。
+
+### Application
+
+负责业务用例、事务边界、调用 Domain 与 Infrastructure，以及启动或恢复 ReviewRun。
+
+### AI Layer
+
+- `graph`：State、Node、Routing、Interrupt 和 Checkpoint。
+- `models`：Model Gateway、Provider Adapter、Fallback 和模型路由。
+- `retrieval`：Query Rewrite、Hybrid Search、Filter、Fusion、Rerank 和 Evidence Selection。
+- `prompts`：Prompt 模板和版本。
+- `schemas`：Pydantic 结构化输出。
+- `tools`：受控工具接口。
+
+### Infrastructure
+
+负责 PostgreSQL、Alembic、Qdrant、文档解析、文件存储、日志和 Metrics。
+
+## 5. 数据所有权
+
+### PostgreSQL：业务事实源
+
+保存：
+
+- Project。
+- Document。
+- ReviewRun。
+- Requirement。
+- RequirementVersion。
+- Evidence 元数据和引用。
+- Conflict。
+- Clarification。
+- Decision。
+- ActionItem。
+- ModelCall。
+- EvaluationCase。
+- EvaluationResult。
+- LangGraph Checkpoint。
+
+### Qdrant：可重建检索索引
+
+保存：
+
+- Chunk 文本。
+- Dense Vector。
+- Sparse Vector 或 BM25 索引。
+- Metadata Payload。
+- 文档定位信息。
+
+原则：
+
+- Qdrant 数据可从 PostgreSQL 和原始文件重建。
+- 正式 Requirement 和 Decision 不以 Qdrant 为事实源。
+- 所有检索强制过滤 `project_id`。
+
+### 文件存储
+
+MVP 使用：
+
+```text
+data/uploads/{project_id}/{document_id}/
+```
+
+未来可替换为 MinIO，不改变 Domain 和 Application 接口。
+
+## 6. 主要数据流
+
+### 文档入库
+
+```text
+Upload
+→ Store Original File
+→ Create Document Record
+→ Parse
+→ Normalize
+→ Chunk
+→ Embed
+→ Upsert Qdrant
+→ Mark Document Ready
+```
+
+### 需求评审
+
+```text
+Create ReviewRun
+→ Build Query
+→ Hybrid Retrieve
+→ Rerank
+→ Select Evidence
+→ Extract Candidates
+→ Validate Schema
+→ Compare History
+→ Detect Conflicts / Ambiguities
+→ Assess Risk
+→ HITL if required
+→ Save Requirements / Decisions
+→ Generate Report
+```
+
+## 7. 检索架构
+
+MVP 使用 Qdrant 原生 Hybrid Search：
+
+- Dense：语义相似。
+- Sparse / BM25：精确术语。
+- Payload Filter：项目、版本、文档类型和章节。
+- RRF 或等价融合。
+- `rerank-pro` 对候选结果重排。
+- Evidence Selector 控制传入 LLM 的最终证据。
+
+MVP 不同时维护 PostgreSQL Full-text Search，避免双套索引和融合逻辑。只有 Evaluation 证明有必要时再增加。
+
+## 8. 模型架构
+
+```text
+LangGraph Node
+→ ModelGateway
+→ ModelRouter
+→ Provider Adapter
+→ Model API
+```
+
+节点只声明角色：
+
+- `fast`
+- `standard`
+- `reasoning`
+- `embedding`
+- `rerank`
+
+其中 `fast`、`standard` 和 `reasoning` 全部映射到 `glm-5.2`，通过 Thinking、reasoning effort、超时和输出预算区分。`embedding` 使用 `embedding-3`，`rerank` 使用 `rerank-pro`。
+
+## 9. 文档模态边界
+
+GLM-5.2 是文本模型。文件解析流程负责从 PDF、DOCX、PPTX 和 XLSX 中提取文本、表格和定位信息。
+
+- 可提取文本的文档进入正常流程。
+- 扫描 PDF 和纯图片页面标记为 `needs_ocr`。
+- OCR 是可选基础设施，不属于第二个生成模型。
+- 没有可靠文本的页面不得生成正式业务结论。
+- MVP 不承诺图表、流程图和截图的视觉语义理解。
+
+## 10. 持久化和恢复
+
+- LangGraph 使用 PostgreSQL Checkpointer。
+- 每个 ReviewRun 使用独立 `thread_id`。
+- Interrupt 前状态必须持久化。
+- 恢复时验证用户、项目和 Run 的关联。
+- 节点重试必须幂等。
+- 已保存的正式 Requirement 不得重复创建。
+
+## 11. 可观测性
+
+每次节点执行记录：
+
+- `trace_id`
+- `review_run_id`
+- `node_name`
+- `model_role`
+- `provider`
+- `model_id`
+- `prompt_version`
+- `latency_ms`
+- `input_tokens`
+- `output_tokens`
+- `status`
+- `error_type`
+- `schema_valid`
+- `retry_count`
+
+MVP 可先使用结构化日志和 PostgreSQL 表，不强制引入第三方观测平台。
+
+## 12. 本地部署
+
+Docker Compose 服务：
+
+- `postgres`
+- `qdrant`
+- `api`
+- `web`
+
+开发阶段可以只用 Docker 启动基础设施，API 和 Web 分别本地启动。
+
+## 13. 明确不采用
+
+MVP 不采用微服务、消息队列、Celery、Kubernetes、Multi-Agent、Fine-tuning、独立 API Gateway、事件溯源和 CQRS。
+
+这些技术不会直接提升当前 Demo 对 AI 产品设计、工作流控制和质量评估的展示价值。
