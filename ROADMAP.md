@@ -2,10 +2,10 @@
 
 ## 当前状态
 
-- 当前阶段：Phase 0 已完成并验证，Phase 1 待开始。
+- 当前阶段：Phase 1 已完成并验证，Phase 2 待开始。
 - 本地目标目录：`D:/开发/reqpilot`
 - 已确定：产品定位、MVP 范围、总体架构、目录设计、AI 工作流，以及 GLM-5.2 单一生成模型策略。
-- 待执行：Phase 1 及后续阶段，待用户确认后实施；Git 仓库初始化仍待授权。
+- 待执行：Phase 2 及后续阶段，待用户确认后实施；Git 仓库已初始化（main 与 phase-1-data-foundation 分支）。
 - GitHub 发布材料：暂不生成，项目准备发布后单独处理。
 
 ## 状态定义
@@ -44,16 +44,25 @@
 
 ## Phase 1：业务领域和数据库
 
-- [ ] 定义 Project、Document、ReviewRun。
-- [ ] 定义 Requirement、RequirementVersion、Evidence。
-- [ ] 定义 Issue、Decision、ActionItem。
-- [ ] 建立 Repository 接口和 SQLAlchemy Model。
-- [ ] 配置 Alembic。
-- [ ] 创建首个 Migration；数据库 schema 变更前需要用户确认。
-- [ ] 实现项目和文档基础 API。
-- [ ] 编写 Domain 和 Repository 测试。
+- [x] 定义 Project、Document、DocumentVersion 领域实体（`@dataclass(slots=True)`）。
+- [x] 建立 Repository 协议与 SQLAlchemy ORM Model（3 个，ORM 不充当 Domain Entity）。
+- [x] 配置 Alembic（env.py 从配置读 URL，不写密码）。
+- [x] 创建首个 Migration（projects、documents、document_versions），已验证 up/down/up。
+- [x] 实现 Project、Document、DocumentVersion 基础 API（同步 SQLAlchemy）。
+- [x] 编写 Domain、Repository、约束、Migration、API 与 project_id 隔离测试。
 
 完成标准：核心对象可以创建、查询和更新；项目隔离有测试；Migration 可执行和回滚。
+
+注：ReviewRun、Requirement、RequirementVersion、Evidence、Issue、Decision、ActionItem 等对象延后到对应 Phase，Phase 1 不实现。
+
+提交前缺陷修复与最终全量验证（已完成）：
+
+- API PATCH omitted/null 行为已验证：未提供字段保持原值，`description: null` 与空白串清空为 None，`name`/`title` 的 null 与空白返回 422。
+- 父资源软删除隔离已验证：Project 软删除后其 Document 与 DocumentVersion 的增查改删统一 404；Document 软删除后其 Version 访问统一 404；跨项目访问统一 404。
+- PATCH/Create Schema 已设 `extra="forbid"`，`id`/`project_id`/`created_at`/`updated_at`/`deleted_at` 等额外字段返回 422。
+- PostgreSQL 约束与并发版本号已验证：`document_versions_document_id_version_number_unique` 违反转为 ConflictError；复合外键与 CHECK 约束原样抛 IntegrityError；两线程并发创建版本经 SELECT FOR UPDATE + max+1 + UNIQUE 兜底严格得到 [1, 2]。
+- 开发库 Migration 0001 已应用：`alembic current` 为 `0001 (head)`，开发库含 `projects`、`documents`、`document_versions`、`alembic_version` 四张表。
+- 最终全量质量门通过：`uv sync --locked` 成功，`ruff check .`、`ruff format --check .`、`mypy src apps` 均通过，`pytest -q` 共 156 passed、零 warning；ORM metadata 仅三张业务表；Alembic 仅 revision 0001。
 
 ## Phase 2：文档上传、解析和 Qdrant
 
@@ -149,4 +158,4 @@
 
 ## 下一步
 
-Phase 0 已完成并验证。下一步进入 Phase 1（业务领域和数据库），待用户确认后开始；不提前实现后续业务模块。
+Phase 1 已完成并验证（含提交前缺陷修复与最终全量质量门，156 passed、零 warning）。下一步进入 Phase 2（文档上传、解析和 Qdrant），待用户确认后开始；不提前实现后续业务模块。Git 提交仍保持待授权状态。

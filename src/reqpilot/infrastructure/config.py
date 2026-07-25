@@ -1,0 +1,45 @@
+"""应用配置，从环境变量或 .env 读取。"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """运行时配置。"""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    postgres_user: str = "reqpilot"
+    postgres_password: str = "changeme"
+    postgres_db: str = "reqpilot"
+    postgres_host: str = "localhost"
+    postgres_port: int = 5433
+
+    @property
+    def database_url(self) -> str:
+        """业务数据库同步连接 URL。"""
+        return (
+            f"postgresql+psycopg://{self.postgres_user}:{self.postgres_password}"
+            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+        )
+
+    @property
+    def admin_database_url(self) -> str:
+        """管理连接 URL，连 postgres 库用于创建/删除测试库。"""
+        return (
+            f"postgresql+psycopg://{self.postgres_user}:{self.postgres_password}"
+            f"@{self.postgres_host}:{self.postgres_port}/postgres"
+        )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """返回单例 Settings。"""
+    return Settings()

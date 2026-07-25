@@ -7,6 +7,10 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
     "streamlit>=1.40",
+    "sqlalchemy>=2.0.51",
+    "psycopg[binary]>=3.2",
+    "alembic>=1.18.5",
+    "pydantic-settings>=2.14.2",
 ]
 
 [build-system]

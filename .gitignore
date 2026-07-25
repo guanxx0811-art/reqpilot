@@ -36,3 +36,4 @@ Thumbs.db
 .claude/settings.local.json
 .claude/projects/
 .claude/worktrees/
+.claude/

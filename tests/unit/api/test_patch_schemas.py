@@ -1,0 +1,80 @@
+"""PATCH Schema 的 omitted/null 字段语义测试，不连接数据库。"""
+
+from __future__ import annotations
+
+import pytest
+
+from apps.api.schemas.document import DocumentUpdate
+from apps.api.schemas.project import ProjectUpdate
+
+
+def test_project_update_omitted_fields_not_in_fields_set() -> None:
+    payload = ProjectUpdate()
+    assert payload.model_fields_set == set()
+    assert payload.name is None
+    assert payload.description is None
+    assert payload.status is None
+
+
+def test_project_update_explicit_null_description_in_fields_set() -> None:
+    payload = ProjectUpdate.model_validate({"description": None})
+    assert "description" in payload.model_fields_set
+    assert payload.description is None
+
+
+def test_project_update_explicit_null_name_in_fields_set() -> None:
+    payload = ProjectUpdate.model_validate({"name": None})
+    assert "name" in payload.model_fields_set
+    assert payload.name is None
+
+
+def test_project_update_blank_description_normalized_to_none() -> None:
+    payload = ProjectUpdate.model_validate({"description": "   "})
+    assert "description" in payload.model_fields_set
+    assert payload.description is None
+
+
+def test_project_update_name_trimmed() -> None:
+    payload = ProjectUpdate.model_validate({"name": "  new  "})
+    assert payload.name == "new"
+
+
+def test_project_update_blank_name_rejected() -> None:
+    with pytest.raises(ValueError):
+        ProjectUpdate.model_validate({"name": "   "})
+
+
+def test_project_update_partial_only_provided_in_fields_set() -> None:
+    payload = ProjectUpdate.model_validate({"status": "archived"})
+    assert payload.model_fields_set == {"status"}
+    assert "name" not in payload.model_fields_set
+    assert "description" not in payload.model_fields_set
+
+
+def test_document_update_omitted_fields_not_in_fields_set() -> None:
+    payload = DocumentUpdate()
+    assert payload.model_fields_set == set()
+
+
+def test_document_update_explicit_null_description_in_fields_set() -> None:
+    payload = DocumentUpdate.model_validate({"description": None})
+    assert "description" in payload.model_fields_set
+    assert payload.description is None
+
+
+def test_document_update_blank_description_normalized_to_none() -> None:
+    payload = DocumentUpdate.model_validate({"description": "   "})
+    assert "description" in payload.model_fields_set
+    assert payload.description is None
+
+
+def test_document_update_title_trimmed() -> None:
+    payload = DocumentUpdate.model_validate({"title": "  new  "})
+    assert payload.title == "new"
+
+
+def test_document_update_partial_only_provided_in_fields_set() -> None:
+    payload = DocumentUpdate.model_validate({"title": "new"})
+    assert payload.model_fields_set == {"title"}
+    assert "description" not in payload.model_fields_set
+    assert "status" not in payload.model_fields_set
