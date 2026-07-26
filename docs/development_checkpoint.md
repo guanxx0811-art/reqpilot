@@ -108,8 +108,10 @@ Commit 顺序（旧 → 新）：`76d7a33` → `387b437` → `031492d` → `7eec
 
 - Phase 3 进行中，B1/B2/B3/B4/B5 已完成；Phase 2 完成基线 `965572b`。
 - 真实 Qdrant 集成、摄入 E2E、故障恢复、项目隔离与最终全量质量门均通过（Phase 2）。
-- B5 质量门：ruff check / format --check 通过；mypy src apps 101 source files 通过；
-  定向单测 221 passed；Qdrant 集成 6 passed。
+- B5 质量门：ruff check / format --check 通过；mypy src apps 103 source files 通过；
+  定向单测 235 passed；Qdrant 集成 6 passed。
+- B5 验收加固完成（父提交 8feb539）：错误分级修正、adapter 拆分、防御性校验补齐、
+  3xx/4xx/retry 行为修正、flaky 测试修复、dependency wiring 测试补齐。
 
 ## B4 完成状态
 
@@ -174,6 +176,19 @@ Commit 顺序（旧 → 新）：`76d7a33` → `387b437` → `031492d` → `7eec
   - Retrieval API、Eval Dataset、Precision/Recall、E2E（B6）。
   - Phase 4 通用 chat/structured generation/tool calling/model routing。
   - B4 `min_score` 阈值校准（当前 `None`，需在 B6 evaluation 阶段按 rerank score 量纲校准）。
+
+## B5 验收加固（父提交 8feb539）
+
+- 新增 `ModelInvalidOutputError` 与 `RerankInputLimitError`，与 `ModelProtocolError` 明确区分。
+- Query Rewrite：`ModelInvalidOutputError`（空白/超长）可降级；`ModelProtocolError`（JSON 损坏/schema 不匹配）fail-closed。
+- Rerank：`RerankInputLimitError`（query/doc 超限）可降级；`ValidationError`（project 混入/duplicate chunk_id）fail-closed；`ModelProtocolError`（index 损坏/非有限 score）fail-closed。
+- Orchestrator 仅对 `ModelTransientError`/`ModelRateLimitError`/`ModelInvalidOutputError`（rewrite）和 `RerankInputLimitError`（rerank）降级。
+- Adapter 拆分为 `ZhipuQueryRewriteGateway` 与 `ZhipuRerankGateway`，共享私有 `_ZhipuHttpClient`。
+- Rerank adapter 防御性校验：超限时立即抛 `RerankInputLimitError`，不创建 HTTP client。
+- HTTP 状态：302/307 fail-closed；200-299 才解析 JSON；`max_retries=N` → N+1 次尝试。
+- B4 测试 `test_selector_with_rrf_dedup_and_budget` 改用固定 UUID（20 次连续稳定）。
+- Dependency wiring 测试：8 passed。
+- 质量门：ruff/format/mypy 103 source files 通过；定向单测 235 passed；Qdrant 集成 6 passed。
 
 ## 已验证能力
 

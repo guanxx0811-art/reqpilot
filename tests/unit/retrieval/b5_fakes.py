@@ -7,9 +7,11 @@ from uuid import UUID, uuid4
 from reqpilot.domain.errors import (
     ModelAuthenticationError,
     ModelConfigurationError,
+    ModelInvalidOutputError,
     ModelProtocolError,
     ModelRateLimitError,
     ModelTransientError,
+    RerankInputLimitError,
 )
 from reqpilot.domain.retrieval import RerankScore, ScoredChunk
 
@@ -42,7 +44,10 @@ def _scored(
 
 
 class FakeQueryRewriteGateway:
-    """确定性 fake QueryRewriteGateway。"""
+    """确定性 fake QueryRewriteGateway。
+
+    可模拟 transient / invalid-output / auth / config / protocol / rate-limit。
+    """
 
     def __init__(
         self,
@@ -53,6 +58,7 @@ class FakeQueryRewriteGateway:
         fail_auth: bool = False,
         fail_config: bool = False,
         fail_rate_limit: bool = False,
+        fail_invalid_output: bool = False,
     ) -> None:
         self.result = result
         self.fail_transient = fail_transient
@@ -60,6 +66,7 @@ class FakeQueryRewriteGateway:
         self.fail_auth = fail_auth
         self.fail_config = fail_config
         self.fail_rate_limit = fail_rate_limit
+        self.fail_invalid_output = fail_invalid_output
         self.calls: list[str] = []
 
     def rewrite_query(self, text: str) -> str:
@@ -74,9 +81,10 @@ class FakeQueryRewriteGateway:
             raise ModelConfigurationError("fake config")
         if self.fail_rate_limit:
             raise ModelRateLimitError("fake rate limit")
+        if self.fail_invalid_output:
+            raise ModelInvalidOutputError("fake invalid output")
         if self.result is not None:
             return self.result
-        # 默认行为：大幅改善原查询
         return f"optimized: {text}"
 
 
@@ -86,7 +94,11 @@ class FakeQueryRewriteGateway:
 
 
 class FakeRerankGateway:
-    """确定性 fake RerankGateway，可配置各种异常与损坏场景。"""
+    """确定性 fake RerankGateway。
+
+    可模拟 transient / auth / config / protocol / input-limit / rate-limit，
+    以及数据损坏场景（重复/缺失/未知 index、非法 score）。
+    """
 
     def __init__(
         self,
@@ -97,7 +109,7 @@ class FakeRerankGateway:
         fail_auth: bool = False,
         fail_config: bool = False,
         fail_rate_limit: bool = False,
-        # 损坏场景
+        fail_input_limit: bool = False,
         duplicate_index: bool = False,
         missing_index: bool = False,
         unknown_index: bool = False,
@@ -109,6 +121,7 @@ class FakeRerankGateway:
         self.fail_auth = fail_auth
         self.fail_config = fail_config
         self.fail_rate_limit = fail_rate_limit
+        self.fail_input_limit = fail_input_limit
         self.duplicate_index = duplicate_index
         self.missing_index = missing_index
         self.unknown_index = unknown_index
@@ -127,6 +140,8 @@ class FakeRerankGateway:
             raise ModelConfigurationError("fake config")
         if self.fail_rate_limit:
             raise ModelRateLimitError("fake rate limit")
+        if self.fail_input_limit:
+            raise RerankInputLimitError("fake input limit")
 
         n = len(documents)
         if self.duplicate_index:
@@ -141,5 +156,4 @@ class FakeRerankGateway:
         if self._scores is not None:
             return [RerankScore(index=i, relevance_score=s) for i, s in enumerate(self._scores)]
 
-        # 默认：逆序分数
         return [RerankScore(index=i, relevance_score=1.0 - i * 0.1) for i in range(n)]

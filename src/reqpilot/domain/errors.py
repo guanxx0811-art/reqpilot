@@ -101,3 +101,17 @@ class ModelRateLimitError(ModelTransientError):
 
 class ModelProtocolError(ModelGatewayError):
     """JSON 结构非法、schema 不匹配、index 不一致等协议错误。"""
+
+
+class ModelInvalidOutputError(ModelGatewayError):
+    """模型 HTTP 协议正常，但业务输出不可使用。
+
+    仅用于：rewritten_query 空白或超长。不用于 JSON 解析失败或 schema 不匹配。
+    """
+
+
+class RerankInputLimitError(ModelGatewayError):
+    """Rerank 输入超过配置限制——仅用于 query/文档数量/文档长度超限。
+
+    不用于 project_id 不一致、duplicate chunk_id、响应损坏。
+    """

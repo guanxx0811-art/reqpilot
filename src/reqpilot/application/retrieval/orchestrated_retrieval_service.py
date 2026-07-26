@@ -13,9 +13,10 @@ from reqpilot.application.retrieval.rerank_service import RerankService
 from reqpilot.application.retrieval.retrieval_service import RetrievalService
 from reqpilot.domain.errors import (
     ModelConfigurationError,
-    ModelProtocolError,
+    ModelInvalidOutputError,
     ModelRateLimitError,
     ModelTransientError,
+    RerankInputLimitError,
 )
 from reqpilot.domain.retrieval import (
     DegradationCode,
@@ -64,10 +65,10 @@ class OrchestratedRetrievalService:
         except (ModelTransientError, ModelRateLimitError) as e:
             logger.warning("Query Rewrite transient failure, fallback: %s", e)
             degradations.append(DegradationCode.QUERY_REWRITE_TRANSIENT_FAILURE)
-        except ModelProtocolError as e:
+        except ModelInvalidOutputError as e:
             logger.warning("Query Rewrite invalid output, fallback: %s", e)
             degradations.append(DegradationCode.QUERY_REWRITE_INVALID_OUTPUT)
-        # auth/config errors propagate (fail-closed)
+        # auth/config/protocol errors propagate (fail-closed)
 
         # --- 2. Retrieval ---
         effective_rq = RetrievalQuery(
@@ -106,20 +107,15 @@ class OrchestratedRetrievalService:
             ranked = self._rerank_service.rerank(effective_query, query.project_id, rrf_chunks)
             rerank_applied = True
             selector_input = [reranked_to_scored(rc) for rc in ranked]
-        except ModelTransientError as e:
+        except (ModelTransientError, ModelRateLimitError) as e:
             logger.warning("Rerank transient failure, fallback: %s", e)
             degradations.append(DegradationCode.RERANK_TRANSIENT_FAILURE)
             selector_input = rrf_chunks
-        except ModelRateLimitError as e:
-            logger.warning("Rerank rate limited, fallback: %s", e)
-            degradations.append(DegradationCode.RERANK_TRANSIENT_FAILURE)
-            selector_input = rrf_chunks
-        except ModelConfigurationError as e:
-            # 输入限制超限 → 降级
+        except RerankInputLimitError as e:
             logger.warning("Rerank input limit, fallback: %s", e)
             degradations.append(DegradationCode.RERANK_INPUT_LIMIT)
             selector_input = rrf_chunks
-        # auth/protocol errors propagate (fail-closed)
+        # auth/config/protocol/validation errors propagate (fail-closed)
 
         # --- 6. Evidence Selection ---
         evidence: list[EvidenceCandidate] = self._evidence_selector.select(selector_input)

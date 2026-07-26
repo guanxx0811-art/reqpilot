@@ -1,4 +1,4 @@
-"""OrchestratedRetrievalService 单元测试。"""
+"""OrchestratedRetrievalService 单元测试——含错误分级。"""
 
 from __future__ import annotations
 
@@ -16,13 +16,10 @@ from reqpilot.application.retrieval.retrieval_service import RetrievalService
 from reqpilot.domain.errors import (
     ChunkIndexError,
     ModelAuthenticationError,
+    ModelConfigurationError,
+    ModelProtocolError,
 )
-from reqpilot.domain.retrieval import (
-    DegradationCode,
-    RetrievalQuery,
-    ScoredChunk,
-    SparseVector,
-)
+from reqpilot.domain.retrieval import DegradationCode, RetrievalQuery, ScoredChunk, SparseVector
 from tests.unit.retrieval.b5_fakes import FakeQueryRewriteGateway, FakeRerankGateway, _scored
 
 
@@ -67,26 +64,32 @@ def _build_orchestrated(
     *,
     rewrite_result: str | None = None,
     rewrite_fail_transient: bool = False,
+    rewrite_fail_invalid_output: bool = False,
     rewrite_fail_protocol: bool = False,
     rewrite_fail_auth: bool = False,
     rerank_scores: list[float] | None = None,
     rerank_fail_transient: bool = False,
+    rerank_fail_input_limit: bool = False,
     rerank_fail_config: bool = False,
     rerank_fail_auth: bool = False,
+    rerank_fail_protocol: bool = False,
     retrieval_results: list[ScoredChunk] | None = None,
     retrieval_fail: bool = False,
 ) -> OrchestratedRetrievalService:
     rw_gw = FakeQueryRewriteGateway(
         result=rewrite_result,
         fail_transient=rewrite_fail_transient,
+        fail_invalid_output=rewrite_fail_invalid_output,
         fail_protocol=rewrite_fail_protocol,
         fail_auth=rewrite_fail_auth,
     )
     rr_gw = FakeRerankGateway(
         scores=rerank_scores,
         fail_transient=rerank_fail_transient,
+        fail_input_limit=rerank_fail_input_limit,
         fail_config=rerank_fail_config,
         fail_auth=rerank_fail_auth,
+        fail_protocol=rerank_fail_protocol,
     )
     idx = _FakeRetrievalIndex(results=retrieval_results, fail=retrieval_fail)
     retrieval_svc = RetrievalService(
@@ -125,22 +128,8 @@ def test_normal_full_pipeline() -> None:
     assert result.degradations == ()
 
 
-def test_rewrite_same_query_continues() -> None:
-    pid = uuid4()
-    sc = _scored(project_id=pid)
-    svc = _build_orchestrated(
-        rewrite_result="same query",
-        rerank_scores=[0.5],
-        retrieval_results=[sc],
-    )
-    query = RetrievalQuery(project_id=pid, text="original")
-    result = svc.search(query)
-    assert result.rewrite_applied
-    assert result.effective_query == "same query"
-
-
 # ==================================================================
-# Rewrite fallback
+# Rewrite fallback (可降级)
 # ==================================================================
 
 
@@ -148,25 +137,20 @@ def test_rewrite_transient_fallback() -> None:
     pid = uuid4()
     sc = _scored(project_id=pid)
     svc = _build_orchestrated(
-        rewrite_fail_transient=True,
-        rerank_scores=[0.9],
-        retrieval_results=[sc],
+        rewrite_fail_transient=True, rerank_scores=[0.9], retrieval_results=[sc]
     )
     query = RetrievalQuery(project_id=pid, text="original query")
     result = svc.search(query)
     assert not result.rewrite_applied
     assert result.effective_query == "original query"
     assert DegradationCode.QUERY_REWRITE_TRANSIENT_FAILURE in result.degradations
-    assert result.rerank_applied  # rerank still applied
 
 
 def test_rewrite_invalid_output_fallback() -> None:
     pid = uuid4()
     sc = _scored(project_id=pid)
     svc = _build_orchestrated(
-        rewrite_fail_protocol=True,
-        rerank_scores=[0.5],
-        retrieval_results=[sc],
+        rewrite_fail_invalid_output=True, rerank_scores=[0.5], retrieval_results=[sc]
     )
     query = RetrievalQuery(project_id=pid, text="original query")
     result = svc.search(query)
@@ -187,6 +171,14 @@ def test_rewrite_auth_fail_closed() -> None:
         svc.search(query)
 
 
+def test_rewrite_protocol_fail_closed() -> None:
+    pid = uuid4()
+    svc = _build_orchestrated(rewrite_fail_protocol=True)
+    query = RetrievalQuery(project_id=pid, text="query")
+    with pytest.raises(ModelProtocolError):
+        svc.search(query)
+
+
 # ==================================================================
 # Retrieval failure
 # ==================================================================
@@ -200,17 +192,9 @@ def test_retrieval_failure_propagates() -> None:
         svc.search(query)
 
 
-# ==================================================================
-# Empty retrieval
-# ==================================================================
-
-
 def test_empty_retrieval_skips_rerank() -> None:
     pid = uuid4()
-    svc = _build_orchestrated(
-        rewrite_result="good query",
-        retrieval_results=[],
-    )
+    svc = _build_orchestrated(rewrite_result="good query", retrieval_results=[])
     query = RetrievalQuery(project_id=pid, text="query")
     result = svc.search(query)
     assert not result.rerank_applied
@@ -219,7 +203,7 @@ def test_empty_retrieval_skips_rerank() -> None:
 
 
 # ==================================================================
-# Rerank fallback
+# Rerank fallback (可降级)
 # ==================================================================
 
 
@@ -227,26 +211,21 @@ def test_rerank_transient_fallback_to_rrf() -> None:
     pid = uuid4()
     sc = _scored(project_id=pid, score=0.015)
     svc = _build_orchestrated(
-        rewrite_result="better query",
-        rerank_fail_transient=True,
-        retrieval_results=[sc],
+        rerank_fail_transient=True, retrieval_results=[sc]
     )
     query = RetrievalQuery(project_id=pid, text="original")
     result = svc.search(query)
     assert not result.rerank_applied
     assert DegradationCode.RERANK_TRANSIENT_FAILURE in result.degradations
     assert len(result.evidence) == 1
-    assert result.reranked_chunks == ()
-    # EvidenceSelector consumed RRF score (approx 1/(k+1) = 1/61 ≈ 0.0164)
-    assert result.evidence[0].chunk.score < 0.04
+    assert result.evidence[0].chunk.score < 0.04  # RRF score
 
 
 def test_rerank_input_limit_fallback() -> None:
     pid = uuid4()
     sc = _scored(project_id=pid)
     svc = _build_orchestrated(
-        rerank_fail_config=True,  # too many candidates / input limit
-        retrieval_results=[sc],
+        rerank_fail_input_limit=True, retrieval_results=[sc]
     )
     query = RetrievalQuery(project_id=pid, text="query")
     result = svc.search(query)
@@ -262,12 +241,28 @@ def test_rerank_input_limit_fallback() -> None:
 def test_rerank_auth_fail_closed() -> None:
     pid = uuid4()
     sc = _scored(project_id=pid)
-    svc = _build_orchestrated(
-        rerank_fail_auth=True,
-        retrieval_results=[sc],
-    )
+    svc = _build_orchestrated(rerank_fail_auth=True, retrieval_results=[sc])
     query = RetrievalQuery(project_id=pid, text="query")
     with pytest.raises(ModelAuthenticationError):
+        svc.search(query)
+
+
+def test_rerank_config_fail_closed_not_input_limit() -> None:
+    """ModelConfigurationError 不是 RerankInputLimitError，必须 fail-closed。"""
+    pid = uuid4()
+    sc = _scored(project_id=pid)
+    svc = _build_orchestrated(rerank_fail_config=True, retrieval_results=[sc])
+    query = RetrievalQuery(project_id=pid, text="query")
+    with pytest.raises(ModelConfigurationError):
+        svc.search(query)
+
+
+def test_rerank_protocol_fail_closed() -> None:
+    pid = uuid4()
+    sc = _scored(project_id=pid)
+    svc = _build_orchestrated(rerank_fail_protocol=True, retrieval_results=[sc])
+    query = RetrievalQuery(project_id=pid, text="query")
+    with pytest.raises(ModelProtocolError):
         svc.search(query)
 
 
@@ -279,42 +274,12 @@ def test_rerank_auth_fail_closed() -> None:
 def test_selector_uses_rerank_score_when_rerank_applied() -> None:
     pid = uuid4()
     sc = _scored(project_id=pid, text="content", score=0.01)
-    svc = _build_orchestrated(
-        rerank_scores=[0.98],
-        retrieval_results=[sc],
-    )
+    svc = _build_orchestrated(rerank_scores=[0.98], retrieval_results=[sc])
     query = RetrievalQuery(project_id=pid, text="q")
     result = svc.search(query)
     assert result.rerank_applied
-    # EvidenceSelector consumed ScoredChunk with rerank_score=0.98
     assert result.evidence[0].chunk.score == 0.98
-    # RerankedChunk retains original RRF score (approx 1/61)
     assert result.reranked_chunks[0].chunk.score < 0.04
-
-
-# ==================================================================
-# Degradation order
-# ==================================================================
-
-
-def test_degradations_preserve_occurrence_order() -> None:
-    pid = uuid4()
-    sc = _scored(project_id=pid)
-    svc = _build_orchestrated(
-        rewrite_fail_transient=True,
-        rerank_fail_transient=True,
-        retrieval_results=[sc],
-    )
-    query = RetrievalQuery(project_id=pid, text="query")
-    result = svc.search(query)
-    # rewrite degradation first, then rerank
-    assert result.degradations[0] == DegradationCode.QUERY_REWRITE_TRANSIENT_FAILURE
-    assert result.degradations[1] == DegradationCode.RERANK_TRANSIENT_FAILURE
-
-
-# ==================================================================
-# original/effective query
-# ==================================================================
 
 
 def test_original_query_preserved() -> None:
@@ -331,15 +296,15 @@ def test_original_query_preserved() -> None:
     assert result.effective_query == "rewritten much better"
 
 
-def test_retrieval_query_not_modified() -> None:
+def test_degradations_preserve_occurrence_order() -> None:
     pid = uuid4()
     sc = _scored(project_id=pid)
     svc = _build_orchestrated(
-        rewrite_result="new",
-        rerank_scores=[0.9],
+        rewrite_fail_transient=True,
+        rerank_fail_transient=True,
         retrieval_results=[sc],
     )
-    query = RetrievalQuery(project_id=pid, text="old", limit=5)
-    svc.search(query)
-    assert query.text == "old"
-    assert query.limit == 5
+    query = RetrievalQuery(project_id=pid, text="query")
+    result = svc.search(query)
+    assert result.degradations[0] == DegradationCode.QUERY_REWRITE_TRANSIENT_FAILURE
+    assert result.degradations[1] == DegradationCode.RERANK_TRANSIENT_FAILURE

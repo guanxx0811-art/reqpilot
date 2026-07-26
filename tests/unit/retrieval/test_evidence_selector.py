@@ -900,7 +900,10 @@ class TestIntegrationWithRRF:
                 page_number=1,
             )
 
-        cid_a, cid_b, cid_c = uuid4(), uuid4(), uuid4()
+        # 使用固定 UUID 确保 tie-break 确定性：str(cid_a) < str(cid_b)
+        cid_a = UUID("00000000-0000-0000-0000-000000000001")
+        cid_b = UUID("00000000-0000-0000-0000-000000000002")
+        cid_c = UUID("00000000-0000-0000-0000-000000000003")
         # RRF 已按 chunk_id 去重，所以这里不会有同一 chunk_id 出现两次
         # 但 Selector 的二次去重处理相同 (version + position + text) 的不同 chunk
         dense = [_rrf_chunk(cid_a, 0, "hello world", 0.95)]
@@ -909,6 +912,7 @@ class TestIntegrationWithRRF:
         fused = reciprocal_rank_fusion(dense, sparse, rrf_k=60, limit=10)
 
         # cid_a 和 cid_b 有相同 version + position + text → Selector 应去重
+        # 两者 RRF score 相同，tie-break 按 chunk_id 字符串升序 → cid_a 保留
         sel = EvidenceSelector(max_items=5, max_chars=500)
         evidence = sel.select(fused)
         assert len(evidence) == 2  # hello world 只保留一个 + unique

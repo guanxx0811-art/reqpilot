@@ -154,33 +154,44 @@ def build_sparse_backfill_service() -> SparseBackfillService:
 # ------------------------------------------------------------------ #
 
 
-def build_model_gateway() -> object:
-    """返回同时实现 QueryRewriteGateway 与 RerankGateway 的智谱网关。
-
-    构造时不联网。
-    """
-    from reqpilot.infrastructure.model.zhipu_model_gateway import ZhipuModelGateway
+def build_query_rewrite_gateway() -> object:
+    """返回 ZhipuQueryRewriteGateway——构造时不联网。"""
+    from reqpilot.infrastructure.model.zhipu_query_rewrite_gateway import (
+        ZhipuQueryRewriteGateway,
+    )
 
     settings = get_settings()
-    return ZhipuModelGateway(
-        chat_endpoint=settings.zai_chat_endpoint,
-        rerank_endpoint=settings.zai_rerank_endpoint,
+    return ZhipuQueryRewriteGateway(
+        endpoint=settings.zai_chat_endpoint,
         api_key=settings.zai_api_key,
-        chat_model=settings.model_fast,
-        rerank_model=settings.model_rerank,
+        model=settings.model_fast,
         timeout=settings.model_timeout_seconds,
         max_retries=settings.model_max_retries,
         rewrite_max_chars=settings.query_rewrite_max_chars,
-        rerank_max_query_chars=settings.rerank_max_query_chars,
-        rerank_max_documents=settings.rerank_max_documents,
-        rerank_max_document_chars=settings.rerank_max_document_chars,
+    )
+
+
+def build_rerank_gateway() -> object:
+    """返回 ZhipuRerankGateway——构造时不联网。"""
+    from reqpilot.infrastructure.model.zhipu_rerank_gateway import ZhipuRerankGateway
+
+    settings = get_settings()
+    return ZhipuRerankGateway(
+        endpoint=settings.zai_rerank_endpoint,
+        api_key=settings.zai_api_key,
+        model=settings.model_rerank,
+        timeout=settings.model_timeout_seconds,
+        max_retries=settings.model_max_retries,
+        max_query_chars=settings.rerank_max_query_chars,
+        max_documents=settings.rerank_max_documents,
+        max_document_chars=settings.rerank_max_document_chars,
     )
 
 
 def build_query_rewriter() -> object:
     from reqpilot.application.retrieval.query_rewriter import QueryRewriter
 
-    gw = build_model_gateway()
+    gw = build_query_rewrite_gateway()
     return QueryRewriter(gw)  # type: ignore[arg-type]
 
 
@@ -188,7 +199,7 @@ def build_rerank_service() -> object:
     from reqpilot.application.retrieval.rerank_service import RerankService
 
     settings = get_settings()
-    gw = build_model_gateway()
+    gw = build_rerank_gateway()
     return RerankService(
         gw,  # type: ignore[arg-type]
         max_query_chars=settings.rerank_max_query_chars,

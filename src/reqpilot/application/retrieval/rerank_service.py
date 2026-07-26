@@ -10,7 +10,11 @@ from collections.abc import Sequence
 from uuid import UUID
 
 from reqpilot.application.ports.model_gateway import RerankGateway
-from reqpilot.domain.errors import ModelConfigurationError
+from reqpilot.domain.errors import (
+    ModelProtocolError,
+    RerankInputLimitError,
+    ValidationError,
+)
 from reqpilot.domain.retrieval import RerankedChunk, RerankScore, ScoredChunk
 
 logger = logging.getLogger(__name__)
@@ -100,11 +104,11 @@ class RerankService:
         seen: set[UUID] = set()
         for sc in candidates:
             if sc.project_id != project_id:
-                raise ModelConfigurationError(
+                raise ValidationError(
                     f"candidate project_id 不一致: 期望 {project_id}，实际 {sc.project_id}"
                 )
             if sc.chunk_id in seen:
-                raise ModelConfigurationError(f"candidate chunk_id 重复: {sc.chunk_id}")
+                raise ValidationError(f"candidate chunk_id 重复: {sc.chunk_id}")
             seen.add(sc.chunk_id)
 
     def _validate_limits(self, query: str, candidates: Sequence[ScoredChunk]) -> None:
@@ -120,16 +124,16 @@ class RerankService:
                     f"{len(sc.text)} > {self._max_document_chars}"
                 )
         if issues:
-            raise ModelConfigurationError("; ".join(issues))
+            raise RerankInputLimitError("; ".join(issues))
 
     @staticmethod
     def _validate_scores(scores: list[RerankScore], expected: int) -> None:
         if len(scores) != expected:
-            raise ModelConfigurationError(
+            raise ModelProtocolError(
                 f"rerank 返回数量不符: 期望 {expected}，实际 {len(scores)}"
             )
         idx_list = [s.index for s in scores]
         if len(set(idx_list)) != len(idx_list):
-            raise ModelConfigurationError("rerank 返回 index 重复")
+            raise ModelProtocolError("rerank 返回 index 重复")
         if set(idx_list) != set(range(expected)):
-            raise ModelConfigurationError("rerank 返回 index 不完整")
+            raise ModelProtocolError("rerank 返回 index 不完整")
