@@ -1,0 +1,62 @@
+"""SqlAlchemyUnitOfWork：每实例一个 Session，commit/rollback 在此完成。"""
+
+from __future__ import annotations
+
+from types import TracebackType
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from reqpilot.infrastructure.database.repositories.document_chunk_repository import (
+    SqlAlchemyChunkRepository,
+)
+from reqpilot.infrastructure.database.repositories.document_version_repository import (
+    SqlAlchemyDocumentVersionRepository,
+)
+
+
+class SqlAlchemyUnitOfWork:
+    """同步短事务工作单元；Repository 共享同一 Session。"""
+
+    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+        self._session_factory = session_factory
+        self._session: Session | None = None
+        self._document_versions: SqlAlchemyDocumentVersionRepository | None = None
+        self._chunks: SqlAlchemyChunkRepository | None = None
+
+    def __enter__(self) -> SqlAlchemyUnitOfWork:
+        self._session = self._session_factory()
+        assert self._session is not None
+        self._document_versions = SqlAlchemyDocumentVersionRepository(self._session)
+        self._chunks = SqlAlchemyChunkRepository(self._session)
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        if self._session is not None:
+            self._session.rollback()
+            self._session.close()
+            self._session = None
+            self._document_versions = None
+            self._chunks = None
+
+    @property
+    def document_versions(self) -> SqlAlchemyDocumentVersionRepository:
+        assert self._document_versions is not None
+        return self._document_versions
+
+    @property
+    def chunks(self) -> SqlAlchemyChunkRepository:
+        assert self._chunks is not None
+        return self._chunks
+
+    def commit(self) -> None:
+        assert self._session is not None
+        self._session.commit()
+
+    def rollback(self) -> None:
+        assert self._session is not None
+        self._session.rollback()

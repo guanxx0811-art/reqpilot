@@ -11,7 +11,12 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from reqpilot.domain.errors import StorageConflictError, StorageWriteFailedError, ValidationError
+from reqpilot.domain.errors import (
+    StorageConflictError,
+    StoragePathViolationError,
+    StorageWriteFailedError,
+    ValidationError,
+)
 from reqpilot.infrastructure.storage.local_file_storage import (
     LocalFileStorage,
     normalize_pasted_text,
@@ -224,3 +229,40 @@ def test_no_tmp_residue_after_publish_failure(
     if version_dir.exists():
         residue = [p for p in version_dir.iterdir() if p.name.endswith(".tmp")]
         assert residue == []
+
+
+# ---- read_bytes ----
+
+
+def test_read_bytes_returns_stored_content(tmp_path: Path) -> None:
+    storage = _make(tmp_path)
+    pid, did, vid = _ids()
+    result = storage.store_file(
+        project_id=pid, document_id=did, version_id=vid, ext="txt", data=b"hello"
+    )
+    assert storage.read_bytes(result.relative_path) == b"hello"
+
+
+def test_read_bytes_rejects_absolute_path(tmp_path: Path) -> None:
+    storage = _make(tmp_path)
+    with pytest.raises(StoragePathViolationError):
+        storage.read_bytes(str(tmp_path / "storage" / "x.txt"))
+
+
+def test_read_bytes_rejects_traversal(tmp_path: Path) -> None:
+    storage = _make(tmp_path)
+    with pytest.raises(StoragePathViolationError):
+        storage.read_bytes("../secret.txt")
+
+
+def test_read_bytes_missing_file(tmp_path: Path) -> None:
+    storage = _make(tmp_path)
+    with pytest.raises(StorageWriteFailedError):
+        storage.read_bytes("missing.txt")
+
+
+def test_read_bytes_error_excludes_absolute_path(tmp_path: Path) -> None:
+    storage = _make(tmp_path)
+    with pytest.raises(StorageWriteFailedError) as exc:
+        storage.read_bytes("missing.txt")
+    assert str(tmp_path) not in str(exc.value)

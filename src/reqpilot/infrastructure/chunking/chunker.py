@@ -5,13 +5,10 @@ from __future__ import annotations
 from uuid import UUID
 
 from reqpilot.application.ingestion.models import Chunk, ParsedDocument, make_chunk_id
+from reqpilot.application.ports.chunker import ChunkingError
 
 #: 边界字符优先级：换行、句号、问号、感叹号、分号、空格。
 _BOUNDARY_CHARS = frozenset("\n。？！；; ")
-
-
-class ChunkingError(Exception):
-    """切分过程遇到无法生成非空片段的纯空白区间。"""
 
 
 class Chunker:

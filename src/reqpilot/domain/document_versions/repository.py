@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -72,4 +73,41 @@ class DocumentVersionRepository(Protocol):
         document_id: UUID,
         version_id: UUID,
         expected_processing_token: UUID | None = None,
+    ) -> DocumentVersion: ...
+
+    def get_by_version_id(self, version_id: UUID) -> DocumentVersion | None: ...
+
+    # B4 摄入编排：claim/复合转换使用条件 CAS，返回是否成功；不提交事务。
+    def claim_for_ingestion(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+        new_processing_token: UUID,
+        stale_before: datetime,
+    ) -> bool: ...
+
+    def complete_parse_and_begin_index(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+        expected_processing_token: UUID,
+    ) -> bool: ...
+
+    def claim_for_index_retry(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+        new_processing_token: UUID,
+        stale_before: datetime,
+    ) -> bool: ...
+
+    def complete_parse_needs_ocr(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+        expected_processing_token: UUID,
     ) -> DocumentVersion: ...

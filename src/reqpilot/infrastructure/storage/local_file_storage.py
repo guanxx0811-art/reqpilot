@@ -71,6 +71,25 @@ class LocalFileStorage:
         target = self._target_path(project_id, document_id, version_id, "txt")
         return self._atomic_write(target, data)
 
+    def read_bytes(self, storage_path: str) -> bytes:
+        """按 locator 读取源快照 bytes，拒绝绝对路径与路径穿越。"""
+        target = self._resolve_locator(storage_path)
+        try:
+            return target.read_bytes()
+        except FileNotFoundError:
+            raise StorageWriteFailedError("来源快照不存在") from None
+        except OSError:
+            raise StorageWriteFailedError("来源快照读取失败") from None
+
+    def _resolve_locator(self, storage_path: str) -> Path:
+        """校验 locator 并解析为 storage_root 内的绝对路径。"""
+        if not storage_path or not storage_path.strip() or os.path.isabs(storage_path):
+            raise StoragePathViolationError("非法 storage locator")
+        target = (self._root / storage_path).resolve()
+        if os.path.commonpath([self._root, target]) != str(self._root):
+            raise StoragePathViolationError("非法 storage locator")
+        return target
+
     def _validate_ext(self, ext: str) -> None:
         """校验扩展名：非空、不含路径片段、在白名单内。"""
         if (

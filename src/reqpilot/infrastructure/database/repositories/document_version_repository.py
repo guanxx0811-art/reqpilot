@@ -235,6 +235,109 @@ class SqlAlchemyDocumentVersionRepository:
         self._session.flush()
         return _to_entity(record)
 
+    # ---- B4 摄入编排方法 ----
+
+    def get_by_version_id(self, version_id: UUID) -> DocumentVersion | None:
+        stmt = select(DocumentVersionRecord).where(DocumentVersionRecord.id == version_id)
+        record = self._session.execute(stmt).scalar_one_or_none()
+        return _to_entity(record) if record else None
+
+    def claim_for_ingestion(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+        new_processing_token: UUID,
+        stale_before: datetime,
+    ) -> bool:
+        record = self._get_for_update(project_id, document_id, version_id)
+        parse_status = ParseStatus(record.parse_status)
+        if parse_status in (ParseStatus.PENDING, ParseStatus.FAILED, ParseStatus.NEEDS_OCR):
+            if record.index_status != IndexStatus.NOT_INDEXED.value:
+                return False
+            record.parse_status = ParseStatus.PARSING.value
+            record.processing_token = new_processing_token
+            record.processing_started_at = datetime.now(UTC)
+            record.parse_error = None
+            self._session.flush()
+            return True
+        if parse_status is ParseStatus.PARSING and self._is_stale(record, stale_before):
+            record.processing_token = new_processing_token
+            record.processing_started_at = datetime.now(UTC)
+            self._session.flush()
+            return True
+        return False
+
+    def complete_parse_and_begin_index(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+        expected_processing_token: UUID,
+    ) -> bool:
+        record = self._get_for_update(project_id, document_id, version_id)
+        if record.processing_token != expected_processing_token:
+            return False
+        if record.parse_status != ParseStatus.PARSING.value:
+            return False
+        if record.index_status != IndexStatus.NOT_INDEXED.value:
+            return False
+        record.parse_status = ParseStatus.READY.value
+        record.index_status = IndexStatus.INDEXING.value
+        record.processing_started_at = datetime.now(UTC)
+        record.parse_error = None
+        self._session.flush()
+        return True
+
+    def claim_for_index_retry(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+        new_processing_token: UUID,
+        stale_before: datetime,
+    ) -> bool:
+        record = self._get_for_update(project_id, document_id, version_id)
+        if record.parse_status != ParseStatus.READY.value:
+            return False
+        index_status = IndexStatus(record.index_status)
+        if index_status in (IndexStatus.NOT_INDEXED, IndexStatus.FAILED):
+            record.index_status = IndexStatus.INDEXING.value
+            record.processing_token = new_processing_token
+            record.processing_started_at = datetime.now(UTC)
+            record.index_error = None
+            self._session.flush()
+            return True
+        if index_status is IndexStatus.INDEXING and self._is_stale(record, stale_before):
+            record.processing_token = new_processing_token
+            record.processing_started_at = datetime.now(UTC)
+            self._session.flush()
+            return True
+        return False
+
+    def complete_parse_needs_ocr(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+        expected_processing_token: UUID,
+    ) -> DocumentVersion:
+        record = self._get_for_update(project_id, document_id, version_id)
+        self._assert_token(record, expected_processing_token)
+        assert_parse_transition(ParseStatus(record.parse_status), ParseStatus.NEEDS_OCR)
+        record.parse_status = ParseStatus.NEEDS_OCR.value
+        record.index_status = IndexStatus.NOT_INDEXED.value
+        record.processing_token = None
+        record.processing_started_at = None
+        record.parse_error = None
+        self._session.flush()
+        return _to_entity(record)
+
+    @staticmethod
+    def _is_stale(record: DocumentVersionRecord, stale_before: datetime) -> bool:
+        started = record.processing_started_at
+        return started is not None and started < stale_before
+
     # ---- 内部辅助 ----
 
     def _get_for_update(

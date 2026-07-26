@@ -49,3 +49,10 @@ class FileStorage(Protocol):
     ) -> StoredSource:
         """规范化 pasted_text 并落盘为 {version_id}.txt。"""
         ...
+
+    def read_bytes(self, storage_path: str) -> bytes:
+        """按数据库保存的不透明 locator 读取源快照 bytes。
+
+        storage_path 为相对 storage_root 的 locator，不得为绝对路径或含 ``..``。
+        """
+        ...
