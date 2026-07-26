@@ -115,3 +115,17 @@ class RerankInputLimitError(ModelGatewayError):
 
     不用于 project_id 不一致、duplicate chunk_id、响应损坏。
     """
+
+
+class ModelSchemaValidationError(ModelGatewayError):
+    """供应商响应可解析，但不符合调用方要求的 Pydantic output_schema。
+
+    与 ModelProtocolError 区分：
+    - ModelProtocolError：HTTP 响应结构损坏、非 JSON、envelope 错误。
+    - ModelSchemaValidationError：得到有效 JSON 对象，但 Pydantic 校验失败
+      （extra field、missing field、字段类型错误、业务 validator 失败）。
+
+    与 ModelInvalidOutputError 区分：
+    - ModelInvalidOutputError：保留现有 Query Rewrite 业务内容不可用语义，
+      表示模型输出在业务上无效（空白、超长等），而非 schema 不匹配。
+    """

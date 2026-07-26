@@ -1,13 +1,17 @@
-"""Phase 3 B5 模型网关窄端口。
+"""Phase 3 B5 模型网关窄端口 + Phase 4 通用结构化生成端口。
 
-QueryRewriteGateway 与 RerankGateway 是独立窄 Protocol。
-基础设施可由一个类同时实现两者，但 application service 按窄端口注入。
+QueryRewriteGateway 与 RerankGateway 是独立窄 Protocol（保持不变）。
+ModelGateway 是 Phase 4 新增的通用结构化生成端口。
 """
 
 from __future__ import annotations
 
-from typing import Protocol
+from collections.abc import Sequence
+from typing import Protocol, TypeVar
 
+from pydantic import BaseModel
+
+from reqpilot.domain.modeling.types import ModelCallContext, ModelMessage, ModelRole
 from reqpilot.domain.retrieval.model_types import RerankScore
 
 
@@ -36,5 +40,42 @@ class RerankGateway(Protocol):
 
         空 documents 时 application 层不应调用本方法。
         协议非法、index 不一致时抛项目错误。
+        """
+        ...
+
+
+# ------------------------------------------------------------------ #
+# Phase 4：通用结构化生成端口
+# ------------------------------------------------------------------ #
+
+ModelOutputT = TypeVar("ModelOutputT", bound=BaseModel)
+
+
+class ModelGateway(Protocol[ModelOutputT]):
+    """通用结构化生成端口——不绑定查询改写或重排等具体任务。
+
+    调用方通过 role（fast/standard/reasoning）声明推理预算，
+    通过 output_schema 声明期望的 Pydantic 输出结构。
+
+    不包含：
+    - streaming
+    - tool/function calling
+    - provider routing
+    - temperature / max_tokens / thinking（由 role + infrastructure config 决定）
+    - 自由文本生成（generate_text）
+    """
+
+    def generate_structured(
+        self,
+        *,
+        role: ModelRole,
+        messages: Sequence[ModelMessage],
+        output_schema: type[ModelOutputT],
+        context: ModelCallContext,
+    ) -> ModelOutputT:
+        """发送消息到模型，返回通过 output_schema 验证的实例。
+
+        返回前必须执行 Pydantic 校验。校验失败抛 ModelSchemaValidationError。
+        协议/网络错误抛 ModelGatewayError 子类。
         """
         ...

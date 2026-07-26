@@ -253,6 +253,32 @@ Commit 顺序（旧 → 新）：`76d7a33` → `387b437` → `031492d` → `7eec
 15. **External real-model tests 未运行**。
 16. **Phase 4 未开始**。
 
+## Phase 4 开始
+
+Phase 4 工作分支：`phase-4-model-gateway`，从 `5d75cb9` 创建。
+
+## P4-B1 完成状态（provider-neutral ModelGateway 契约）
+
+- 新增 `src/reqpilot/domain/modeling/`：
+  - `ModelRole`（StrEnum：FAST/STANDARD/REASONING）。
+  - `ModelMessageRole`（StrEnum：SYSTEM/USER/ASSISTANT，不含 tool）。
+  - `ModelMessage`（frozen slots dataclass：role + content，provider-neutral）。
+  - `ModelCallContext`（frozen slots dataclass：trace_id + operation + prompt_version + project_id）。
+- `ModelSchemaValidationError` 新增到 `domain/errors.py`，与 `ModelProtocolError` 和 `ModelInvalidOutputError` 明确区分。
+- `ModelGateway` Protocol 新增到 `application/ports/model_gateway.py`：
+  - `generate_structured(role, messages, output_schema, context) → ModelOutputT`。
+  - `QueryRewriteGateway` 与 `RerankGateway` 保持不变。
+- `tests/fakes/model_gateway.py`：确定性 `FakeModelGateway`，记录每次调用，支持预配置 result/error，类型不匹配抛 `ModelSchemaValidationError`。
+- 单元测试：`tests/unit/modeling/test_model_types.py`（37 passed）+ `tests/unit/modeling/test_model_gateway_contract.py`（17 passed）。
+- 质量门：ruff check、format check、mypy src apps（113 source files）通过；定向 pytest 197 passed（含 B5/B6 回归）。
+- 尚未实现：
+  - Zhipu structured generation adapter（P4-B2）。
+  - 模型调用日志记录。
+  - 真实 GLM-5.2 structured output 联调。
+  - reasoning effort / thinking 等 HTTP 参数核实。
+  - 未新增数据库表、API route、依赖或 uv.lock 变更。
+  - 未开始 LangGraph 或 Phase 5。
+
 ## 已验证能力
 
 - DocumentVersion 状态机、`processing_token` 与 Migration 0002 schema（up/down/up）。

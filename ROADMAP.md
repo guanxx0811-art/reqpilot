@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-- 当前阶段：Phase 3 进行中（Hybrid Retrieval）。
+- 当前阶段：Phase 4 进行中（Model Gateway 和结构化输出，P4-B1 已完成）。
 - 本地目标目录：`D:/开发/reqpilot`
 - Phase 2 完成基线 commit：`965572b`（分支 `phase-2-ingestion-foundation`，B1–B6 全部提交，最终全量质量门通过）。
 - Phase 3 工作分支：`phase-3-hybrid-retrieval`，从 `965572b` 创建。
@@ -154,13 +154,13 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 
 ## Phase 4：Model Gateway 和结构化输出
 
-- [ ] 定义 ModelGateway。
+- [-] 定义 ModelGateway。——P4-B1 已完成 provider-neutral 契约。
 - [ ] 实现单一 GLM Provider，并统一接入 `glm-5.2`。
-- [ ] 实现 GLM-5.2 的角色参数配置，包括 fast、standard 和 reasoning。
+- [-] 实现 GLM-5.2 的角色参数配置，包括 fast、standard 和 reasoning。——ModelRole 已定义；HTTP 参数未实现。
 - [ ] 实现超时、有限重试和错误标准化。
-- [ ] 实现 Pydantic Structured Output。
+- [-] 实现 Pydantic Structured Output。——端口已定义，ModelSchemaValidationError 已就位；provider 实现待 P4-B2。
 - [ ] 记录模型调用信息。
-- [ ] 编写 Mock 和最小真实调用测试。
+- [-] 编写 Mock 和最小真实调用测试。——deterministic FakeModelGateway 已完成；真实调用待 P4-B2。
 
 ## Phase 5：LangGraph 需求评审流程
 
@@ -222,4 +222,4 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 
 ## 下一步
 
-Phase 2 完成基线 commit `965572b`。Phase 3 B1–B6 已全部完成并验收加固。B6 主体提交 `19b5142`，加固提交待提交。Phase 4 尚未开始。已知后续风险保留：孤儿源文件清理策略、Qdrant 清理失败重试机制、不可达的 needs_ocr 旧索引清理场景、32-bit hash collision 低概率风险、backfill 无持久化 sparse-ready 状态、真实模型联调未执行。External real-model tests 未运行。Git 提交仍保持待授权状态。
+Phase 2 完成基线 commit `965572b`。Phase 3 已全部完成。Phase 4 P4-B1 已完成（provider-neutral ModelGateway 契约）。P4-B2 待实现（Zhipu structured generation adapter）。
