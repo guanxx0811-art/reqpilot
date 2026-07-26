@@ -17,6 +17,7 @@ import hashlib
 import math
 import re
 import unicodedata
+from collections.abc import Callable
 
 from reqpilot.domain.errors import SparseEncodingError
 from reqpilot.domain.retrieval import SparseVector
@@ -122,7 +123,7 @@ class LexicalSparseEncoder:
     当前 b=0（无文档长度归一化），Qdrant IDF modifier 负责 collection 级 IDF。
     """
 
-    def __init__(self, *, k1: float = 1.2) -> None:
+    def __init__(self, *, k1: float = 1.2, _hasher: Callable[[str], int] | None = None) -> None:
         if not isinstance(k1, float | int) or isinstance(k1, bool):
             raise ValueError("k1 必须为数值")
         if not math.isfinite(float(k1)):
@@ -130,6 +131,7 @@ class LexicalSparseEncoder:
         if k1 <= 0:
             raise ValueError("k1 必须 > 0")
         self._k1 = float(k1)
+        self._hasher = _hasher if _hasher is not None else _term_index
 
     @property
     def k1(self) -> float:
@@ -153,6 +155,6 @@ class LexicalSparseEncoder:
         all_tokens = latin + han
         if not all_tokens:
             return SparseVector(indices=(), values=())
-        term_indices = [(t, _term_index(t)) for t in all_tokens]
+        term_indices = [(t, self._hasher(t)) for t in all_tokens]
         _check_collisions(term_indices)
         return _aggregate(term_indices, k1=self._k1, is_query=is_query)

@@ -58,7 +58,7 @@ class SparseBackfillService:
             uow.commit()
 
         if not chunk_ids:
-            return 0
+            raise NotFoundError(f"version {document_version_id} 无 chunks，无法回填")
 
         # --- 事务外：encoding ---
         sparse_vectors = self._sparse_encoder.encode_documents(chunk_texts)

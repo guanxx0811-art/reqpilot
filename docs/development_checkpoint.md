@@ -77,7 +77,7 @@
 - 实现 `SparseBackfillService`：为既有 dense-only Chunk 补充 sparse vector。
   - Session 在事务内读取 chunks 后关闭，事务外 encoding + 写入。
   - 整批空向量验证通过后才写 Qdrant。
-  - 重复执行幂等。
+  - 重复执行幂等；无 chunks 时抛 NotFoundError（不返回 0）。
   - 不修改 ParseStatus/IndexStatus/PostgreSQL chunks。
 - 已知限制：
   - 32-bit hashing vocabulary 存在跨文档低概率 collision 风险。

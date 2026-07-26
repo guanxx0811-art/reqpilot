@@ -6,6 +6,7 @@ import math
 
 import pytest
 
+from reqpilot.domain.errors import SparseEncodingError
 from reqpilot.infrastructure.retrieval.lexical_sparse_encoder import (
     LexicalSparseEncoder,
     _normalize,
@@ -172,3 +173,82 @@ def test_pure_punctuation_document() -> None:
     out = _encoder().encode_documents(["???", "hello"])
     assert out[0].is_empty
     assert not out[1].is_empty
+
+
+# --- Phase 3 加固：跨进程稳定性 ---
+
+_SP_TEXTS = [
+    "ReqPilot V2",
+    "需求分析",
+    "hello hello world",
+]
+
+
+@pytest.mark.parametrize("text", _SP_TEXTS)
+def test_query_cross_process_stable(text: str) -> None:
+    """同一文本在不同 PYTHONHASHSEED 进程中产生相同 sparse vector。"""
+    import subprocess
+    import sys
+
+    code = (
+        "from reqpilot.infrastructure.retrieval.lexical_sparse_encoder "
+        "import LexicalSparseEncoder; "
+        "enc = LexicalSparseEncoder(); "
+        f"sv = enc.encode_query({text!r}); "
+        "print(repr((tuple(sv.indices), tuple(sv.values))))"
+    )
+    env = {"PYTHONHASHSEED": "12345"}
+    r1 = subprocess.check_output(
+        [sys.executable, "-c", code], env={**__import__("os").environ, **env}, text=True
+    )
+    env2 = {"PYTHONHASHSEED": "67890"}
+    r2 = subprocess.check_output(
+        [sys.executable, "-c", code], env={**__import__("os").environ, **env2}, text=True
+    )
+    assert r1.strip() == r2.strip()
+
+
+@pytest.mark.parametrize("text", _SP_TEXTS)
+def test_document_cross_process_stable(text: str) -> None:
+    """同一文档文本在不同进程产生相同 sparse vector。"""
+    import subprocess
+    import sys
+
+    code = (
+        "from reqpilot.infrastructure.retrieval.lexical_sparse_encoder "
+        "import LexicalSparseEncoder; "
+        "enc = LexicalSparseEncoder(); "
+        f"sv = enc.encode_documents([{text!r}])[0]; "
+        "print(repr((tuple(sv.indices), tuple(sv.values))))"
+    )
+    env = {"PYTHONHASHSEED": "12345"}
+    r1 = subprocess.check_output(
+        [sys.executable, "-c", code], env={**__import__("os").environ, **env}, text=True
+    )
+    env2 = {"PYTHONHASHSEED": "67890"}
+    r2 = subprocess.check_output(
+        [sys.executable, "-c", code], env={**__import__("os").environ, **env2}, text=True
+    )
+    assert r1.strip() == r2.strip()
+
+
+# --- Phase 3 加固：真实 collision 测试 ---
+
+
+def _fake_hasher_same(t: str) -> int:
+    """注入 hasher：所有 token 映射到 index 42。"""
+    return 42
+
+
+def test_collision_detected_in_query() -> None:
+    """不同 token 映射到相同 index → SparseEncodingError。"""
+    enc = LexicalSparseEncoder(_hasher=_fake_hasher_same)
+    with pytest.raises(SparseEncodingError, match="collision"):
+        enc.encode_query("hello world")
+
+
+def test_collision_detected_in_document() -> None:
+    """文档编码中不同 token collision → SparseEncodingError。"""
+    enc = LexicalSparseEncoder(_hasher=_fake_hasher_same)
+    with pytest.raises(SparseEncodingError, match="collision"):
+        enc.encode_documents(["alpha beta"])

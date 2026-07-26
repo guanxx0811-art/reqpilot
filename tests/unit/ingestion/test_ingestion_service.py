@@ -375,7 +375,9 @@ class _FakeChunkIndex:
 
 
 class _FakeSparseEncoder:
-    def __init__(self, *, error: Exception | None = None, empty_indices: set[int] | None = None) -> None:
+    def __init__(
+        self, *, error: Exception | None = None, empty_indices: set[int] | None = None
+    ) -> None:
         self.error = error
         self.empty_indices: set[int] = empty_indices or set()
         self.encode_documents_calls: list[list[str]] = []
@@ -463,7 +465,9 @@ def _build(
         sparse_encoder=sp_encoder,
         sparse_vector_writer=sp_writer,
     )
-    return _Deps(svc, version_repo, chunk_repo, storage, provider, chunker, sp_encoder, sp_writer, emb, idx)
+    return _Deps(
+        svc, version_repo, chunk_repo, storage, provider, chunker, sp_encoder, sp_writer, emb, idx
+    )
 
 
 def test_process_version_success() -> None:
@@ -689,7 +693,7 @@ def test_sparse_writer_called_after_dense_upsert() -> None:
     d.svc.process_version(version.id)
     # sparse writer 应在 upsert 之后调用
     order = d.idx.call_order
-    up_idx = order.index("upsert")
+    assert "upsert" in order
     assert d.sparse_writer.calls
 
 

@@ -1,11 +1,12 @@
 """Phase 3 B3 混合检索真实集成测试。
 
-使用真实 PostgreSQL + 真实 Qdrant + FakeEmbeddingGateway + FakeSparseEncoder。
+使用真实 Qdrant + FakeEmbeddingGateway / FakeSparseEncoder（基于 hashlib，跨进程稳定）。
 不调用真实外部 API。每测试使用唯一 reqpilot_test_<hex> collection。
 """
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterator
 from uuid import UUID, uuid4
 
@@ -27,6 +28,11 @@ VECTOR_SIZE = 4
 EMBED_DIM = VECTOR_SIZE
 
 
+def _stable_hash(text: str) -> int:
+    """SHA-256 稳定哈希，跨进程相同输入产生相同输出。"""
+    return int.from_bytes(hashlib.sha256(text.encode("utf-8")).digest()[:8], "little")
+
+
 # --- deterministic dense embedding ---
 class _DetEmbed:
     def embed(self, texts: list[str]) -> list[list[float]]:
@@ -34,7 +40,7 @@ class _DetEmbed:
             return []
         out: list[list[float]] = []
         for t in texts:
-            h = hash(t) & 0xFFFFFFFF
+            h = _stable_hash(t)
             v: list[float] = []
             for i in range(EMBED_DIM):
                 v.append(float((h >> (i * 8)) & 0xFF) / 255.0)
@@ -42,7 +48,7 @@ class _DetEmbed:
         return out
 
 
-# --- deterministic sparse encoder ---
+# --- deterministic sparse encoder (hashlib-based) ---
 class _DetSparseEncoder:
     def encode_documents(self, texts: list[str]) -> list[SparseVector]:
         result: list[SparseVector] = []
@@ -57,7 +63,7 @@ class _DetSparseEncoder:
         tokens = text.casefold().split()
         indices: list[int] = []
         for t in tokens:
-            idx = abs(hash(f"det-{t}")) & 0x7FFFFFFF
+            idx = _stable_hash(f"det-{t}") & 0x7FFFFFFF
             indices.append(idx)
         indices = sorted(set(indices))
         return SparseVector(indices=indices, values=[1.0] * len(indices))
@@ -120,6 +126,32 @@ def index(qdrant_client: QdrantClient, collection_name: str) -> QdrantChunkIndex
     )
     idx.ensure_collection()
     return idx
+
+
+# --- 默认 collection 保护 ---
+
+DEFAULT_COL = "reqpilot_chunks"
+
+
+@pytest.fixture(autouse=True)
+def _guard_default_collection(
+    qdrant_client: QdrantClient, request: pytest.FixtureRequest
+) -> Iterator[None]:
+    """验证测试不创建/删除/修改默认 reqpilot_chunks collection。"""
+    existed_before = qdrant_client.collection_exists(DEFAULT_COL)
+    count_before: int | None = None
+    if existed_before:
+        count_before = qdrant_client.count(DEFAULT_COL, exact=True).count
+    yield
+    exists_after = qdrant_client.collection_exists(DEFAULT_COL)
+    if existed_before:
+        assert exists_after, f"默认 collection {DEFAULT_COL} 被删除"
+        count_after = qdrant_client.count(DEFAULT_COL, exact=True).count
+        assert count_after == count_before, (
+            f"默认 collection {DEFAULT_COL} point count 变化: {count_before} → {count_after}"
+        )
+    else:
+        assert not exists_after, f"默认 collection {DEFAULT_COL} 被意外创建"
 
 
 # --- tests ---

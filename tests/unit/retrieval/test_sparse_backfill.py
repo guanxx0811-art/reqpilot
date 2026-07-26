@@ -92,12 +92,21 @@ class _FakeUoW:
 
 
 class _FakeSparseEncoder:
-    def __init__(self, *, fail: bool = False, empty_for: set[int] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        fail: bool = False,
+        empty_for: set[int] | None = None,
+        uow: _FakeUoW | None = None,
+    ) -> None:
         self.fail = fail
         self.empty_for = empty_for or set()
+        self._uow = uow
         self.encode_documents_calls: list[list[str]] = []
 
     def encode_documents(self, texts: list[str]) -> list[SparseVector]:
+        if self._uow is not None and not self._uow.closed:
+            raise AssertionError("encoder 被调用时 Session 尚未关闭")
         self.encode_documents_calls.append(list(texts))
         if self.fail:
             raise SparseEncodingError("fail")
@@ -114,11 +123,14 @@ class _FakeSparseEncoder:
 
 
 class _FakeSparseVectorWriter:
-    def __init__(self, *, fail: bool = False) -> None:
+    def __init__(self, *, fail: bool = False, uow: _FakeUoW | None = None) -> None:
         self.fail = fail
+        self._uow = uow
         self.calls: list[tuple[list[UUID], list[SparseVector]]] = []
 
     def upsert_sparse_vectors(self, chunk_ids: list[UUID], vectors: list[SparseVector]) -> None:
+        if self._uow is not None and not self._uow.closed:
+            raise AssertionError("writer 被调用时 Session 尚未关闭")
         self.calls.append((list(chunk_ids), list(vectors)))
         if self.fail:
             raise SparseEncodingError("write fail")
@@ -136,8 +148,8 @@ def _build(
     vrepo = _FakeVersionRepo(version)
     crepo = _FakeChunkRepo(chunks or [])
     uow = _FakeUoW(vrepo, crepo)
-    encoder = _FakeSparseEncoder(fail=encoder_fail, empty_for=encoder_empty)
-    writer = _FakeSparseVectorWriter(fail=writer_fail)
+    encoder = _FakeSparseEncoder(fail=encoder_fail, empty_for=encoder_empty, uow=uow)
+    writer = _FakeSparseVectorWriter(fail=writer_fail, uow=uow)
     svc = SparseBackfillService(
         uow_factory=lambda: uow,
         sparse_encoder=encoder,
@@ -207,14 +219,14 @@ def test_backfill_version_not_found() -> None:
 # --- no chunks ---
 
 
-def test_backfill_no_chunks_returns_zero() -> None:
+def test_backfill_no_chunks_raises_not_found() -> None:
     pid = uuid4()
     vid = uuid4()
     version = _version(pid)
     version.id = vid
     svc, uow, enc, writer = _build(pid, version, [])
-    n = svc.backfill_version(pid, vid)
-    assert n == 0
+    with pytest.raises(NotFoundError):
+        svc.backfill_version(pid, vid)
     assert enc.encode_documents_calls == []
 
 
