@@ -491,7 +491,8 @@ class TestRequestBody:
         body_str = json.dumps(bodies[0])
         assert "secret_op" not in body_str
 
-    def test_request_id_in_body(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_no_context_in_body(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """ModelCallContext 字段不得发送给供应商。"""
         bodies: list[dict] = []
 
         def responder(url: str, kw: dict) -> _FakeResp:
@@ -503,9 +504,15 @@ class TestRequestBody:
             role=ModelRole.STANDARD,
             messages=[_usr("test")],
             output_schema=_SchemaA,
-            context=_ctx(),
+            context=_ctx(operation="secret_op", prompt_version="p1"),
         )
-        assert bodies[0]["request_id"] == str(_TRACE_ID)
+        body_str = json.dumps(bodies[0])
+        assert "secret_op" not in body_str
+        assert str(_TRACE_ID) not in body_str
+        assert "prompt_version" not in body_str
+        assert "project_id" not in body_str
+        assert "trace_id" not in body_str
+        assert "operation" not in body_str
 
 
 # ================================================================== #
@@ -1077,6 +1084,59 @@ class TestSchemaFailures:
                 context=_ctx(),
             )
 
+    def test_usage_extra_fields_allowed(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """供应商返回额外 usage 字段（如 details）时允许通过。"""
+
+        def responder(url: str, kw: dict) -> _FakeResp:
+            return _FakeResp(
+                json_data={
+                    "choices": [
+                        {
+                            "finish_reason": "stop",
+                            "message": {"content": _ok_content(_SchemaA)},
+                        }
+                    ],
+                    "usage": {
+                        "prompt_tokens": 100,
+                        "completion_tokens": 50,
+                        "total_tokens": 150,
+                        "completion_tokens_details": {"accepted": 40},
+                    },
+                }
+            )
+
+        monkeypatch.setattr(httpx, "Client", _client_class(responder))
+        result = _gateway().generate_structured(
+            role=ModelRole.STANDARD,
+            messages=[_usr("test")],
+            output_schema=_SchemaA,
+            context=_ctx(),
+        )
+        assert result.summary == "ok"
+
+    def test_usage_missing_standard_key_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def responder(url: str, kw: dict) -> _FakeResp:
+            return _FakeResp(
+                json_data={
+                    "choices": [
+                        {
+                            "finish_reason": "stop",
+                            "message": {"content": _ok_content(_SchemaA)},
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 50},
+                }
+            )
+
+        monkeypatch.setattr(httpx, "Client", _client_class(responder))
+        with pytest.raises(ModelProtocolError, match="缺少"):
+            _gateway().generate_structured(
+                role=ModelRole.STANDARD,
+                messages=[_usr("test")],
+                output_schema=_SchemaA,
+                context=_ctx(),
+            )
+
     def test_usage_total_inconsistent(self, monkeypatch: pytest.MonkeyPatch) -> None:
         def responder(url: str, kw: dict) -> _FakeResp:
             return _FakeResp(
@@ -1313,7 +1373,8 @@ class TestLogging:
         assert extra["prompt_tokens"] == 100
         assert extra["completion_tokens"] == 50
         assert extra["total_tokens"] == 150
-        assert extra["status"] == "model_call_succeeded"
+        assert extra["event"] == "model_call_succeeded"
+        assert extra["status"] == "succeeded"
         assert extra["error_type"] is None
         assert extra["operation"] == "test_op"
 
@@ -1339,12 +1400,12 @@ class TestLogging:
             )
         assert len(records) == 1
         extra = records[0].__dict__
-        assert extra["status"] == "model_call_failed"
+        assert extra["event"] == "model_call_failed"
+        assert extra["status"] == "failed"
         assert extra["error_type"] == "ModelTransientError"
 
     def test_latency_predictable(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(httpx, "Client", _client_class(lambda u, k: _ok_resp(_SchemaA)))
-        # 可注入 clock
         times = [0.0, 0.123]
         clock = iter(times).__next__
         gw = _gateway(clock=clock)
@@ -1355,6 +1416,79 @@ class TestLogging:
             context=_ctx(),
         )
         assert isinstance(result, _SchemaA)
+
+    def test_latency_includes_validation(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """latency 必须在 schema validation 完成后计算。"""
+        records: list[logging.LogRecord] = []
+        buf = logging.getLogger("test_latency")
+        buf.setLevel(logging.INFO)
+
+        class _Capture(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                records.append(record)
+
+        buf.addHandler(_Capture())
+        monkeypatch.setattr(httpx, "Client", _client_class(lambda u, k: _ok_resp(_SchemaA)))
+        times = [100.0, 100.55]  # 550ms
+        clock = iter(times).__next__
+        gw = _gateway(clock=clock, logger=buf)
+        gw.generate_structured(
+            role=ModelRole.STANDARD,
+            messages=[_usr("test")],
+            output_schema=_SchemaA,
+            context=_ctx(),
+        )
+        extra = records[0].__dict__
+        assert extra["latency_ms"] == pytest.approx(550.0, abs=1.0)
+
+    def test_latency_on_protocol_failure(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        records: list[logging.LogRecord] = []
+        buf = logging.getLogger("test_latency_fail")
+        buf.setLevel(logging.WARNING)
+
+        class _Capture(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                records.append(record)
+
+        buf.addHandler(_Capture())
+        empty_resp = _FakeResp(json_data={"choices": []})
+        monkeypatch.setattr(httpx, "Client", _client_class(lambda u, k: empty_resp))
+        times = [0.0, 0.42]
+        clock = iter(times).__next__
+        gw = _gateway(clock=clock, logger=buf)
+        with pytest.raises(ModelProtocolError):
+            gw.generate_structured(
+                role=ModelRole.STANDARD,
+                messages=[_usr("test")],
+                output_schema=_SchemaA,
+                context=_ctx(),
+            )
+        extra = records[0].__dict__
+        assert extra["latency_ms"] == pytest.approx(420.0, abs=1.0)
+
+    def test_latency_on_transient_failure(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        records: list[logging.LogRecord] = []
+        buf = logging.getLogger("test_latency_trans")
+        buf.setLevel(logging.WARNING)
+
+        class _Capture(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                records.append(record)
+
+        buf.addHandler(_Capture())
+        monkeypatch.setattr(httpx, "Client", _client_class(lambda u, k: _FakeResp(status_code=500)))
+        times = [0.0, 0.25]
+        clock = iter(times).__next__
+        gw = _gateway(clock=clock, max_retries=0, logger=buf)
+        with pytest.raises(ModelTransientError):
+            gw.generate_structured(
+                role=ModelRole.STANDARD,
+                messages=[_usr("test")],
+                output_schema=_SchemaA,
+                context=_ctx(),
+            )
+        extra = records[0].__dict__
+        assert extra["latency_ms"] == pytest.approx(250.0, abs=1.0)
 
     def test_usage_in_log(self, monkeypatch: pytest.MonkeyPatch) -> None:
         records: list[logging.LogRecord] = []

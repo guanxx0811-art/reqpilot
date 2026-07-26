@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Literal, TypeVar
 
 from pydantic import BaseModel
+from pydantic import ValidationError as PydanticValidationError
 
 from reqpilot.domain.errors import (
     ModelAuthenticationError,
@@ -105,10 +106,7 @@ def _validate_role_parameters(
 
 
 def _build_schema_instruction(schema: type[BaseModel]) -> str:
-    """生成注入到 provider messages 首位的系统指令。
-
-    包含 JSON Schema、明确的只返回 JSON 指令和不使用 markdown fence 指令。
-    """
+    """生成注入到 provider messages 首位的系统指令。"""
     json_schema = json.dumps(schema.model_json_schema(), ensure_ascii=False, sort_keys=True)
     return (
         "You MUST return exactly one JSON object matching the schema below. "
@@ -152,7 +150,10 @@ def _build_request_body(
     output_schema: type[BaseModel],
     params: ZhipuRoleParameters,
 ) -> dict[str, object]:
-    """构建完整的 chat/completions 请求体。"""
+    """构建完整的 chat/completions 请求体。
+
+    不包含 ModelCallContext 的任何字段——context 仅用于本地日志。
+    """
     thinking: dict[str, str] = {"type": params.thinking_type}
     body: dict[str, object] = {
         "model": model,
@@ -215,15 +216,24 @@ def _parse_json_object(content: str) -> dict[str, object]:
     return parsed
 
 
-def _validate_schema(
+# ------------------------------------------------------------------ #
+# Schema Validation (method-level generic)
+# ------------------------------------------------------------------ #
+
+
+def _validate_schema(  # noqa: UP047
     parsed: dict[str, object],
-    output_schema: type[BaseModel],
-) -> BaseModel:
-    """使用 output_schema 校验解析后的 JSON object。失败 → ModelSchemaValidationError。"""
+    output_schema: type[ModelOutputT],
+) -> ModelOutputT:
+    """使用 output_schema 校验解析后的 JSON object。
+
+    仅捕获 pydantic.ValidationError 并映射为 ModelSchemaValidationError。
+    其他异常（如 TypeError、AttributeError）按程序错误向上传播。
+    """
     try:
         return output_schema.model_validate(parsed)
-    except Exception as exc:
-        err_count = exc.error_count() if hasattr(exc, "error_count") else 1
+    except PydanticValidationError as exc:
+        err_count = exc.error_count()
         raise ModelSchemaValidationError(
             f"structured output 不符合 schema {output_schema.__name__} ({err_count} 个校验错误)"
         ) from exc
@@ -233,26 +243,32 @@ def _validate_schema(
 # Usage
 # ------------------------------------------------------------------ #
 
-_USAGE_KEYS = frozenset({"prompt_tokens", "completion_tokens", "total_tokens"})
+_STANDARD_USAGE_KEYS = frozenset({"prompt_tokens", "completion_tokens", "total_tokens"})
 
 
 def _parse_usage(
     usage_raw: object,
 ) -> tuple[int | None, int | None, int | None]:
-    """解析智谱 usage 字段。缺失 → 全 None；格式损坏 → ModelProtocolError。"""
+    """解析智谱 usage 字段。缺失 → 全 None；格式损坏 → ModelProtocolError。
+
+    允许供应商返回额外字段（如 details 扩展），额外字段忽略。
+    """
     if usage_raw is None:
         return None, None, None
     if not isinstance(usage_raw, dict):
         raise ModelProtocolError("usage 非 object")
-    if set(usage_raw.keys()) != _USAGE_KEYS:
-        raise ModelProtocolError("usage 字段 keys 不符合预期")
+
+    # 三个标准字段必须存在
+    missing = _STANDARD_USAGE_KEYS - set(usage_raw.keys())
+    if missing:
+        raise ModelProtocolError(f"usage 缺少字段: {sorted(missing)}")
 
     prompt = _coerce_usage_int(usage_raw.get("prompt_tokens"), "prompt_tokens")
     completion = _coerce_usage_int(usage_raw.get("completion_tokens"), "completion_tokens")
     total = _coerce_usage_int(usage_raw.get("total_tokens"), "total_tokens")
 
     if prompt is None or completion is None or total is None:
-        raise ModelProtocolError("usage 字段存在但 token 值为 None")
+        raise ModelProtocolError("usage 标准字段值为 None")
 
     if total < prompt or total < completion:
         raise ModelProtocolError("total_tokens 小于 prompt_tokens 或 completion_tokens")
@@ -292,14 +308,18 @@ def _log_call(
     total_tokens: int | None,
     error_type: str | None,
 ) -> None:
-    """脱敏结构化日志——不含消息、schema、content、API key 或异常文本。"""
+    """脱敏结构化日志——不含消息、schema、content、API key、异常文本。"""
     if logger is None:
         return
     try:
+        event = f"model_call_{status}"
+        level = logging.INFO if status == "succeeded" else logging.WARNING
         logger.log(
-            logging.INFO if status == "model_call_succeeded" else logging.WARNING,
-            status,
+            level,
+            event,
             extra={
+                "event": event,
+                "status": status,
                 "trace_id": str(context.trace_id),
                 "project_id": str(context.project_id) if context.project_id else None,
                 "operation": context.operation,
@@ -311,7 +331,6 @@ def _log_call(
                 "prompt_tokens": prompt_tokens,
                 "completion_tokens": completion_tokens,
                 "total_tokens": total_tokens,
-                "status": status,
                 "error_type": error_type,
             },
         )
@@ -328,6 +347,7 @@ class ZhipuModelGateway:
     """智谱 ModelGateway 实现——chat/completions + JSON mode。
 
     构造时不联网；复用 _ZhipuHttpClient 处理 HTTP/retry/错误映射。
+    ModelCallContext 仅用于本地日志，不发送给供应商。
     """
 
     def __init__(
@@ -376,7 +396,7 @@ class ZhipuModelGateway:
         output_schema: type[ModelOutputT],
         context: ModelCallContext,
     ) -> ModelOutputT:
-        # 输入校验
+        # --- 输入校验（本地，不联网，不记 model_call 事件）---
         if not isinstance(role, ModelRole):
             raise ValidationError(f"role 必须为 ModelRole，实际: {type(role).__name__}")
         if not isinstance(context, ModelCallContext):
@@ -403,19 +423,22 @@ class ZhipuModelGateway:
             output_schema=output_schema,
             params=params,
         )
-        body["request_id"] = str(context.trace_id)
 
+        # --- 供应商调用 + 解析 + 校验 + 日志 ---
         t0 = self._clock()
         error_type: str | None = None
+        prompt_tokens: int | None = None
+        completion_tokens: int | None = None
+        total_tokens: int | None = None
         try:
-            resp_body = self._http.post(self._endpoint, body, str(context.trace_id))
-            latency_ms = (self._clock() - t0) * 1000.0
+            resp_body = self._http.post(self._endpoint, body, "")
             content, prompt_tokens, completion_tokens, total_tokens = _parse_envelope(resp_body)
             parsed_obj = _parse_json_object(content)
-            result = _validate_schema(parsed_obj, output_schema)
+            result: ModelOutputT = _validate_schema(parsed_obj, output_schema)
+            latency_ms = (self._clock() - t0) * 1000.0
             _log_call(
                 logger=self._logger,
-                status="model_call_succeeded",
+                status="succeeded",
                 context=context,
                 role=role,
                 model=self._model,
@@ -425,7 +448,7 @@ class ZhipuModelGateway:
                 total_tokens=total_tokens,
                 error_type=None,
             )
-            return result  # type: ignore[return-value]
+            return result
         except (
             ModelProtocolError,
             ModelSchemaValidationError,
@@ -439,14 +462,14 @@ class ZhipuModelGateway:
             latency_ms = (self._clock() - t0) * 1000.0
             _log_call(
                 logger=self._logger,
-                status="model_call_failed",
+                status="failed",
                 context=context,
                 role=role,
                 model=self._model,
                 latency_ms=latency_ms,
-                prompt_tokens=None,
-                completion_tokens=None,
-                total_tokens=None,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=total_tokens,
                 error_type=error_type,
             )
             raise
