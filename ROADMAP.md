@@ -107,7 +107,25 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
   分离检索，返回 ScoredChunk；既有 collection 缺 sparse 时 sparse_search 抛
   RetrievalSchemaError，upgrade_sparse_schema 探测重建需求（Qdrant v1.18.3 不支持
   动态新增 vector field）。未实现生产 SparseEncoder。
-- [ ] B3：Dense/Sparse 检索器与确定性 RRF 融合，RetrievalService 编排。
+- [x] B3：Dense/Sparse 检索器与确定性 RRF 融合，RetrievalService 编排。
+
+  实现内容：
+  - 应用端口 SparseEncoder（encode_documents / encode_query）。
+  - 纯 Python 确定性 LexicalSparseEncoder：
+    - Unicode NFKC + casefold。
+    - Latin/数字 token 与 Han unigram + adjacent bigram。
+    - BLAKE2s 32-bit 稳定 hashing vocabulary。
+    - 文档端 BM25 TF saturation（k1=1.2，b=0）。
+    - 查询端唯一 term 权重 1.0。
+    - 单次编码内 collision 检测。
+  - 应用层 RRF（Reciprocal Rank Fusion，k=60）。
+  - RetrievalService 双路编排（candidate_multiplier=3，max_candidate=100）。
+  - 摄入与 retry/rebuild 路径同时写入 dense + sparse。
+  - 既有 Chunk 显式 SparseBackfillService。
+  - 已知限制：32-bit 跨文档 hash collision 低概率风险；backfill 无持久化
+    sparse-ready 状态；当前 b=0（无文档长度归一化）。B6 evaluation 再评估
+    是否升级 tokenizer、term space、长度归一化与权重策略。
+
 - [ ] B4：Evidence Selector（去重、阈值、Top-K、上下文预算显式裁剪）。
 - [ ] B5：最小 ModelGateway 雏形（fast 文本角色 + rerank 角色）、GLM QueryRewriter、
   rerank-pro 适配器；真实联调独立标记。
@@ -194,4 +212,4 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 
 ## 下一步
 
-Phase 2 完成基线 commit `965572b`（分支 `phase-2-ingestion-foundation`；最终质量门：ruff/format 通过、mypy src apps 83 source files 通过、pytest 464 passed、PostgreSQL/Qdrant 无测试残留）。Phase 3 进行中，工作分支 `phase-3-hybrid-retrieval`；B1、B2 已完成（B2：Qdrant named sparse vector `text_sparse` + IDF，dense/sparse 分离检索返回 ScoredChunk，update_vectors 部分写入保留 dense/payload；定向单测 + 真实 Qdrant 集成 57 passed、1 skipped、mypy 87 source files 通过）。下一步执行 B3（Dense/Sparse 检索器与确定性 RRF 融合），待用户确认后开始。已知后续风险保留：孤儿源文件清理策略、Qdrant 清理失败重试机制、不可达的 needs_ocr 旧索引清理场景。Git 提交仍保持待授权状态。
+Phase 2 完成基线 commit `965572b`（分支 `phase-2-ingestion-foundation`；最终质量门：ruff/format 通过、mypy src apps 83 source files 通过、pytest 464 passed、PostgreSQL/Qdrant 无测试残留）。Phase 3 进行中，工作分支 `phase-3-hybrid-retrieval`；B1、B2、B3 已完成（B3：LexicalSparseEncoder、RRF 融合、RetrievalService、摄入 sparse 写入、SparseBackfillService；定向单测 + 真实集成 174 passed、mypy 93 source files 通过）。下一步执行 B4（Evidence Selector），待用户确认后开始。已知后续风险保留：孤儿源文件清理策略、Qdrant 清理失败重试机制、不可达的 needs_ocr 旧索引清理场景、32-bit hash collision 低概率风险、backfill 无持久化 sparse-ready 状态。Git 提交仍保持待授权状态。

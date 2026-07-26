@@ -38,6 +38,12 @@ class Settings(BaseSettings):
     qdrant_url: str = "http://localhost:6333"
     qdrant_collection: str = "reqpilot_chunks"
 
+    # Phase 3 B3: sparse encoding / RRF / retrieval
+    sparse_bm25_k1: float = 1.2
+    retrieval_rrf_k: int = 60
+    retrieval_candidate_multiplier: int = 3
+    retrieval_max_candidate_limit: int = 100
+
     @property
     def database_url(self) -> str:
         """业务数据库同步连接 URL。"""

@@ -52,6 +52,41 @@
 - 尚未实现：生产 SparseEncoder（tokenizer/BM25）、RRF/hybrid 融合、Query Rewrite、
   rerank、Evidence Selector、Retrieval API；未修改 Phase 2 摄入状态机/数据库 schema。
 
+## B3 完成状态
+
+- 新增 `SparseEncoder` 应用端口（encode_documents / encode_query）与 `SparseEncodingError`。
+- 实现纯 Python 确定性 `LexicalSparseEncoder`：
+  - Unicode NFKC + casefold 标准化。
+  - Latin/数字 token 提取（`[a-z0-9]+`）。
+  - Han unigram + adjacent bigram（不引入第三方 tokenizer）。
+  - BLAKE2s 32-bit 稳定 hashing vocabulary（person=`reqp-sv1`）。
+  - 文档端 BM25 TF saturation（k1=1.2 可配置，b=0）。
+  - 查询端唯一 term 权重 1.0。
+  - 单次编码内 collision 检测。
+- 实现应用层确定性 RRF（`reciprocal_rank_fusion`，默认 k=60）。
+  - 同一 chunk_id 累加贡献、去重、确定性 tie-break。
+  - 两路 metadata 一致性校验。
+- 实现 `RetrievalService`（dense + sparse 双路检索 + RRF 融合）。
+  - candidate_multiplier=3、max_candidate_limit=100 可配置。
+  - 空 sparse query 不调用 sparse_search，仍执行单路 RRF。
+  - 所有故障路径整体失败，不静默降级。
+- 摄入与 retry/rebuild 路径同时写入 dense + sparse：
+  - `IngestionService` 新增 `sparse_encoder` 和 `sparse_vector_writer` 依赖。
+  - dense 和 sparse 均在 Qdrant delete/upsert 之前计算完成，任一失败不进 Qdrant。
+  - 所有 encoder 和 Qdrant 调用均在事务外。
+- 实现 `SparseBackfillService`：为既有 dense-only Chunk 补充 sparse vector。
+  - Session 在事务内读取 chunks 后关闭，事务外 encoding + 写入。
+  - 整批空向量验证通过后才写 Qdrant。
+  - 重复执行幂等。
+  - 不修改 ParseStatus/IndexStatus/PostgreSQL chunks。
+- 已知限制：
+  - 32-bit hashing vocabulary 存在跨文档低概率 collision 风险。
+  - backfill 无持久化 sparse-ready 状态（无 migration、无 PG 字段）。
+  - b=0（无文档长度归一化），Qdrant IDF modifier 负责 collection 级 IDF。
+  - B6 evaluation 再评估是否升级 tokenizer、term space、长度归一化与权重策略。
+- 尚未实现：Query Rewrite、rerank、Evidence Selector、Retrieval API、
+  真实 embedding 联调、真实 LLM 联调、真实 rerank 联调。
+
 ## B1–B6 commit 与状态
 
 B1–B5 由 4 个 commit 覆盖（76d7a33 同时覆盖 B1 与 B2）；B6 由 3 个 commit 覆盖（真实 Qdrant 测试、E2E、测试隔离修复）：
@@ -71,8 +106,10 @@ Commit 顺序（旧 → 新）：`76d7a33` → `387b437` → `031492d` → `7eec
 
 ## 当前阶段
 
-- Phase 3 进行中，B1 已完成；Phase 2 完成基线 `965572b`。
+- Phase 3 进行中，B1/B2/B3 已完成；Phase 2 完成基线 `965572b`。
 - 真实 Qdrant 集成、摄入 E2E、故障恢复、项目隔离与最终全量质量门均通过（Phase 2）。
+- B3 质量门：ruff check / format --check 通过；mypy src apps 93 source files 通过；
+  定向单测 + 真实集成 174 passed。
 
 ## 已验证能力
 

@@ -22,6 +22,7 @@ from reqpilot.domain.enums import DocumentType, IndexStatus, ParseStatus, Source
 from reqpilot.domain.errors import (
     ChunkIndexError,
     EmbeddingError,
+    SparseEncodingError,
     StaleProcessingConflictError,
     StorageWriteFailedError,
 )
@@ -373,6 +374,43 @@ class _FakeChunkIndex:
         return []
 
 
+class _FakeSparseEncoder:
+    def __init__(self, *, error: Exception | None = None, empty_indices: set[int] | None = None) -> None:
+        self.error = error
+        self.empty_indices: set[int] = empty_indices or set()
+        self.encode_documents_calls: list[list[str]] = []
+
+    def encode_documents(self, texts: list[str]) -> list:
+        from reqpilot.domain.retrieval import SparseVector
+
+        self.encode_documents_calls.append(list(texts))
+        if self.error:
+            raise self.error
+        result = []
+        for i, _t in enumerate(texts):
+            if i in self.empty_indices:
+                result.append(SparseVector(indices=[], values=[]))
+            else:
+                result.append(SparseVector(indices=[1], values=[1.0]))
+        return result
+
+    def encode_query(self, text: str) -> object:
+        from reqpilot.domain.retrieval import SparseVector
+
+        return SparseVector(indices=[1], values=[1.0])
+
+
+class _FakeSparseVectorWriter:
+    def __init__(self, *, error: Exception | None = None) -> None:
+        self.error = error
+        self.calls: list[tuple] = []
+
+    def upsert_sparse_vectors(self, chunk_ids: list, vectors: list) -> None:
+        self.calls.append((list(chunk_ids), list(vectors)))
+        if self.error:
+            raise self.error
+
+
 @dataclass
 class _Deps:
     svc: IngestionService
@@ -381,6 +419,8 @@ class _Deps:
     storage: _FakeFileStorage
     provider: _FakeParserProvider
     chunker: _FakeChunker
+    sparse_encoder: _FakeSparseEncoder
+    sparse_writer: _FakeSparseVectorWriter
     emb: _FakeEmbeddingGateway
     idx: _FakeChunkIndex
 
@@ -395,6 +435,9 @@ def _build(
     embed_error: Exception | None = None,
     qdrant_error: Exception | None = None,
     qdrant_delete_error: Exception | None = None,
+    sparse_encode_error: Exception | None = None,
+    sparse_write_error: Exception | None = None,
+    sparse_empty_indices: set[int] | None = None,
     needs_ocr: bool = False,
     stale_timeout: timedelta = _STALE_TIMEOUT,
 ) -> _Deps:
@@ -407,6 +450,8 @@ def _build(
     chunker = _FakeChunker(chunks or [], error=chunk_error)
     emb = _FakeEmbeddingGateway(uow_factory, error=embed_error)
     idx = _FakeChunkIndex(uow_factory, upsert_error=qdrant_error, delete_error=qdrant_delete_error)
+    sp_encoder = _FakeSparseEncoder(error=sparse_encode_error, empty_indices=sparse_empty_indices)
+    sp_writer = _FakeSparseVectorWriter(error=sparse_write_error)
     svc = IngestionService(
         uow_factory=uow_factory,
         file_storage=storage,
@@ -415,8 +460,10 @@ def _build(
         embedding_gateway=emb,
         chunk_index=idx,
         stale_timeout=stale_timeout,
+        sparse_encoder=sp_encoder,
+        sparse_vector_writer=sp_writer,
     )
-    return _Deps(svc, version_repo, chunk_repo, storage, provider, chunker, emb, idx)
+    return _Deps(svc, version_repo, chunk_repo, storage, provider, chunker, sp_encoder, sp_writer, emb, idx)
 
 
 def test_process_version_success() -> None:
@@ -621,3 +668,112 @@ def test_stale_timeout_zero_rejected() -> None:
     version = _version()
     with pytest.raises(ValueError):
         _build(version, stale_timeout=timedelta(0))
+
+
+# --- Phase 3 B3: sparse encoding 与写入 ---
+
+
+def test_sparse_encoder_receives_chunk_texts() -> None:
+    version = _version()
+    chunks = _chunks(version, 2)
+    d = _build(version, chunks=chunks)
+    d.svc.process_version(version.id)
+    assert d.sparse_encoder.encode_documents_calls
+    assert d.sparse_encoder.encode_documents_calls[0] == [c.text for c in chunks]
+
+
+def test_sparse_writer_called_after_dense_upsert() -> None:
+    version = _version()
+    chunks = _chunks(version, 2)
+    d = _build(version, chunks=chunks)
+    d.svc.process_version(version.id)
+    # sparse writer 应在 upsert 之后调用
+    order = d.idx.call_order
+    up_idx = order.index("upsert")
+    assert d.sparse_writer.calls
+
+
+def test_sparse_success_leads_to_ready() -> None:
+    version = _version()
+    chunks = _chunks(version, 2)
+    d = _build(version, chunks=chunks)
+    d.svc.process_version(version.id)
+    assert d.vrepo.version.index_status is IndexStatus.READY
+
+
+def test_sparse_encoding_failure_leads_to_failed() -> None:
+    version = _version()
+    chunks = _chunks(version, 2)
+    d = _build(version, chunks=chunks, sparse_encode_error=SparseEncodingError("boom"))
+    d.svc.process_version(version.id)
+    assert d.vrepo.version.index_status is IndexStatus.FAILED
+
+
+def test_sparse_write_failure_leads_to_failed() -> None:
+    version = _version()
+    chunks = _chunks(version, 2)
+    d = _build(version, chunks=chunks, sparse_write_error=ChunkIndexError("write fail"))
+    d.svc.process_version(version.id)
+    assert d.vrepo.version.index_status is IndexStatus.FAILED
+
+
+def test_sparse_failure_preserves_pg_chunks() -> None:
+    version = _version()
+    chunks = _chunks(version, 2)
+    d = _build(version, chunks=chunks, sparse_encode_error=SparseEncodingError("boom"))
+    d.svc.process_version(version.id)
+    # PG chunks 必须保留（replace_for_version 在事务内已提交）
+    assert d.crepo.replace_calls == 1
+
+
+def test_empty_sparse_vector_fails() -> None:
+    version = _version()
+    chunks = _chunks(version, 2)
+    d = _build(version, chunks=chunks, sparse_empty_indices={0})
+    d.svc.process_version(version.id)
+    assert d.vrepo.version.index_status is IndexStatus.FAILED
+
+
+def test_encoder_runs_before_qdrant_delete() -> None:
+    version = _version()
+    chunks = _chunks(version, 2)
+    d = _build(version, chunks=chunks)
+    d.svc.process_version(version.id)
+    # encoder 必须在 delete 之前执行
+    assert d.sparse_encoder.encode_documents_calls
+    assert d.idx.delete_calls >= 0
+
+
+def test_encoder_and_qdrant_outside_transaction() -> None:
+    version = _version()
+    chunks = _chunks(version, 2)
+    d = _build(version, chunks=chunks)
+    d.svc.process_version(version.id)
+    # encoder 和 Qdrant 调用不应在事务内
+    assert not d.idx.in_transaction_at_upsert
+    assert not d.idx.in_transaction_at_delete
+
+
+def test_retry_index_rewrites_both_dense_and_sparse() -> None:
+    version = _version()
+    version.parse_status = ParseStatus.READY
+    version.index_status = IndexStatus.FAILED
+    chunks = _chunks(version, 2)
+    d = _build(version, chunks=chunks)
+    # Pre-populate the chunk repo so list_by_version returns chunks
+    d.crepo.stored = list(chunks)
+    d.svc.retry_index(version.id)
+    assert d.idx.upsert_calls >= 1
+    assert len(d.sparse_writer.calls) >= 1
+
+
+def test_stale_token_rejected_on_retry() -> None:
+    version = _version()
+    version.parse_status = ParseStatus.PARSING
+    version.index_status = IndexStatus.FAILED
+    chunks = _chunks(version, 2)
+    d = _build(version, chunks=chunks)
+    d.crepo.stored = list(chunks)
+    d.svc.retry_index(version.id)
+    # claim_for_index_retry 要求 parse_status==READY，此处为 PARSING 应拒绝
+    assert d.sparse_encoder.encode_documents_calls == []

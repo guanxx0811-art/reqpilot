@@ -160,6 +160,9 @@ def _build_service(
     chunker: Chunker,
     chunk_index: ChunkIndex,
 ) -> IngestionService:
+    from _fakes import FakeSparseEncoder
+
+    fake_encoder = FakeSparseEncoder()
     return IngestionService(
         uow_factory=uow_factory,
         file_storage=storage,
@@ -168,6 +171,8 @@ def _build_service(
         embedding_gateway=FakeEmbeddingGateway(EMBED_DIM),
         chunk_index=chunk_index,
         stale_timeout=STALE_TIMEOUT,
+        sparse_encoder=fake_encoder,
+        sparse_vector_writer=chunk_index,
     )
 
 
@@ -294,6 +299,8 @@ def test_qdrant_failure_then_retry_rebuilds_from_pg(
     assert _count(qdrant_client, collection_name) == 0
 
     # retry_index 切换为真实 ChunkIndex；Storage/Parser/Chunker 若被调用则测试失败。
+    from _fakes import FakeSparseEncoder
+
     service_v2 = IngestionService(
         uow_factory=uow_factory,
         file_storage=_NoCallStorage(),
@@ -302,6 +309,8 @@ def test_qdrant_failure_then_retry_rebuilds_from_pg(
         embedding_gateway=FakeEmbeddingGateway(EMBED_DIM),
         chunk_index=real_chunk_index,
         stale_timeout=STALE_TIMEOUT,
+        sparse_encoder=FakeSparseEncoder(),
+        sparse_vector_writer=real_chunk_index,
     )
     service_v2.retry_index(version.id)
 

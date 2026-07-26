@@ -17,12 +17,15 @@ from reqpilot.application.ports.chunker import Chunker, ChunkingError
 from reqpilot.application.ports.document_parser import DocumentParser, ParseError
 from reqpilot.application.ports.embedding_gateway import EmbeddingGateway
 from reqpilot.application.ports.file_storage import FileStorage
+from reqpilot.application.ports.sparse_encoder import SparseEncoder
+from reqpilot.application.ports.sparse_vector_writer import SparseVectorWriter
 from reqpilot.application.ports.unit_of_work import UnitOfWork
 from reqpilot.domain.enums import DocumentType
 from reqpilot.domain.errors import (
     ChunkIndexError,
     EmbeddingError,
     NotFoundError,
+    SparseEncodingError,
     StaleProcessingConflictError,
     StorageError,
 )
@@ -48,6 +51,8 @@ class IngestionService:
         embedding_gateway: EmbeddingGateway,
         chunk_index: ChunkIndex,
         stale_timeout: timedelta,
+        sparse_encoder: SparseEncoder,
+        sparse_vector_writer: SparseVectorWriter,
     ) -> None:
         if stale_timeout <= timedelta(0):
             raise ValueError("stale_timeout 必须 > 0")
@@ -58,6 +63,8 @@ class IngestionService:
         self._embedding_gateway = embedding_gateway
         self._chunk_index = chunk_index
         self._stale_timeout = stale_timeout
+        self._sparse_encoder = sparse_encoder
+        self._sparse_vector_writer = sparse_vector_writer
 
     def process_version(self, document_version_id: UUID) -> None:
         token = uuid4()
@@ -152,16 +159,36 @@ class IngestionService:
         token: UUID,
         chunks: list[Chunk],
     ) -> bool:
-        """事务外执行 embedding + Qdrant 完整重建；失败标记 index 失败。"""
+        """事务外执行 embedding + sparse encoding + Qdrant 完整重建；失败标记 index 失败。
+
+        dense 与 sparse 均在 Qdrant delete/upsert 之前计算完成；任一失败均不进 Qdrant。
+        """
         if not chunks:
             self._fail_index(project_id, document_id, version_id, token, ValueError("no chunks"))
             return False
         try:
-            vectors = self._embedding_gateway.embed([c.text for c in chunks])
+            # 1. 计算 dense 与 sparse（均在修改 Qdrant 之前）
+            texts = [c.text for c in chunks]
+            vectors = self._embedding_gateway.embed(texts)
+            if len(vectors) != len(chunks):
+                raise EmbeddingError(
+                    f"dense embedding 数量异常: 期望 {len(chunks)}，实际 {len(vectors)}"
+                )
+            sparse_vectors = self._sparse_encoder.encode_documents(texts)
+            if len(sparse_vectors) != len(chunks):
+                raise SparseEncodingError(
+                    f"sparse encoding 数量异常: 期望 {len(chunks)}，实际 {len(sparse_vectors)}"
+                )
+            # 验证无空 sparse vector
+            for c, sv in zip(chunks, sparse_vectors, strict=True):
+                if sv.is_empty:
+                    raise SparseEncodingError(f"chunk {c.id} 产生空 sparse vector，拒绝写入")
+            # 2. 修改 Qdrant
             self._chunk_index.ensure_collection()
             self._chunk_index.delete_document_version(project_id, version_id)
             self._chunk_index.upsert_chunks(chunks, vectors)
-        except (EmbeddingError, ChunkIndexError) as exc:
+            self._sparse_vector_writer.upsert_sparse_vectors([c.id for c in chunks], sparse_vectors)
+        except (EmbeddingError, ChunkIndexError, SparseEncodingError) as exc:
             self._fail_index(project_id, document_id, version_id, token, exc)
             return False
         return True

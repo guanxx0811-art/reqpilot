@@ -65,3 +65,10 @@ class RetrievalSchemaError(DomainError):
     缺少检索所需的 named sparse vector 配置（例如 Phase 2 既有 collection 尚未
     升级），调用方应显式执行 upgrade_sparse_schema 或重建，不得自动删除/重建。
     """
+
+
+class SparseEncodingError(DomainError):
+    """客户端 lexical sparse encoding 失败。
+
+    包括空输入、collision、非法参数等；不包含 Qdrant 写入错误。
+    """

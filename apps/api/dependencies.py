@@ -12,9 +12,11 @@ from qdrant_client import QdrantClient
 from sqlalchemy.orm import Session
 
 from reqpilot.application.ingestion.ingestion_service import IngestionService
-from reqpilot.application.ports.chunk_index import ChunkIndex
 from reqpilot.application.ports.file_storage import FileStorage
+from reqpilot.application.ports.sparse_encoder import SparseEncoder
 from reqpilot.application.ports.unit_of_work import UnitOfWork
+from reqpilot.application.retrieval.retrieval_service import RetrievalService
+from reqpilot.application.retrieval.sparse_backfill_service import SparseBackfillService
 from reqpilot.application.services.document_deletion_service import DocumentDeletionService
 from reqpilot.application.services.document_service import DocumentService
 from reqpilot.application.services.document_version_service import DocumentVersionService
@@ -38,6 +40,7 @@ from reqpilot.infrastructure.database.session import get_db, get_default_factory
 from reqpilot.infrastructure.database.unit_of_work import SqlAlchemyUnitOfWork
 from reqpilot.infrastructure.embedding.http_embedding_gateway import HttpEmbeddingGateway
 from reqpilot.infrastructure.parsing.registry import ParserRegistry
+from reqpilot.infrastructure.retrieval.lexical_sparse_encoder import LexicalSparseEncoder
 from reqpilot.infrastructure.storage.local_file_storage import LocalFileStorage
 from reqpilot.infrastructure.vector.qdrant_chunk_index import QdrantChunkIndex
 
@@ -104,7 +107,7 @@ def get_ingestion_api_service(
     return IngestionApiService(uow_factory=uow_factory, file_storage=file_storage)
 
 
-def build_chunk_index() -> ChunkIndex:
+def build_chunk_index() -> QdrantChunkIndex:
     settings = get_settings()
     return QdrantChunkIndex(
         client=QdrantClient(url=settings.qdrant_url),
@@ -113,8 +116,42 @@ def build_chunk_index() -> ChunkIndex:
     )
 
 
+def build_sparse_encoder() -> SparseEncoder:
+    settings = get_settings()
+    return LexicalSparseEncoder(k1=settings.sparse_bm25_k1)
+
+
+def build_retrieval_service() -> RetrievalService:
+    settings = get_settings()
+    chunk_index = build_chunk_index()
+    return RetrievalService(
+        embedding_gateway=HttpEmbeddingGateway(
+            endpoint=settings.embedding_endpoint,
+            api_key=settings.zai_api_key,
+            model=settings.embedding_model,
+            dimension=settings.embedding_dimension,
+            batch_size=settings.embedding_batch_size,
+            timeout=settings.embedding_timeout_seconds,
+        ),
+        sparse_encoder=build_sparse_encoder(),
+        retrieval_index=chunk_index,
+        candidate_multiplier=settings.retrieval_candidate_multiplier,
+        max_candidate_limit=settings.retrieval_max_candidate_limit,
+        rrf_k=settings.retrieval_rrf_k,
+    )
+
+
+def build_sparse_backfill_service() -> SparseBackfillService:
+    return SparseBackfillService(
+        uow_factory=get_uow_factory(),
+        sparse_encoder=build_sparse_encoder(),
+        sparse_vector_writer=build_chunk_index(),
+    )
+
+
 def build_ingestion_service() -> IngestionService:
     settings = get_settings()
+    chunk_index = build_chunk_index()
     return IngestionService(
         uow_factory=get_uow_factory(),
         file_storage=get_file_storage(),
@@ -128,6 +165,8 @@ def build_ingestion_service() -> IngestionService:
             batch_size=settings.embedding_batch_size,
             timeout=settings.embedding_timeout_seconds,
         ),
-        chunk_index=build_chunk_index(),
+        chunk_index=chunk_index,
         stale_timeout=_STALE_TIMEOUT,
+        sparse_encoder=build_sparse_encoder(),
+        sparse_vector_writer=chunk_index,
     )
