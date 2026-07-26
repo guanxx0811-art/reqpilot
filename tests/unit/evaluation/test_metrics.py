@@ -46,6 +46,10 @@ class TestPrecisionAtK:
         p = precision_at_k([CID_A], {CID_A}, 10)
         assert p == 1.0
 
+    def test_bool_k_rejected(self) -> None:
+        with pytest.raises(ValueError, match="bool"):
+            precision_at_k([CID_A], {CID_A}, True)  # type: ignore[arg-type]
+
 
 class TestRecallAtK:
     def test_all_found(self) -> None:
@@ -68,13 +72,35 @@ class TestRecallAtK:
         with pytest.raises(ValueError):
             recall_at_k([CID_A], {CID_A}, 0)
 
+    def test_bool_k_rejected(self) -> None:
+        with pytest.raises(ValueError, match="bool"):
+            recall_at_k([CID_A], {CID_A}, True)  # type: ignore[arg-type]
+
 
 class TestMacroAverage:
     def test_normal(self) -> None:
         assert macro_average([0.5, 0.7]) == 0.6
 
-    def test_empty(self) -> None:
-        assert macro_average([]) == 0.0
+    def test_empty_rejected(self) -> None:
+        with pytest.raises(ValueError, match="不能为空"):
+            macro_average([])
 
     def test_single(self) -> None:
         assert macro_average([0.3]) == 0.3
+
+    def test_bool_rejected(self) -> None:
+        with pytest.raises(ValueError, match="bool"):
+            macro_average([True, 0.5])  # type: ignore[list-item]
+
+    def test_non_finite_rejected(self) -> None:
+        with pytest.raises(ValueError, match="有限数值"):
+            macro_average([float("inf")])
+
+    def test_out_of_range_rejected(self) -> None:
+        with pytest.raises(ValueError, match="0\\.\\.1"):
+            macro_average([1.5])
+
+    def test_bool_nested_rejected(self) -> None:
+        # precision 返回 float，但如果传入 bool 应被拒绝
+        with pytest.raises(ValueError, match="bool"):
+            macro_average([0.8, False])  # type: ignore[list-item]

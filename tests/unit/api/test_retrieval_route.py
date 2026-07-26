@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
+from apps.api.dependencies import build_orchestrated_retrieval_service
 from apps.api.main import app
-from apps.api.routers.retrieval import _get_orchestrated_service
 from reqpilot.domain.errors import (
     ChunkIndexError,
     EmbeddingError,
@@ -86,9 +87,23 @@ class _FakeOrchestratedService:
         return _make_result(query.project_id)
 
 
+@pytest.fixture(autouse=True)
+def _reset_overrides() -> Iterator[None]:
+    """每个测试前后清理 dependency overrides。"""
+    yield
+    app.dependency_overrides.clear()
+
+
 @pytest.fixture
-def client() -> TestClient:
-    return TestClient(app)
+def client() -> Iterator[TestClient]:
+    """创建 TestClient，并为 422 验证测试预设 fake service 避免依赖解析失败。"""
+    pid = UUID("00000000-0000-0000-0000-000000000001")
+    fake = _FakeOrchestratedService(result=_make_result(pid))
+    app.dependency_overrides[build_orchestrated_retrieval_service] = lambda: fake
+    try:
+        yield TestClient(app)
+    finally:
+        app.dependency_overrides.clear()
 
 
 # ------------------------------------------------------------------ #
@@ -99,7 +114,7 @@ def client() -> TestClient:
 def test_normal_200(client: TestClient) -> None:
     pid = UUID("00000000-0000-0000-0000-000000000001")
     fake = _FakeOrchestratedService(result=_make_result(pid))
-    app.dependency_overrides[_get_orchestrated_service] = lambda: fake
+    app.dependency_overrides[build_orchestrated_retrieval_service] = lambda: fake
     try:
         resp = client.post(f"/projects/{pid}/retrieval/search", json={"query": "test"})
         assert resp.status_code == 200
@@ -118,7 +133,7 @@ def test_empty_evidence_200(client: TestClient) -> None:
     pid = UUID("00000000-0000-0000-0000-000000000001")
     result = _make_result(pid, evidence_chunks=[])
     fake = _FakeOrchestratedService(result=result)
-    app.dependency_overrides[_get_orchestrated_service] = lambda: fake
+    app.dependency_overrides[build_orchestrated_retrieval_service] = lambda: fake
     try:
         resp = client.post(f"/projects/{pid}/retrieval/search", json={"query": "test"})
         assert resp.status_code == 200
@@ -135,7 +150,7 @@ def test_degradation_200(client: TestClient) -> None:
         degradations=(DegradationCode.RERANK_TRANSIENT_FAILURE,),
     )
     fake = _FakeOrchestratedService(result=result)
-    app.dependency_overrides[_get_orchestrated_service] = lambda: fake
+    app.dependency_overrides[build_orchestrated_retrieval_service] = lambda: fake
     try:
         resp = client.post(f"/projects/{pid}/retrieval/search", json={"query": "test"})
         assert resp.status_code == 200
@@ -149,7 +164,7 @@ def test_degradation_200(client: TestClient) -> None:
 def test_limit_passed_to_service(client: TestClient) -> None:
     pid = UUID("00000000-0000-0000-0000-000000000001")
     fake = _FakeOrchestratedService()
-    app.dependency_overrides[_get_orchestrated_service] = lambda: fake
+    app.dependency_overrides[build_orchestrated_retrieval_service] = lambda: fake
     try:
         client.post(f"/projects/{pid}/retrieval/search", json={"query": "q", "limit": 5})
         assert fake.calls[0].limit == 5
@@ -202,7 +217,7 @@ def test_422_extra_field(client: TestClient) -> None:
 
 def _error_client(exc: Exception) -> TestClient:
     fake = _FakeOrchestratedService(fail_with=exc)
-    app.dependency_overrides[_get_orchestrated_service] = lambda: fake
+    app.dependency_overrides[build_orchestrated_retrieval_service] = lambda: fake
     return TestClient(app)
 
 
@@ -302,7 +317,7 @@ def test_model_config_error_500() -> None:
 
 def test_error_body_no_internal_details(client: TestClient) -> None:
     fake = _FakeOrchestratedService(fail_with=EmbeddingError("api_key=secret-123"))
-    app.dependency_overrides[_get_orchestrated_service] = lambda: fake
+    app.dependency_overrides[build_orchestrated_retrieval_service] = lambda: fake
     try:
         resp = client.post(
             "/projects/00000000-0000-0000-0000-000000000001/retrieval/search",
@@ -318,7 +333,7 @@ def test_error_body_no_internal_details(client: TestClient) -> None:
 def test_request_ids_differ(client: TestClient) -> None:
     pid = UUID("00000000-0000-0000-0000-000000000001")
     fake = _FakeOrchestratedService(result=_make_result(pid))
-    app.dependency_overrides[_get_orchestrated_service] = lambda: fake
+    app.dependency_overrides[build_orchestrated_retrieval_service] = lambda: fake
     try:
         r1 = client.post(f"/projects/{pid}/retrieval/search", json={"query": "a"})
         r2 = client.post(f"/projects/{pid}/retrieval/search", json={"query": "b"})
@@ -333,3 +348,94 @@ def test_openapi_contains_route(client: TestClient) -> None:
     assert resp.status_code == 200
     paths = resp.json()["paths"]
     assert "/projects/{project_id}/retrieval/search" in paths
+
+
+# ------------------------------------------------------------------ #
+# Cross-project isolation → 500
+# ------------------------------------------------------------------ #
+
+
+def test_cross_project_evidence_500(client: TestClient) -> None:
+    """Fake service 返回跨项目 Evidence → 500 retrieval_schema_error。"""
+    pid = UUID("00000000-0000-0000-0000-000000000001")
+    cross_pid = UUID("00000000-0000-0000-0000-000000000099")
+    cross_chunk = _scored(
+        project_id=cross_pid, chunk_id=UUID("a0000000-0000-0000-0000-000000000099")
+    )
+    result = _make_result(cross_pid, evidence_chunks=[cross_chunk])
+    fake = _FakeOrchestratedService(result=result)
+    app.dependency_overrides[build_orchestrated_retrieval_service] = lambda: fake
+    try:
+        resp = client.post(f"/projects/{pid}/retrieval/search", json={"query": "test"})
+        assert resp.status_code == 500
+        body = resp.json()
+        assert body["error_code"] == "retrieval_schema_error"
+        assert "X-Request-ID" in resp.headers
+        # 不返回跨项目文本或 UUID
+        assert str(cross_pid) not in str(body)
+    finally:
+        app.dependency_overrides.clear()
+
+
+# ------------------------------------------------------------------ #
+# OpenAPI error schemas
+# ------------------------------------------------------------------ #
+
+
+def test_openapi_error_schemas(client: TestClient) -> None:
+    """验证 OpenAPI 中 500/502/503 引用 ApiErrorResponse。"""
+    resp = client.get("/openapi.json")
+    assert resp.status_code == 200
+    paths = resp.json()["paths"]
+    route = paths["/projects/{project_id}/retrieval/search"]
+    responses = route["post"]["responses"]
+
+    # 200 schema
+    assert "200" in responses
+    assert "RetrievalSearchResponse" in str(responses["200"])
+
+    # 500/502/503 应引用 ApiErrorResponse
+    for code in ["500", "502", "503"]:
+        assert code in responses, f"{code} not in responses"
+        ref = responses[code]
+        assert "ApiErrorResponse" in str(ref), f"{code}: {ref}"
+
+    # 422 保持 FastAPI 默认 structure
+    assert "422" in responses
+    # 不引用 ApiErrorResponse
+    assert "ApiErrorResponse" not in str(responses["422"])
+
+
+# ------------------------------------------------------------------ #
+# Request ID in logs
+# ------------------------------------------------------------------ #
+
+
+def test_log_contains_request_id(client: TestClient) -> None:
+    """正常请求日志包含 request_id，不包含 query 全文。"""
+    import logging
+    from unittest.mock import patch
+
+    pid = UUID("00000000-0000-0000-0000-000000000001")
+
+    logger = logging.getLogger("apps.api.routers.retrieval")
+    with patch.object(logger, "info") as mock_info:
+        resp = client.post(
+            f"/projects/{pid}/retrieval/search",
+            json={"query": "some specific query text"},
+        )
+        assert resp.status_code == 200
+        assert "X-Request-ID" in resp.headers
+
+        # 至少有一条 info 日志
+        assert mock_info.call_count >= 1, f"mock_info.call_count={mock_info.call_count}"
+
+        # 收集所有 info 调用的消息
+        all_log_msgs = " ".join(
+            " ".join(str(a) for a in call_args[0]) for call_args in mock_info.call_args_list
+        )
+        assert "request_id=" in all_log_msgs, f"log_msgs: {all_log_msgs!r}"
+        # 不应包含 query 全文
+        assert "some specific query text" not in all_log_msgs
+        # 不应包含 API key
+        assert "api_key" not in all_log_msgs.lower()

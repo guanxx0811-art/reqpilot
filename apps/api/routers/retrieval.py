@@ -11,8 +11,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 
+from apps.api.dependencies import build_orchestrated_retrieval_service
 from apps.api.routers.retrieval_mapper import map_orchestrated_result
-from apps.api.schemas.retrieval import RetrievalSearchRequest, RetrievalSearchResponse
+from apps.api.schemas.retrieval import (
+    ApiErrorResponse,
+    RetrievalSearchRequest,
+    RetrievalSearchResponse,
+)
 from reqpilot.application.retrieval.orchestrated_retrieval_service import (
     OrchestratedRetrievalService,
 )
@@ -27,47 +32,35 @@ router = APIRouter(
 
 
 # ------------------------------------------------------------------ #
-# Dependency
-# ------------------------------------------------------------------ #
-
-
-def _get_orchestrated_service(
-    request: Request,
-) -> OrchestratedRetrievalService:
-    """从 request.app.state 获取预构建的 OrchestratedRetrievalService。
-
-    需要 main.py 在 startup/lifespan 中注入 app.state.orchestrated_retrieval_service。
-    若缺失则通过 direct import 构造（兼容测试 override 路径）。
-    """
-    svc = getattr(request.app.state, "orchestrated_retrieval_service", None)
-    if svc is not None:
-        return svc  # type: ignore[no-any-return]
-    # fallback for dependency override in tests
-    from apps.api.dependencies import build_orchestrated_retrieval_service
-
-    return build_orchestrated_retrieval_service()  # type: ignore[return-value]
-
-
-# ------------------------------------------------------------------ #
 # Route
 # ------------------------------------------------------------------ #
 
 
-@router.post("/search", response_model=RetrievalSearchResponse)
+@router.post(
+    "/search",
+    response_model=RetrievalSearchResponse,
+    responses={
+        500: {"description": "检索服务内部错误", "model": ApiErrorResponse},
+        502: {"description": "上游服务错误", "model": ApiErrorResponse},
+        503: {"description": "检索服务暂不可用", "model": ApiErrorResponse},
+    },
+)
 def search(
     project_id: UUID,
     payload: RetrievalSearchRequest,
     request: Request,
-    service: Annotated[OrchestratedRetrievalService, Depends(_get_orchestrated_service)],
+    service: Annotated[OrchestratedRetrievalService, Depends(build_orchestrated_retrieval_service)],
 ) -> RetrievalSearchResponse:
     """项目隔离的增强检索——rewrite → hybrid → RRF → rerank → EvidenceSelector。"""
     rq = RetrievalQuery(project_id=project_id, text=payload.query, limit=payload.limit)
 
     result = service.search(rq)
 
+    request_id = getattr(request.state, "request_id", None)
     logger.info(
-        "retrieval_search project_id=%s query_len=%d limit=%d "
+        "retrieval_search request_id=%s project_id=%s query_len=%d limit=%d "
         "rewrite=%s rerank=%s degradations=%s evidence_count=%d",
+        request_id,
         project_id,
         len(payload.query),
         payload.limit,

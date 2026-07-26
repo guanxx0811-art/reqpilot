@@ -1,0 +1,29 @@
+{
+  "case_count": 10,
+  "corpus_count": 14,
+  "dataset_name": "phase3_retrieval",
+  "dataset_version": "1.0.0",
+  "generated_at": "2026-07-26T18:52:43.615593+00:00",
+  "k_values": [
+    5,
+    10
+  ],
+  "macro_precision_at_10": 0.128889,
+  "macro_precision_at_5": 0.2,
+  "macro_recall_at_10": 1.0,
+  "macro_recall_at_5": 1.0,
+  "per_k": {
+    "10": {
+      "macro_precision": 0.128889,
+      "macro_recall": 1.0
+    },
+    "5": {
+      "macro_precision": 0.2,
+      "macro_recall": 1.0
+    }
+  },
+  "pipeline_mode": "deterministic fake embedding + deterministic query rewrite fake + deterministic order-preserving rerank fake + real Qdrant + production Retrieval API",
+  "project_count": 2,
+  "real_model_used": false,
+  "thresholds_enforced": false
+}

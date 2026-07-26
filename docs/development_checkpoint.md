@@ -214,6 +214,45 @@ Commit 顺序（旧 → 新）：`76d7a33` → `387b437` → `031492d` → `7eec
 - Baseline：确定性的，报告型，无硬阈值。K=5/10。
 - 尚未完成：真实模型联调（external tests 未运行）、Phase 4。
 
+## B6 验收加固（待提交，父提交 19b5142）
+
+本轮在保留 19b5142 的前提下完成以下加固：
+
+1. **Corpus Chunk ID 满足 make_chunk_id 不变量**：14 条 corpus records 的 chunk_id 已通过
+   `make_chunk_id(document_version_id, chunk_index)` 确定性重算，cases 的
+   relevant_chunk_ids 同步更新。Loader 增加交叉校验，不匹配时明确失败。
+2. **E2E 直接加载 dataset**：删除 `_CORPUS` 硬编码常量，E2E 通过 `load_dataset()`
+   加载 corpus/cases JSONL，Chunk 从 corpus record 构造，char_count=len(text)。
+3. **确定性 predictions snapshot**：遍历全部 10 cases 通过真实 Qdrant + fake model
+   调用 production Retrieval API，生成 `phase3_deterministic_predictions.jsonl`。
+   E2E 断言全部 cases 完整覆盖，predicted chunk 均属于对应 project。
+4. **Evaluation runner 实际执行**：`evals/run_evals.py` 拆分纯函数，CLI main 只负责
+   argparse 和 exit code。生成 `phase3_deterministic_baseline.json`。
+5. **Baseline 指标**：
+   - Precision@5 = 0.2
+   - Recall@5 = 1.0
+   - Precision@10 ≈ 0.128889
+   - Recall@10 = 1.0
+6. **Mapper degradation fail-closed**：`_DEGRADATION_MAP` 覆盖所有 `DegradationCode`
+   （编译时 assert），未知 code 抛 `RetrievalSchemaError`，不再静默过滤。
+7. **Project isolation HTTP 语义修正**：跨 project Evidence → `RetrievalSchemaError`
+   → 500 `retrieval_schema_error`（非 422）。
+8. **OpenAPI error schemas**：retrieval route 声明 500/502/503 引用
+   `ApiErrorResponse`，422 保持 FastAPI 默认结构。
+9. **Request ID 与日志**：route log 含 request_id/project_id/query_len/limit/
+   rewrite/rerank/degradations/evidence_count，不含 query 全文或 API key。
+10. **Dependency wiring**：`build_orchestrated_retrieval_service` 返回类型明确为
+    `OrchestratedRetrievalService`，route 直接通过 `Depends` 使用，删除 app.state
+    fallback 和 `type: ignore`。
+11. **Error handler 作用范围**：仅注册 B6 retrieval chain 实际需要的异常类型，不改变
+    旧 CRUD route 行为。旧 route 的 `ValidationError` 在本地 try/except 中处理。
+12. **Dataset/Metrics 严格校验**：Corpus/Case/Prediction record 增加 field_validator
+    （bool 拒绝、非空、去重等）；`macro_average([])` 明确失败而非静默返回 0.0。
+13. **全部既有 API 回归通过**：全量 805 tests 通过（含所有 CRUD、ingestion、B1–B5）。
+14. **Qdrant 清洁**：测试后无 reqpilot_test_* / probe_* 残留；默认 collection 未创建。
+15. **External real-model tests 未运行**。
+16. **Phase 4 未开始**。
+
 ## 已验证能力
 
 - DocumentVersion 状态机、`processing_token` 与 Migration 0002 schema（up/down/up）。

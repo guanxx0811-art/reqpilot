@@ -133,8 +133,12 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
   fail-closed）；retry 精确语义（max_retries=N → N+1 次尝试，无隐藏 cap）；
   真实联调独立标记（测试骨架已建立，默认不运行，需 REQPILOT_RUN_REAL_MODEL_TESTS=1）。
 - [x] B6：Retrieval API（POST /projects/{pid}/retrieval/search）、Eval Dataset
-  （虚构脱敏，2 project / 15 chunks / 10 cases）、Precision@K/Recall@K 指标、
+  （虚构脱敏，2 project / 14 chunks / 10 cases）、Precision@K/Recall@K 指标、
   真实 Qdrant E2E、报告型 baseline（K=5/10）。
+- [x] B6 验收加固（父提交 19b5142）：dataset/E2E/baseline 闭环，corpus chunk ID 满足
+  make_chunk_id 不变量，E2E 直接加载 dataset，确定性 predictions snapshot，实际 runner
+  生成 baseline，OpenAPI error schema，request ID 与日志，cross-project fail-closed，
+  全部既有 API 回归通过。Precision@5=0.2, Recall@5=1.0, Precision@10≈0.129, Recall@10=1.0。
 - [x] Phase 3 完成。
 
 能力项：
@@ -218,4 +222,4 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 
 ## 下一步
 
-Phase 2 完成基线 commit `965572b`。Phase 3 B1–B6 已全部完成（B1：检索领域值对象；B2：Qdrant sparse/hybrid 基础；B3：RRF 融合 + RetrievalService；B4：Evidence Selector；B5：Query Rewrite + Rerank + OrchestratedRetrievalService；B6：Retrieval API + Eval Dataset + 指标 + E2E）。Phase 4 尚未开始。已知后续风险保留：孤儿源文件清理策略、Qdrant 清理失败重试机制、不可达的 needs_ocr 旧索引清理场景、32-bit hash collision 低概率风险、backfill 无持久化 sparse-ready 状态、真实模型联调未执行。Git 提交仍保持待授权状态。
+Phase 2 完成基线 commit `965572b`。Phase 3 B1–B6 已全部完成并验收加固。B6 主体提交 `19b5142`，加固提交待提交。Phase 4 尚未开始。已知后续风险保留：孤儿源文件清理策略、Qdrant 清理失败重试机制、不可达的 needs_ocr 旧索引清理场景、32-bit hash collision 低概率风险、backfill 无持久化 sparse-ready 状态、真实模型联调未执行。External real-model tests 未运行。Git 提交仍保持待授权状态。

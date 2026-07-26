@@ -5,11 +5,19 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Depends
 from qdrant_client import QdrantClient
 from sqlalchemy.orm import Session
+
+if TYPE_CHECKING:
+    from reqpilot.application.ports.model_gateway import QueryRewriteGateway, RerankGateway
+    from reqpilot.application.retrieval.orchestrated_retrieval_service import (
+        OrchestratedRetrievalService,
+    )
+    from reqpilot.application.retrieval.query_rewriter import QueryRewriter
+    from reqpilot.application.retrieval.rerank_service import RerankService
 
 from reqpilot.application.ingestion.ingestion_service import IngestionService
 from reqpilot.application.ports.file_storage import FileStorage
@@ -154,7 +162,7 @@ def build_sparse_backfill_service() -> SparseBackfillService:
 # ------------------------------------------------------------------ #
 
 
-def build_query_rewrite_gateway() -> object:
+def build_query_rewrite_gateway() -> QueryRewriteGateway:
     """返回 ZhipuQueryRewriteGateway——构造时不联网。"""
     from reqpilot.infrastructure.model.zhipu_query_rewrite_gateway import (
         ZhipuQueryRewriteGateway,
@@ -171,7 +179,7 @@ def build_query_rewrite_gateway() -> object:
     )
 
 
-def build_rerank_gateway() -> object:
+def build_rerank_gateway() -> RerankGateway:
     """返回 ZhipuRerankGateway——构造时不联网。"""
     from reqpilot.infrastructure.model.zhipu_rerank_gateway import ZhipuRerankGateway
 
@@ -188,36 +196,36 @@ def build_rerank_gateway() -> object:
     )
 
 
-def build_query_rewriter() -> object:
+def build_query_rewriter() -> QueryRewriter:
     from reqpilot.application.retrieval.query_rewriter import QueryRewriter
 
     gw = build_query_rewrite_gateway()
-    return QueryRewriter(gw)  # type: ignore[arg-type]
+    return QueryRewriter(gw)
 
 
-def build_rerank_service() -> object:
+def build_rerank_service() -> RerankService:
     from reqpilot.application.retrieval.rerank_service import RerankService
 
     settings = get_settings()
     gw = build_rerank_gateway()
     return RerankService(
-        gw,  # type: ignore[arg-type]
+        gw,
         max_query_chars=settings.rerank_max_query_chars,
         max_documents=settings.rerank_max_documents,
         max_document_chars=settings.rerank_max_document_chars,
     )
 
 
-def build_orchestrated_retrieval_service() -> object:
+def build_orchestrated_retrieval_service() -> OrchestratedRetrievalService:
     from reqpilot.application.retrieval.evidence_selector import EvidenceSelector
     from reqpilot.application.retrieval.orchestrated_retrieval_service import (
         OrchestratedRetrievalService,
     )
 
     return OrchestratedRetrievalService(
-        query_rewriter=build_query_rewriter(),  # type: ignore[arg-type]
+        query_rewriter=build_query_rewriter(),
         retrieval_service=build_retrieval_service(),
-        rerank_service=build_rerank_service(),  # type: ignore[arg-type]
+        rerank_service=build_rerank_service(),
         evidence_selector=EvidenceSelector(),
     )
 
