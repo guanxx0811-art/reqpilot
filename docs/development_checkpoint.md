@@ -292,6 +292,32 @@ Phase 4 工作分支：`phase-4-model-gateway`，从 `5d75cb9` 创建。
 - 新增 `src/reqpilot/py.typed` 标记，使 contract mypy 可正确检查 test 文件。
 - 质量门：ruff/format 通过；production mypy 113 files 通过；contract mypy（2 files）零 error；定向 pytest 200 passed。
 
+## P4-B2 完成状态（智谱 Structured Generation Adapter）
+
+- 新增 `ZhipuRoleParameters`（frozen slots dataclass）：
+  - `thinking_type: Literal["enabled","disabled"]`。
+  - `reasoning_effort: Literal["high","max"] | None`。
+  - `max_tokens: int`（1..131072，bool 拒绝）。
+  - disabled → reasoning_effort 必须 None；enabled → 必须 high/max。
+- 新增 `ZhipuModelGateway`（`src/reqpilot/infrastructure/model/zhipu_model_gateway.py`）：
+  - 实现 `ModelGateway` Protocol（方法级泛型）。
+  - 复用 `_ZhipuHttpClient` 处理 HTTP/retry/错误映射。
+  - 角色参数映射：FAST=disabled+None+1024 / STANDARD=enabled+high+4096 / REASONING=enabled+max+8192（测试用固定值）。
+  - JSON mode：`response_format={"type":"json_object"}` + `do_sample=false`。
+  - 不发送 temperature/top_p。
+  - Schema 注入：在 provider messages 首位添加系统消息含 JSON Schema。
+  - 严格响应解析：choices/finish_reason/message/content/envelope 校验 → ModelProtocolError。
+  - Pydantic 校验：JSON object → `output_schema.model_validate()`，失败 → ModelSchemaValidationError。
+  - Usage 解析：prompt/completion/total tokens，格式损坏 → ModelProtocolError，缺失允许。
+  - 脱敏结构化日志：不含消息、schema、content、API key、异常文本。
+  - 输入校验：role/context/output_schema/messages 验证，使用 ValidationError。
+- Mock HTTP 测试：93 passed（覆盖构造、body、messages/schema、success、protocol failure、schema failure、retry、logging）。
+- 未实现：
+  - apps/api dependency wiring。
+  - Settings 配置集成。
+  - 真实 model smoke test。
+  - 未修改 database/API/uv.lock。
+
 ## 已验证能力
 
 - DocumentVersion 状态机、`processing_token` 与 Migration 0002 schema（up/down/up）。

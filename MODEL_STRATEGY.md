@@ -129,26 +129,24 @@ reasoning
 
 ## 5. Model Gateway
 
-建议接口：
+已实现接口（Phase 4 P4-B1/P4-B2）：
 
 ```python
-from typing import Protocol, TypeVar
-from pydantic import BaseModel
-
-T = TypeVar("T", bound=BaseModel)
+ModelOutputT = TypeVar("ModelOutputT", bound=BaseModel)
 
 class ModelGateway(Protocol):
-    async def generate_structured(
+    def generate_structured(
         self,
         *,
-        task_type: str,
-        model_role: str,
-        messages: list[dict],
-        output_schema: type[T],
-        trace_context: dict,
-    ) -> T:
+        role: ModelRole,
+        messages: Sequence[ModelMessage],
+        output_schema: type[ModelOutputT],
+        context: ModelCallContext,
+    ) -> ModelOutputT:
         ...
 ```
+
+实际实现：`ZhipuModelGateway`（`src/reqpilot/infrastructure/model/zhipu_model_gateway.py`）。
 
 Model Gateway 负责：
 

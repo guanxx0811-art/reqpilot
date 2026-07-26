@@ -155,12 +155,12 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 ## Phase 4：Model Gateway 和结构化输出
 
 - [-] 定义 ModelGateway。——P4-B1 已完成 provider-neutral 契约。
-- [ ] 实现单一 GLM Provider，并统一接入 `glm-5.2`。
-- [-] 实现 GLM-5.2 的角色参数配置，包括 fast、standard 和 reasoning。——ModelRole 已定义；HTTP 参数未实现。
-- [ ] 实现超时、有限重试和错误标准化。
-- [-] 实现 Pydantic Structured Output。——端口已定义，ModelSchemaValidationError 已就位；provider 实现待 P4-B2。
-- [ ] 记录模型调用信息。
-- [-] 编写 Mock 和最小真实调用测试。——deterministic FakeModelGateway 已完成；真实调用待 P4-B2。
+- [-] 实现单一 GLM Provider，并统一接入 `glm-5.2`。——P4-B2 ZhipuModelGateway 已实现。
+- [-] 实现 GLM-5.2 的角色参数配置，包括 fast、standard 和 reasoning。——ZhipuRoleParameters + ModelRole 映射已完成。
+- [-] 实现超时、有限重试和错误标准化。——复用 B5 _ZhipuHttpClient。
+- [-] 实现 Pydantic Structured Output。——ZhipuModelGateway + JSON mode + Pydantic validation 已完成。
+- [-] 记录模型调用信息。——脱敏结构化日志已实现；数据库表待 Phase 5。
+- [-] 编写 Mock 和最小真实调用测试。——93 Mock HTTP 测试已完成；真实调用待 external smoke test。
 
 ## Phase 5：LangGraph 需求评审流程
 
