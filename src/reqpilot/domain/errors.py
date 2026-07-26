@@ -56,3 +56,12 @@ class EmbeddingError(DomainError):
 
 class ChunkIndexError(DomainError):
     """向量索引（Qdrant）错误。"""
+
+
+class RetrievalSchemaError(DomainError):
+    """检索索引 schema 缺失或不兼容，需显式 upgrade 或重建。
+
+    与 ChunkIndexError 区分：后者表示 Qdrant 操作失败，前者表示 collection
+    缺少检索所需的 named sparse vector 配置（例如 Phase 2 既有 collection 尚未
+    升级），调用方应显式执行 upgrade_sparse_schema 或重建，不得自动删除/重建。
+    """

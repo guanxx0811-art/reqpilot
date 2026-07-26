@@ -30,6 +30,28 @@
 - 未实现 Qdrant sparse/hybrid、融合、Query Rewrite、rerank、Evidence Selector、API。
 - 未修改 Phase 2 摄入逻辑与现有 ChunkIndex。
 
+## B2 完成状态
+
+- Qdrant/client 版本：镜像 `qdrant/qdrant:v1.18.3`，`qdrant-client` 1.18.0。
+- 兼容性结论：当前 collection 使用 unnamed dense vector（VectorParams 单一向量）；
+  Qdrant v1.18.3 **不支持**向既有 collection 动态新增 vector field（sparse/named dense
+  均不可，update_collection 仅能更新已存在 vector 的参数），vector field schema 在创建时固定。
+- collection schema 策略：新建 collection 同时配置 unnamed dense（Phase 2 不变，1024/cosine）
+  与 named sparse vector `text_sparse`（启用 IDF modifier）；既有 collection 缺 sparse 时
+  ensure_collection 不报错也不自动升级，sparse_search 抛 RetrievalSchemaError，
+  upgrade_sparse_schema 探测并抛 rebuild-required（不自动删除/重建）。
+- 新增能力：`QdrantChunkIndex.dense_search`/`sparse_search`（返回 ScoredChunk，强制
+  project_id 过滤，校验有限 score）、`upsert_sparse_vectors`（通过 `update_vectors` +
+  PointVectors 部分更新，wait=True，保留 dense vector 与 payload）、`upgrade_sparse_schema`；
+  新增 `RetrievalSchemaError`、`SparseVectorWriter` Port、`SPARSE_VECTOR_NAME` 常量。
+- 空 sparse vector：B1 定义为合法零向量；search 返回空列表，write 抛 ChunkIndexError。
+- 验证：单元测试（扩展 fake 支持 sparse）+ 真实 Qdrant 集成（dense+sparse schema、部分写入
+  保留 dense/payload、sparse/dense 搜索、project_id 隔离、缺 schema 报错、删除随 point 消失、
+  upgrade 重建边界、默认 collection 不触碰）共 57 passed、1 skipped；ruff/format 通过；
+  mypy src apps 87 source files 通过；无 reqpilot_test_*/probe_* collection 残留。
+- 尚未实现：生产 SparseEncoder（tokenizer/BM25）、RRF/hybrid 融合、Query Rewrite、
+  rerank、Evidence Selector、Retrieval API；未修改 Phase 2 摄入状态机/数据库 schema。
+
 ## B1–B6 commit 与状态
 
 B1–B5 由 4 个 commit 覆盖（76d7a33 同时覆盖 B1 与 B2）；B6 由 3 个 commit 覆盖（真实 Qdrant 测试、E2E、测试隔离修复）：

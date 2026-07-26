@@ -102,8 +102,11 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 
 - [x] B1：检索领域值对象（RetrievalQuery、SparseVector、ScoredChunk、EvidenceCandidate）
   与 RetrievalIndex 端口（dense_search、sparse_search）。
-- [ ] B2：Qdrant sparse/hybrid 基础设施——扩展 QdrantChunkIndex 支持 named sparse
-  vector 配置、写入与 hybrid 查询，返回 ScoredChunk；客户端 fake sparse encoder。
+- [x] B2：Qdrant sparse/hybrid 基础设施——扩展 QdrantChunkIndex 支持 named sparse
+  vector `text_sparse`（IDF modifier）配置、`update_vectors` 部分写入与 dense/sparse
+  分离检索，返回 ScoredChunk；既有 collection 缺 sparse 时 sparse_search 抛
+  RetrievalSchemaError，upgrade_sparse_schema 探测重建需求（Qdrant v1.18.3 不支持
+  动态新增 vector field）。未实现生产 SparseEncoder。
 - [ ] B3：Dense/Sparse 检索器与确定性 RRF 融合，RetrievalService 编排。
 - [ ] B4：Evidence Selector（去重、阈值、Top-K、上下文预算显式裁剪）。
 - [ ] B5：最小 ModelGateway 雏形（fast 文本角色 + rerank 角色）、GLM QueryRewriter、
@@ -191,4 +194,4 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 
 ## 下一步
 
-Phase 2 完成基线 commit `965572b`（分支 `phase-2-ingestion-foundation`；最终质量门：ruff/format 通过、mypy src apps 83 source files 通过、pytest 464 passed、PostgreSQL/Qdrant 无测试残留）。Phase 3 已开始，工作分支 `phase-3-hybrid-retrieval`；B1 已完成（检索领域值对象与 RetrievalIndex 端口，定向单测 28 passed、mypy 86 source files 通过）。下一步执行 B2（Qdrant sparse/hybrid 基础设施），待用户确认后开始。已知后续风险保留：孤儿源文件清理策略、Qdrant 清理失败重试机制、不可达的 needs_ocr 旧索引清理场景。Git 提交仍保持待授权状态。
+Phase 2 完成基线 commit `965572b`（分支 `phase-2-ingestion-foundation`；最终质量门：ruff/format 通过、mypy src apps 83 source files 通过、pytest 464 passed、PostgreSQL/Qdrant 无测试残留）。Phase 3 进行中，工作分支 `phase-3-hybrid-retrieval`；B1、B2 已完成（B2：Qdrant named sparse vector `text_sparse` + IDF，dense/sparse 分离检索返回 ScoredChunk，update_vectors 部分写入保留 dense/payload；定向单测 + 真实 Qdrant 集成 57 passed、1 skipped、mypy 87 source files 通过）。下一步执行 B3（Dense/Sparse 检索器与确定性 RRF 融合），待用户确认后开始。已知后续风险保留：孤儿源文件清理策略、Qdrant 清理失败重试机制、不可达的 needs_ocr 旧索引清理场景。Git 提交仍保持待授权状态。

@@ -6,11 +6,21 @@ import json
 from uuid import UUID, uuid4
 
 import pytest
-from qdrant_client.http.models import Distance, Filter, VectorParams
+from qdrant_client.http.models import (
+    Distance,
+    Filter,
+    Modifier,
+    SparseVectorParams,
+    VectorParams,
+)
 
 from reqpilot.application.ingestion.models import Chunk, make_chunk_id
-from reqpilot.domain.errors import ChunkIndexError
-from reqpilot.infrastructure.vector.qdrant_chunk_index import QdrantChunkIndex
+from reqpilot.domain.errors import ChunkIndexError, RetrievalSchemaError
+from reqpilot.domain.retrieval import SparseVector
+from reqpilot.infrastructure.vector.qdrant_chunk_index import (
+    SPARSE_VECTOR_NAME,
+    QdrantChunkIndex,
+)
 
 
 def _make_chunk(vid: UUID, chunk_index: int, **overrides: object) -> Chunk:
@@ -29,11 +39,18 @@ def _make_chunk(vid: UUID, chunk_index: int, **overrides: object) -> Chunk:
 
 
 class _FakeCollectionInfo:
-    def __init__(self, size: int, distance: Distance) -> None:
+    def __init__(
+        self,
+        size: int,
+        distance: Distance,
+        sparse_vectors: dict[str, SparseVectorParams] | None = None,
+    ) -> None:
         vp = VectorParams(size=size, distance=distance)
+        sv = sparse_vectors
 
         class _Params:
             vectors = vp
+            sparse_vectors = sv
 
         class _Config:
             params = _Params()
@@ -42,15 +59,21 @@ class _FakeCollectionInfo:
 
 
 class _FakePoint:
-    def __init__(self, point_id: str, payload: dict[str, object]) -> None:
+    def __init__(self, point_id: str, payload: dict[str, object], score: float = 0.0) -> None:
         self.id = point_id
         self.payload = payload
-        self.score = 0.0
+        self.score = score
 
 
 class _FakeQueryResponse:
     def __init__(self, points: list[_FakePoint]) -> None:
         self.points = points
+
+
+def _idf_sparse_params() -> SparseVectorParams:
+    from qdrant_client.http.models import SparseIndexParams
+
+    return SparseVectorParams(index=SparseIndexParams(), modifier=Modifier.IDF)
 
 
 class _FakeQdrantClient:
@@ -61,12 +84,17 @@ class _FakeQdrantClient:
         info_size: int = 1024,
         info_distance: Distance = Distance.COSINE,
         search_points: list[_FakePoint] | None = None,
+        sparse_vectors: dict[str, SparseVectorParams] | None = None,
     ) -> None:
         self._exists = exists
-        self._info = _FakeCollectionInfo(info_size, info_distance)
+        self._info_size = info_size
+        self._info_distance = info_distance
+        self._info = _FakeCollectionInfo(info_size, info_distance, sparse_vectors)
         self._search_points = list(search_points) if search_points else []
         self.calls: list[tuple] = []
         self.upserted: list[object] = []
+        self.updated_vectors: list[object] = []
+        self.last_sparse_config: dict[str, SparseVectorParams] | None = None
 
     def collection_exists(self, name: str) -> bool:
         self.calls.append(("collection_exists", name))
@@ -76,12 +104,43 @@ class _FakeQdrantClient:
         self.calls.append(("get_collection", name))
         return self._info
 
-    def create_collection(self, name: str, *, vectors_config: object = None, **kw: object) -> None:
+    def create_collection(
+        self,
+        name: str,
+        *,
+        vectors_config: object = None,
+        sparse_vectors_config: dict[str, SparseVectorParams] | None = None,
+        **kw: object,
+    ) -> None:
         self.calls.append(("create_collection", name, vectors_config))
+        self.last_sparse_config = sparse_vectors_config
+        if sparse_vectors_config:
+            self._info = _FakeCollectionInfo(
+                self._info_size, self._info_distance, sparse_vectors_config
+            )
+
+    def update_collection(
+        self,
+        name: str,
+        *,
+        sparse_vectors_config: dict[str, SparseVectorParams] | None = None,
+        **kw: object,
+    ) -> None:
+        self.calls.append(("update_collection", name, sparse_vectors_config))
+        if sparse_vectors_config:
+            self._info = _FakeCollectionInfo(
+                self._info_size, self._info_distance, sparse_vectors_config
+            )
 
     def upsert(self, name: str, *, points: list[object], wait: bool = True, **kw: object) -> None:
         self.calls.append(("upsert", name, wait))
         self.upserted.extend(points)
+
+    def update_vectors(
+        self, name: str, *, points: list[object], wait: bool = True, **kw: object
+    ) -> None:
+        self.calls.append(("update_vectors", name, wait))
+        self.updated_vectors.extend(points)
 
     def query_points(
         self,
@@ -90,9 +149,10 @@ class _FakeQdrantClient:
         query: object = None,
         query_filter: object = None,
         limit: int | None = None,
+        using: str | None = None,
         **kw: object,
     ) -> _FakeQueryResponse:
-        self.calls.append(("query_points", name, query_filter, limit))
+        self.calls.append(("query_points", name, query_filter, limit, using))
         return _FakeQueryResponse(list(self._search_points))
 
     def delete(
@@ -359,3 +419,192 @@ def test_delete_passes_wait_true() -> None:
     del_calls = [c for c in client.calls if c[0] == "delete"]
     assert len(del_calls) == 1
     assert del_calls[0][3] is True
+
+
+# --- Phase 3 B2: sparse schema / dense_search / sparse_search / writer ---
+
+
+def _scored_payload(chunk: Chunk) -> dict[str, object]:
+    return {
+        "project_id": str(chunk.project_id),
+        "document_id": str(chunk.document_id),
+        "document_version_id": str(chunk.document_version_id),
+        "chunk_index": chunk.chunk_index,
+        "text": chunk.text,
+        "source_type": chunk.source_type,
+        "char_count": chunk.char_count,
+        "page_number": chunk.page_number,
+        "slide_number": chunk.slide_number,
+        "sheet_name": chunk.sheet_name,
+        "cell_range": chunk.cell_range,
+        "heading_path": list(chunk.heading_path),
+        "source_metadata": {},
+    }
+
+
+def test_ensure_collection_new_collection_configures_sparse_with_idf() -> None:
+    client = _FakeQdrantClient(exists=False)
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    idx.ensure_collection()
+    assert client.last_sparse_config is not None
+    sp = client.last_sparse_config[SPARSE_VECTOR_NAME]
+    assert sp.modifier == Modifier.IDF
+
+
+def test_dense_search_returns_scored_chunk_with_score_and_project_filter() -> None:
+    client = _FakeQdrantClient(exists=True, info_size=4)
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    vid = uuid4()
+    chunk = _make_chunk(vid, 0)
+    point = _FakePoint(str(chunk.id), _scored_payload(chunk), score=0.91)
+    client._search_points = [point]
+    out = idx.dense_search(chunk.project_id, [0.1, 0.2, 0.3, 0.4], 5)
+    assert len(out) == 1
+    sc = out[0]
+    assert sc.chunk_id == chunk.id
+    assert sc.project_id == chunk.project_id
+    assert sc.document_id == chunk.document_id
+    assert sc.document_version_id == chunk.document_version_id
+    assert sc.score == 0.91
+    qp = [c for c in client.calls if c[0] == "query_points"][0]
+    assert qp[3] == 5
+    assert qp[4] is None  # dense 不传 using
+    assert "project_id" in _filter_keys(qp[2])
+
+
+def test_dense_search_rejects_non_positive_limit() -> None:
+    client = _FakeQdrantClient(exists=True, info_size=4)
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    with pytest.raises(ChunkIndexError):
+        idx.dense_search(uuid4(), [0.1, 0.2, 0.3, 0.4], 0)
+    assert not any(c[0] == "query_points" for c in client.calls)
+
+
+def test_dense_search_rejects_non_finite_score() -> None:
+    client = _FakeQdrantClient(exists=True, info_size=4)
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    vid = uuid4()
+    chunk = _make_chunk(vid, 0)
+    client._search_points = [_FakePoint(str(chunk.id), _scored_payload(chunk), score=float("nan"))]
+    with pytest.raises(ChunkIndexError):
+        idx.dense_search(chunk.project_id, [0.1, 0.2, 0.3, 0.4], 5)
+
+
+def test_sparse_search_empty_vector_returns_empty_without_query() -> None:
+    client = _FakeQdrantClient(
+        exists=True, info_size=4, sparse_vectors={SPARSE_VECTOR_NAME: _idf_sparse_params()}
+    )
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    out = idx.sparse_search(uuid4(), SparseVector(indices=[], values=[]), 5)
+    assert out == []
+    assert not any(c[0] == "query_points" for c in client.calls)
+
+
+def test_sparse_search_missing_schema_raises_retrieval_schema_error() -> None:
+    client = _FakeQdrantClient(exists=True, info_size=4)  # 无 sparse_vectors
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    with pytest.raises(RetrievalSchemaError):
+        idx.sparse_search(uuid4(), SparseVector(indices=[1], values=[0.5]), 5)
+    assert not any(c[0] == "query_points" for c in client.calls)
+
+
+def test_sparse_search_uses_named_vector_and_project_filter() -> None:
+    client = _FakeQdrantClient(
+        exists=True, info_size=4, sparse_vectors={SPARSE_VECTOR_NAME: _idf_sparse_params()}
+    )
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    vid = uuid4()
+    chunk = _make_chunk(vid, 0)
+    client._search_points = [_FakePoint(str(chunk.id), _scored_payload(chunk), score=1.2)]
+    out = idx.sparse_search(chunk.project_id, SparseVector(indices=[1, 2], values=[0.5, 0.6]), 3)
+    assert len(out) == 1
+    assert out[0].score == 1.2
+    assert out[0].chunk_id == chunk.id
+    qp = [c for c in client.calls if c[0] == "query_points"][0]
+    assert qp[3] == 3
+    assert qp[4] == SPARSE_VECTOR_NAME
+    assert "project_id" in _filter_keys(qp[2])
+
+
+def test_sparse_search_rejects_non_positive_limit() -> None:
+    client = _FakeQdrantClient(
+        exists=True, info_size=4, sparse_vectors={SPARSE_VECTOR_NAME: _idf_sparse_params()}
+    )
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    with pytest.raises(ChunkIndexError):
+        idx.sparse_search(uuid4(), SparseVector(indices=[1], values=[0.5]), 0)
+
+
+def test_upsert_sparse_vectors_uses_update_vectors_wait_true() -> None:
+    client = _FakeQdrantClient(
+        exists=True, info_size=4, sparse_vectors={SPARSE_VECTOR_NAME: _idf_sparse_params()}
+    )
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    cid = uuid4()
+    idx.upsert_sparse_vectors([cid], [SparseVector(indices=[1, 2], values=[0.5, 0.6])])
+    uv = [c for c in client.calls if c[0] == "update_vectors"]
+    assert len(uv) == 1
+    assert uv[0][2] is True  # wait=True
+    assert len(client.updated_vectors) == 1
+
+
+def test_upsert_sparse_vectors_rejects_count_mismatch() -> None:
+    client = _FakeQdrantClient(
+        exists=True, info_size=4, sparse_vectors={SPARSE_VECTOR_NAME: _idf_sparse_params()}
+    )
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    with pytest.raises(ChunkIndexError):
+        idx.upsert_sparse_vectors([uuid4(), uuid4()], [SparseVector(indices=[1], values=[0.5])])
+    assert client.updated_vectors == []
+
+
+def test_upsert_sparse_vectors_rejects_empty_vector() -> None:
+    client = _FakeQdrantClient(
+        exists=True, info_size=4, sparse_vectors={SPARSE_VECTOR_NAME: _idf_sparse_params()}
+    )
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    with pytest.raises(ChunkIndexError):
+        idx.upsert_sparse_vectors([uuid4()], [SparseVector(indices=[], values=[])])
+
+
+def test_upsert_sparse_vectors_missing_schema_raises() -> None:
+    client = _FakeQdrantClient(exists=True, info_size=4)  # 无 sparse
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    with pytest.raises(RetrievalSchemaError):
+        idx.upsert_sparse_vectors([uuid4()], [SparseVector(indices=[1], values=[0.5])])
+
+
+def test_upgrade_sparse_schema_absent_raises_rebuild_required() -> None:
+    # Qdrant 不支持动态新增 vector field；absent 时必须抛 rebuild-required。
+    client = _FakeQdrantClient(exists=True, info_size=4)  # 无 sparse
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    with pytest.raises(RetrievalSchemaError):
+        idx.upgrade_sparse_schema()
+    assert not any(c[0] == "update_collection" for c in client.calls)
+    assert not any(c[0] == "create_collection" for c in client.calls)
+
+
+def test_upgrade_sparse_schema_idempotent_when_present() -> None:
+    client = _FakeQdrantClient(
+        exists=True, info_size=4, sparse_vectors={SPARSE_VECTOR_NAME: _idf_sparse_params()}
+    )
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    idx.upgrade_sparse_schema()
+    assert not any(c[0] == "update_collection" for c in client.calls)
+
+
+def test_ensure_collection_existing_without_sparse_does_not_raise() -> None:
+    # Phase 2 既有 collection（无 sparse）ensure_collection 不应报错也不应自动升级。
+    client = _FakeQdrantClient(exists=True, info_size=4)  # 无 sparse
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    idx.ensure_collection()
+    assert not any(c[0] == "create_collection" for c in client.calls)
+    assert not any(c[0] == "update_collection" for c in client.calls)
+
+
+def test_ensure_collection_existing_with_non_idf_sparse_raises() -> None:
+    bad = {SPARSE_VECTOR_NAME: SparseVectorParams(modifier=None)}
+    client = _FakeQdrantClient(exists=True, info_size=4, sparse_vectors=bad)
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    with pytest.raises(RetrievalSchemaError):
+        idx.ensure_collection()
