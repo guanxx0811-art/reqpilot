@@ -11,6 +11,8 @@ from typing import Protocol
 
 from reqpilot.application.ports.chunk_repository import ChunkRepository
 from reqpilot.domain.document_versions.repository import DocumentVersionRepository
+from reqpilot.domain.documents.repository import DocumentRepository
+from reqpilot.domain.projects.repository import ProjectRepository
 
 
 class UnitOfWork(Protocol):
@@ -21,6 +23,12 @@ class UnitOfWork(Protocol):
 
     @property
     def chunks(self) -> ChunkRepository: ...
+
+    @property
+    def documents(self) -> DocumentRepository: ...
+
+    @property
+    def projects(self) -> ProjectRepository: ...
 
     def __enter__(self) -> UnitOfWork: ...
 

@@ -17,6 +17,7 @@ from reqpilot.domain.errors import IllegalStateTransitionError
 def test_parse_legal_transitions() -> None:
     for cur, tgt in [
         (ParseStatus.PENDING, ParseStatus.PARSING),
+        (ParseStatus.PENDING, ParseStatus.FAILED),
         (ParseStatus.FAILED, ParseStatus.PARSING),
         (ParseStatus.NEEDS_OCR, ParseStatus.PARSING),
         (ParseStatus.READY, ParseStatus.PARSING),
@@ -34,7 +35,6 @@ def test_parse_illegal_transitions() -> None:
         (ParseStatus.NEEDS_OCR, ParseStatus.READY),
         (ParseStatus.FAILED, ParseStatus.READY),
         (ParseStatus.PENDING, ParseStatus.NEEDS_OCR),
-        (ParseStatus.PENDING, ParseStatus.FAILED),
     ]:
         with pytest.raises(IllegalStateTransitionError):
             assert_parse_transition(cur, tgt)

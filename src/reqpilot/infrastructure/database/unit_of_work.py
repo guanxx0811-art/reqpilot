@@ -9,8 +9,14 @@ from sqlalchemy.orm import Session, sessionmaker
 from reqpilot.infrastructure.database.repositories.document_chunk_repository import (
     SqlAlchemyChunkRepository,
 )
+from reqpilot.infrastructure.database.repositories.document_repository import (
+    SqlAlchemyDocumentRepository,
+)
 from reqpilot.infrastructure.database.repositories.document_version_repository import (
     SqlAlchemyDocumentVersionRepository,
+)
+from reqpilot.infrastructure.database.repositories.project_repository import (
+    SqlAlchemyProjectRepository,
 )
 
 
@@ -22,12 +28,16 @@ class SqlAlchemyUnitOfWork:
         self._session: Session | None = None
         self._document_versions: SqlAlchemyDocumentVersionRepository | None = None
         self._chunks: SqlAlchemyChunkRepository | None = None
+        self._documents: SqlAlchemyDocumentRepository | None = None
+        self._projects: SqlAlchemyProjectRepository | None = None
 
     def __enter__(self) -> SqlAlchemyUnitOfWork:
         self._session = self._session_factory()
         assert self._session is not None
         self._document_versions = SqlAlchemyDocumentVersionRepository(self._session)
         self._chunks = SqlAlchemyChunkRepository(self._session)
+        self._documents = SqlAlchemyDocumentRepository(self._session)
+        self._projects = SqlAlchemyProjectRepository(self._session)
         return self
 
     def __exit__(
@@ -42,6 +52,8 @@ class SqlAlchemyUnitOfWork:
             self._session = None
             self._document_versions = None
             self._chunks = None
+            self._documents = None
+            self._projects = None
 
     @property
     def document_versions(self) -> SqlAlchemyDocumentVersionRepository:
@@ -52,6 +64,16 @@ class SqlAlchemyUnitOfWork:
     def chunks(self) -> SqlAlchemyChunkRepository:
         assert self._chunks is not None
         return self._chunks
+
+    @property
+    def documents(self) -> SqlAlchemyDocumentRepository:
+        assert self._documents is not None
+        return self._documents
+
+    @property
+    def projects(self) -> SqlAlchemyProjectRepository:
+        assert self._projects is not None
+        return self._projects
 
     def commit(self) -> None:
         assert self._session is not None

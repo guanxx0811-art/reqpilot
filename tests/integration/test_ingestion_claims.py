@@ -149,3 +149,46 @@ def test_complete_parse_needs_ocr_success(db_session: object) -> None:
     assert updated.parse_status is ParseStatus.NEEDS_OCR
     assert updated.index_status is IndexStatus.NOT_INDEXED
     assert updated.processing_token is None
+
+
+def test_mark_storage_write_failed_writes_fixed_error(db_session: object) -> None:
+    p, d, v = _seed(db_session)
+    repo = SqlAlchemyDocumentVersionRepository(db_session)  # type: ignore[arg-type]
+    assert repo.mark_storage_write_failed(p.id, d.id, v.id) is True
+    updated = repo.get_by_version_id(v.id)
+    assert updated is not None
+    assert updated.parse_status is ParseStatus.FAILED
+    assert updated.parse_error == "storage_write_failed"
+    assert updated.index_status is IndexStatus.NOT_INDEXED
+    assert updated.processing_token is None
+
+
+def test_mark_storage_write_failed_rejects_non_pending(db_session: object) -> None:
+    p, d, v = _seed(db_session)
+    repo = SqlAlchemyDocumentVersionRepository(db_session)  # type: ignore[arg-type]
+    token = uuid4()
+    repo.claim_for_ingestion(p.id, d.id, v.id, token, _stale_before())
+    assert repo.mark_storage_write_failed(p.id, d.id, v.id) is False
+    updated = repo.get_by_version_id(v.id)
+    assert updated is not None
+    assert updated.parse_status is ParseStatus.PARSING
+
+
+def test_mark_storage_write_failed_rejects_wrong_project(db_session: object) -> None:
+    p, d, v = _seed(db_session)
+    repo = SqlAlchemyDocumentVersionRepository(db_session)  # type: ignore[arg-type]
+    assert repo.mark_storage_write_failed(uuid4(), d.id, v.id) is False
+    updated = repo.get_by_version_id(v.id)
+    assert updated is not None
+    assert updated.parse_status is ParseStatus.PENDING
+
+
+def test_mark_storage_write_failed_rejects_non_null_storage_path(db_session: object) -> None:
+    p, d, v = _seed(db_session)
+    repo = SqlAlchemyDocumentVersionRepository(db_session)  # type: ignore[arg-type]
+    assert repo.set_storage_path(p.id, d.id, v.id, "p/d/v/v.txt", "hash") is True
+    assert repo.mark_storage_write_failed(p.id, d.id, v.id) is False
+    updated = repo.get_by_version_id(v.id)
+    assert updated is not None
+    assert updated.parse_status is ParseStatus.PENDING
+    assert updated.storage_path == "p/d/v/v.txt"

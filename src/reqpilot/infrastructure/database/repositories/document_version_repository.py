@@ -333,6 +333,66 @@ class SqlAlchemyDocumentVersionRepository:
         self._session.flush()
         return _to_entity(record)
 
+    def mark_storage_write_failed(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+    ) -> bool:
+        """Storage 失败补偿：仅 PENDING/NOT_INDEXED/token/path 均为初始态时成功。"""
+        stmt = (
+            select(DocumentVersionRecord)
+            .where(
+                DocumentVersionRecord.project_id == project_id,
+                DocumentVersionRecord.document_id == document_id,
+                DocumentVersionRecord.id == version_id,
+                DocumentVersionRecord.parse_status == ParseStatus.PENDING.value,
+                DocumentVersionRecord.index_status == IndexStatus.NOT_INDEXED.value,
+                DocumentVersionRecord.processing_token.is_(None),
+                DocumentVersionRecord.storage_path.is_(None),
+            )
+            .with_for_update()
+        )
+        record = self._session.execute(stmt).scalar_one_or_none()
+        if record is None:
+            return False
+        assert_parse_transition(ParseStatus(record.parse_status), ParseStatus.FAILED)
+        record.parse_status = ParseStatus.FAILED.value
+        record.parse_error = "storage_write_failed"
+        record.processing_started_at = None
+        self._session.flush()
+        return True
+
+    def set_storage_path(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+        storage_path: str,
+        content_hash: str,
+    ) -> bool:
+        """CAS 写入 storage_path，仅初始 PENDING/NOT_INDEXED 态成功。"""
+        stmt = (
+            select(DocumentVersionRecord)
+            .where(
+                DocumentVersionRecord.project_id == project_id,
+                DocumentVersionRecord.document_id == document_id,
+                DocumentVersionRecord.id == version_id,
+                DocumentVersionRecord.parse_status == ParseStatus.PENDING.value,
+                DocumentVersionRecord.index_status == IndexStatus.NOT_INDEXED.value,
+                DocumentVersionRecord.processing_token.is_(None),
+                DocumentVersionRecord.storage_path.is_(None),
+            )
+            .with_for_update()
+        )
+        record = self._session.execute(stmt).scalar_one_or_none()
+        if record is None:
+            return False
+        record.storage_path = storage_path
+        record.content_hash = content_hash
+        self._session.flush()
+        return True
+
     @staticmethod
     def _is_stale(record: DocumentVersionRecord, stale_before: datetime) -> bool:
         started = record.processing_started_at

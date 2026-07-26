@@ -111,3 +111,19 @@ class DocumentVersionRepository(Protocol):
         version_id: UUID,
         expected_processing_token: UUID,
     ) -> DocumentVersion: ...
+
+    def mark_storage_write_failed(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+    ) -> bool: ...
+
+    def set_storage_path(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+        storage_path: str,
+        content_hash: str,
+    ) -> bool: ...

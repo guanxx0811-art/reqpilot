@@ -17,6 +17,7 @@ dependencies = [
     "openpyxl>=3.1.5",
     "httpx>=0.28.1",
     "qdrant-client>=1.18.0",
+    "python-multipart>=0.0.32",
 ]
 
 [build-system]

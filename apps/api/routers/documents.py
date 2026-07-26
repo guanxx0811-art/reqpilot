@@ -5,10 +5,12 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 
-from apps.api.dependencies import get_document_service
+from apps.api.dependencies import get_document_deletion_service, get_document_service
 from apps.api.schemas.document import DocumentCreate, DocumentRead, DocumentUpdate
+from apps.api.tasks import delete_document_index_task
+from reqpilot.application.services.document_deletion_service import DocumentDeletionService
 from reqpilot.application.services.document_service import DocumentService
 from reqpilot.domain.errors import NotFoundError, ValidationError
 from reqpilot.domain.sentinel import UNSET, Unset
@@ -94,9 +96,11 @@ def update_document(
 def delete_document(
     project_id: UUID,
     document_id: UUID,
-    service: Annotated[DocumentService, Depends(get_document_service)],
+    service: Annotated[DocumentDeletionService, Depends(get_document_deletion_service)],
+    background_tasks: BackgroundTasks,
 ) -> None:
     try:
         service.delete_document(project_id, document_id)
     except NotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+    background_tasks.add_task(delete_document_index_task, project_id, document_id)

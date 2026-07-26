@@ -2,17 +2,29 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from datetime import timedelta
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends
+from qdrant_client import QdrantClient
 from sqlalchemy.orm import Session
 
+from reqpilot.application.ingestion.ingestion_service import IngestionService
+from reqpilot.application.ports.chunk_index import ChunkIndex
+from reqpilot.application.ports.file_storage import FileStorage
+from reqpilot.application.ports.unit_of_work import UnitOfWork
+from reqpilot.application.services.document_deletion_service import DocumentDeletionService
 from reqpilot.application.services.document_service import DocumentService
 from reqpilot.application.services.document_version_service import DocumentVersionService
+from reqpilot.application.services.ingestion_api_service import IngestionApiService
 from reqpilot.application.services.project_service import ProjectService
 from reqpilot.domain.document_versions.repository import DocumentVersionRepository
 from reqpilot.domain.documents.repository import DocumentRepository
 from reqpilot.domain.projects.repository import ProjectRepository
+from reqpilot.infrastructure.chunking.chunker import Chunker
+from reqpilot.infrastructure.config import get_settings
 from reqpilot.infrastructure.database.repositories.document_repository import (
     SqlAlchemyDocumentRepository,
 )
@@ -22,9 +34,17 @@ from reqpilot.infrastructure.database.repositories.document_version_repository i
 from reqpilot.infrastructure.database.repositories.project_repository import (
     SqlAlchemyProjectRepository,
 )
-from reqpilot.infrastructure.database.session import get_db
+from reqpilot.infrastructure.database.session import get_db, get_default_factory
+from reqpilot.infrastructure.database.unit_of_work import SqlAlchemyUnitOfWork
+from reqpilot.infrastructure.embedding.http_embedding_gateway import HttpEmbeddingGateway
+from reqpilot.infrastructure.parsing.registry import ParserRegistry
+from reqpilot.infrastructure.storage.local_file_storage import LocalFileStorage
+from reqpilot.infrastructure.vector.qdrant_chunk_index import QdrantChunkIndex
 
 SessionDep = Annotated[Session, Depends(get_db)]
+
+_ALLOWED_EXTENSIONS = frozenset({"pdf", "docx", "pptx", "xlsx", "txt"})
+_STALE_TIMEOUT = timedelta(minutes=10)
 
 
 def get_project_repository(session: SessionDep) -> ProjectRepository:
@@ -58,3 +78,56 @@ def get_document_version_service(
     project_repo: Annotated[ProjectRepository, Depends(get_project_repository)],
 ) -> DocumentVersionService:
     return DocumentVersionService(version_repo, document_repo, project_repo)
+
+
+def get_uow_factory() -> Callable[[], UnitOfWork]:
+    return lambda: SqlAlchemyUnitOfWork(get_default_factory())
+
+
+def get_document_deletion_service(
+    uow_factory: Annotated[Callable[[], UnitOfWork], Depends(get_uow_factory)],
+) -> DocumentDeletionService:
+    return DocumentDeletionService(uow_factory=uow_factory)
+
+
+def get_file_storage() -> FileStorage:
+    settings = get_settings()
+    return LocalFileStorage(
+        Path(settings.storage_root), _ALLOWED_EXTENSIONS, settings.max_upload_size
+    )
+
+
+def get_ingestion_api_service(
+    uow_factory: Annotated[Callable[[], UnitOfWork], Depends(get_uow_factory)],
+    file_storage: Annotated[FileStorage, Depends(get_file_storage)],
+) -> IngestionApiService:
+    return IngestionApiService(uow_factory=uow_factory, file_storage=file_storage)
+
+
+def build_chunk_index() -> ChunkIndex:
+    settings = get_settings()
+    return QdrantChunkIndex(
+        client=QdrantClient(url=settings.qdrant_url),
+        collection_name=settings.qdrant_collection,
+        vector_size=settings.embedding_dimension,
+    )
+
+
+def build_ingestion_service() -> IngestionService:
+    settings = get_settings()
+    return IngestionService(
+        uow_factory=get_uow_factory(),
+        file_storage=get_file_storage(),
+        parser_provider=ParserRegistry().get,
+        chunker=Chunker(),
+        embedding_gateway=HttpEmbeddingGateway(
+            endpoint=settings.embedding_endpoint,
+            api_key=settings.zai_api_key,
+            model=settings.embedding_model,
+            dimension=settings.embedding_dimension,
+            batch_size=settings.embedding_batch_size,
+            timeout=settings.embedding_timeout_seconds,
+        ),
+        chunk_index=build_chunk_index(),
+        stale_timeout=_STALE_TIMEOUT,
+    )

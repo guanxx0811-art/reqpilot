@@ -12,6 +12,7 @@ from reqpilot.domain.errors import IllegalStateTransitionError
 _PARSE_TRANSITIONS: frozenset[tuple[ParseStatus, ParseStatus]] = frozenset(
     {
         (ParseStatus.PENDING, ParseStatus.PARSING),
+        (ParseStatus.PENDING, ParseStatus.FAILED),
         (ParseStatus.FAILED, ParseStatus.PARSING),
         (ParseStatus.NEEDS_OCR, ParseStatus.PARSING),
         (ParseStatus.READY, ParseStatus.PARSING),
