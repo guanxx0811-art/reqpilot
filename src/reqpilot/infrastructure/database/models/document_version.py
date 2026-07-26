@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy import (
     CheckConstraint,
     Date,
+    DateTime,
     ForeignKeyConstraint,
     Integer,
     String,
@@ -37,6 +38,13 @@ class DocumentVersionRecord(Base):
     parse_status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="pending", server_default="pending"
     )
+    parse_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    index_status: Mapped[str] = mapped_column(String(16), nullable=False, default="not_indexed")
+    index_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    processing_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    processing_token: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         nullable=False, server_default=func.current_timestamp()
     )
@@ -54,6 +62,16 @@ class DocumentVersionRecord(Base):
         CheckConstraint(
             "parse_status in ('pending','parsing','ready','failed','needs_ocr')",
             name="document_versions_parse_status_check",
+        ),
+        CheckConstraint(
+            "index_status in ('not_indexed','indexing','ready','failed')",
+            name="document_versions_index_status_check",
+        ),
+        UniqueConstraint(
+            "project_id",
+            "document_id",
+            "id",
+            name="document_versions_project_document_id_unique",
         ),
         CheckConstraint(
             "NOT (source_kind = 'pasted_text' AND document_type <> 'pasted')",

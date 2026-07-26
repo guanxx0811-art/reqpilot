@@ -17,3 +17,34 @@ class ConflictError(DomainError):
 
 class ValidationError(DomainError):
     """业务校验失败。"""
+
+
+class IllegalStateTransitionError(DomainError):
+    """状态机非法转换。"""
+
+
+class StaleProcessingConflictError(DomainError):
+    """processing_token 不匹配，当前状态已被更新任务覆盖。"""
+
+
+class StorageError(DomainError):
+    """文件存储错误基类。"""
+
+
+class StorageWriteFailedError(StorageError):
+    """文件落盘失败。
+
+    同步落盘失败补偿规则（B1 建立，由后续 IngestionService 实施）：
+    DocumentVersion 创建后若 Storage 写入失败，必须将 parse_status=failed、
+    parse_error=storage_write_failed、index_status=not_indexed，清除 processing
+    token/time，清理临时文件，不留下永久 pending，不删除已创建的历史 Version，
+    API 不返回 202。
+    """
+
+
+class StorageConflictError(StorageError):
+    """目标不可变版本文件已存在且内容 hash 不同。"""
+
+
+class StoragePathViolationError(StorageError):
+    """解析后的物理路径越出 storage_root。"""

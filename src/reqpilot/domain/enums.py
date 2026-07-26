@@ -35,3 +35,10 @@ class ParseStatus(StrEnum):
     READY = "ready"
     FAILED = "failed"
     NEEDS_OCR = "needs_ocr"
+
+
+class IndexStatus(StrEnum):
+    NOT_INDEXED = "not_indexed"
+    INDEXING = "indexing"
+    READY = "ready"
+    FAILED = "failed"

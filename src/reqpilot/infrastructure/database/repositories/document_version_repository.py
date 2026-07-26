@@ -3,18 +3,31 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from uuid import UUID
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from reqpilot.domain.document_versions.entity import DocumentVersion
-from reqpilot.domain.enums import DocumentType, ParseStatus, SourceKind
-from reqpilot.domain.errors import ConflictError
+from reqpilot.domain.document_versions.state import (
+    assert_can_begin_index,
+    assert_can_begin_parse,
+    assert_index_transition,
+    assert_parse_transition,
+)
+from reqpilot.domain.enums import DocumentType, IndexStatus, ParseStatus, SourceKind
+from reqpilot.domain.errors import (
+    ConflictError,
+    IllegalStateTransitionError,
+    NotFoundError,
+    StaleProcessingConflictError,
+)
 from reqpilot.infrastructure.database.models.document_version import DocumentVersionRecord
 
 _VERSION_NUMBER_UNIQUE_CONSTRAINT = "document_versions_document_id_version_number_unique"
+_ERROR_MAX_LEN = 512
 
 
 class SqlAlchemyDocumentVersionRepository:
@@ -34,6 +47,7 @@ class SqlAlchemyDocumentVersionRepository:
             content_hash=version.content_hash,
             storage_path=version.storage_path,
             parse_status=version.parse_status.value,
+            index_status=version.index_status.value,
         )
         self._session.add(record)
         try:
@@ -75,6 +89,189 @@ class SqlAlchemyDocumentVersionRepository:
         result = self._session.execute(stmt).scalar_one()
         return int(result) if result is not None else 0
 
+    # ---- 解析状态方法 ----
+
+    def begin_parse(self, project_id: UUID, document_id: UUID, version_id: UUID) -> DocumentVersion:
+        record = self._get_for_update(project_id, document_id, version_id)
+        assert_can_begin_parse(ParseStatus(record.parse_status), IndexStatus(record.index_status))
+        record.parse_status = ParseStatus.PARSING.value
+        record.processing_token = uuid4()
+        record.processing_started_at = datetime.now(UTC)
+        record.parse_error = None
+        self._session.flush()
+        return _to_entity(record)
+
+    def complete_parse(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+        expected_processing_token: UUID,
+    ) -> DocumentVersion:
+        record = self._get_for_update(project_id, document_id, version_id)
+        self._assert_token(record, expected_processing_token)
+        assert_parse_transition(ParseStatus(record.parse_status), ParseStatus.READY)
+        record.parse_status = ParseStatus.READY.value
+        record.processing_token = None
+        record.processing_started_at = None
+        record.parse_error = None
+        self._session.flush()
+        return _to_entity(record)
+
+    def fail_parse(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+        expected_processing_token: UUID,
+        parse_error: str,
+    ) -> DocumentVersion:
+        record = self._get_for_update(project_id, document_id, version_id)
+        self._assert_token(record, expected_processing_token)
+        assert_parse_transition(ParseStatus(record.parse_status), ParseStatus.FAILED)
+        record.parse_status = ParseStatus.FAILED.value
+        record.parse_error = _clean_error(parse_error)
+        record.processing_token = None
+        record.processing_started_at = None
+        self._session.flush()
+        return _to_entity(record)
+
+    def mark_needs_ocr(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+        expected_processing_token: UUID,
+    ) -> DocumentVersion:
+        record = self._get_for_update(project_id, document_id, version_id)
+        self._assert_token(record, expected_processing_token)
+        assert_parse_transition(ParseStatus(record.parse_status), ParseStatus.NEEDS_OCR)
+        record.parse_status = ParseStatus.NEEDS_OCR.value
+        record.processing_token = None
+        record.processing_started_at = None
+        record.parse_error = None
+        self._session.flush()
+        return _to_entity(record)
+
+    # ---- 索引状态方法 ----
+
+    def begin_index(self, project_id: UUID, document_id: UUID, version_id: UUID) -> DocumentVersion:
+        record = self._get_for_update(project_id, document_id, version_id)
+        assert_can_begin_index(ParseStatus(record.parse_status), IndexStatus(record.index_status))
+        record.index_status = IndexStatus.INDEXING.value
+        record.processing_token = uuid4()
+        record.processing_started_at = datetime.now(UTC)
+        record.index_error = None
+        self._session.flush()
+        return _to_entity(record)
+
+    def complete_index(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+        expected_processing_token: UUID,
+    ) -> DocumentVersion:
+        record = self._get_for_update(project_id, document_id, version_id)
+        self._assert_token(record, expected_processing_token)
+        assert_index_transition(IndexStatus(record.index_status), IndexStatus.READY)
+        record.index_status = IndexStatus.READY.value
+        record.processing_token = None
+        record.processing_started_at = None
+        record.index_error = None
+        self._session.flush()
+        return _to_entity(record)
+
+    def fail_index(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+        expected_processing_token: UUID,
+        index_error: str,
+    ) -> DocumentVersion:
+        record = self._get_for_update(project_id, document_id, version_id)
+        self._assert_token(record, expected_processing_token)
+        assert_index_transition(IndexStatus(record.index_status), IndexStatus.FAILED)
+        record.index_status = IndexStatus.FAILED.value
+        record.index_error = _clean_error(index_error)
+        record.processing_token = None
+        record.processing_started_at = None
+        self._session.flush()
+        return _to_entity(record)
+
+    def reset_index(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        version_id: UUID,
+        expected_processing_token: UUID | None = None,
+    ) -> DocumentVersion:
+        record = self._get_for_update(project_id, document_id, version_id)
+        index_status = IndexStatus(record.index_status)
+        # 1. parse 活动时始终拒绝，避免清除属于活动 parse 的 token。
+        if record.parse_status == ParseStatus.PARSING.value:
+            raise IllegalStateTransitionError("parse 处于活动状态，不能 reset index")
+        # 2/3. 按当前 index 状态校验 expected_processing_token。
+        if index_status is IndexStatus.INDEXING:
+            # 活动索引任务：必须提供与当前一致的 token，不允许旧任务重置新任务。
+            current = record.processing_token
+            if (
+                expected_processing_token is None
+                or current is None
+                or current != expected_processing_token
+            ):
+                raise StaleProcessingConflictError("reset_index token 不匹配，拒绝重置")
+        else:
+            # 非活动索引状态（ready/failed）：当前 token 必须为 None，expected 也必须为 None。
+            if record.processing_token is not None or expected_processing_token is not None:
+                raise StaleProcessingConflictError("非活动 index 状态下 reset_index 收到非空 token")
+        assert_index_transition(index_status, IndexStatus.NOT_INDEXED)
+        # 4. 成功重置。
+        record.index_status = IndexStatus.NOT_INDEXED.value
+        record.index_error = None
+        record.processing_token = None
+        record.processing_started_at = None
+        self._session.flush()
+        return _to_entity(record)
+
+    # ---- 内部辅助 ----
+
+    def _get_for_update(
+        self, project_id: UUID, document_id: UUID, version_id: UUID
+    ) -> DocumentVersionRecord:
+        """SELECT FOR UPDATE 定位版本，找不到抛 NotFoundError。"""
+        stmt = (
+            select(DocumentVersionRecord)
+            .where(
+                DocumentVersionRecord.project_id == project_id,
+                DocumentVersionRecord.document_id == document_id,
+                DocumentVersionRecord.id == version_id,
+            )
+            .with_for_update()
+        )
+        record = self._session.execute(stmt).scalar_one_or_none()
+        if record is None:
+            raise NotFoundError(f"Version {version_id} 不存在")
+        return record
+
+    @staticmethod
+    def _assert_token(record: DocumentVersionRecord, expected: UUID) -> None:
+        """校验当前 processing_token 与 expected 一致，否则视为陈旧覆盖。"""
+        current = record.processing_token
+        if current is None or current != expected:
+            raise StaleProcessingConflictError("processing_token 不匹配，状态已被新任务覆盖")
+
+
+def _clean_error(value: str | None) -> str | None:
+    """清洗错误信息：strip 并截断，避免保存长 traceback/原文/绝对路径。
+
+    调用方应传入稳定错误码或短描述，而非原始异常文本。
+    """
+    if value is None:
+        return None
+    return value.strip()[:_ERROR_MAX_LEN]
+
 
 def _to_entity(record: DocumentVersionRecord) -> DocumentVersion:
     return DocumentVersion(
@@ -89,6 +286,11 @@ def _to_entity(record: DocumentVersionRecord) -> DocumentVersion:
         content_hash=record.content_hash,
         storage_path=record.storage_path,
         parse_status=ParseStatus(record.parse_status),
+        parse_error=record.parse_error,
+        index_status=IndexStatus(record.index_status),
+        index_error=record.index_error,
+        processing_started_at=record.processing_started_at,
+        processing_token=record.processing_token,
         created_at=record.created_at,
     )
 

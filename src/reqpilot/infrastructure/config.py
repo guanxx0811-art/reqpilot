@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     postgres_host: str = "localhost"
     postgres_port: int = 5433
 
+    # 本地文件存储
+    storage_root: str = "./var/storage"
+    max_upload_size: int = 20_971_520  # 20 MB
+
     @property
     def database_url(self) -> str:
         """业务数据库同步连接 URL。"""
