@@ -106,7 +106,7 @@ Commit 顺序（旧 → 新）：`76d7a33` → `387b437` → `031492d` → `7eec
 
 ## 当前阶段
 
-- Phase 3 进行中，B1/B2/B3/B4/B5 已完成；Phase 2 完成基线 `965572b`。
+- Phase 3 已完成，B1–B6 全部完成；Phase 2 完成基线 `965572b`。
 - 真实 Qdrant 集成、摄入 E2E、故障恢复、项目隔离与最终全量质量门均通过（Phase 2）。
 - B5 质量门：ruff check / format --check 通过；mypy src apps 103 source files 通过；
   定向单测 235 passed；Qdrant 集成 6 passed。
@@ -189,6 +189,30 @@ Commit 顺序（旧 → 新）：`76d7a33` → `387b437` → `031492d` → `7eec
 - B4 测试 `test_selector_with_rrf_dedup_and_budget` 改用固定 UUID（20 次连续稳定）。
 - Dependency wiring 测试：8 passed。
 - 质量门：ruff/format/mypy 103 source files 通过；定向单测 235 passed；Qdrant 集成 6 passed。
+
+## B6 完成状态
+
+- Retrieval API：`POST /projects/{project_id}/retrieval/search`。
+- Request schema：`query`（≤4096 chars）+ `limit`（1–100）。
+- Response schema：独立 API DTO（project_id、original/effective query、rewrite/rerank applied、degradations、evidence items 含 score + score_type）。
+- score_type：`rerank` 或 `rrf`，根据 `rerank_applied` 决定。
+- degradation：4 个 stable enum string，显式对客户端公开。
+- Evidence 返回 chunk_id/document_id/version_id/text/reference/location/score，不返回 source_metadata。
+- Request ID middleware：每个请求生成 UUID → `X-Request-ID` header。
+- 集中 error handler：13 种错误类型映射到 422/500/502/503 + stable error_code，响应不泄漏内部信息。
+- Evaluation dataset：虚构脱敏，2 project / 15 chunks / 10 cases，固定 UUID，JSONL，交叉校验。
+- Dataset loader：Pydantic 严格校验，chunk_id 唯一、case_id 唯一、cross-project 检测、格式错误含行号。
+- Metrics：Precision@K、Recall@K、macro average，纯 Python。
+- Evaluation runner：`evals/run_evals.py`，argparse CLI，支持 --k 重复和 --output。
+- 测试覆盖：
+  - API schema：15 passed。
+  - Route/error：27 passed。
+  - Evaluation dataset：10 passed。
+  - Evaluation metrics：16 passed。
+  - Qdrant API E2E（真实 Qdrant + fake model）：7 passed。
+  - B1–B5 回归全部通过。
+- Baseline：确定性的，报告型，无硬阈值。K=5/10。
+- 尚未完成：真实模型联调（external tests 未运行）、Phase 4。
 
 ## 已验证能力
 

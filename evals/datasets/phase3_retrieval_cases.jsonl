@@ -1,0 +1,10 @@
+{"case_id":"case_001","project_id":"00000000-0000-0000-0000-000000000001","query":"OAuth 登录和第三方认证如何实现？","relevant_chunk_ids":["a0000000-0000-0000-0000-000000000001"],"tags":["authentication","oauth"],"notes":"OAuth2.0 登录段落"}
+{"case_id":"case_002","project_id":"00000000-0000-0000-0000-000000000001","query":"用户忘记密码后如何重置？","relevant_chunk_ids":["a0000000-0000-0000-0000-000000000002"],"tags":["authentication","password"],"notes":"密码重置流程"}
+{"case_id":"case_003","project_id":"00000000-0000-0000-0000-000000000001","query":"双因素认证和多因素认证","relevant_chunk_ids":["a0000000-0000-0000-0000-000000000003"],"tags":["authentication","mfa"],"notes":"MFA 段落"}
+{"case_id":"case_004","project_id":"00000000-0000-0000-0000-000000000001","query":"JWT Token 的有效期和刷新机制","relevant_chunk_ids":["a0000000-0000-0000-0000-000000000004"],"tags":["session","jwt"],"notes":"会话管理段落"}
+{"case_id":"case_005","project_id":"00000000-0000-0000-0000-000000000001","query":"数据导出支持哪些格式？","relevant_chunk_ids":["a0000000-0000-0000-0000-000000000005"],"tags":["export","data"],"notes":"数据导出段落"}
+{"case_id":"case_006","project_id":"00000000-0000-0000-0000-000000000001","query":"系统如何发送通知给用户？","relevant_chunk_ids":["a0000000-0000-0000-0000-000000000006"],"tags":["notification"],"notes":"通知段落"}
+{"case_id":"case_007","project_id":"00000000-0000-0000-0000-000000000001","query":"用户角色和权限管理","relevant_chunk_ids":["a0000000-0000-0000-0000-000000000007"],"tags":["rbac","permissions"],"notes":"RBAC 段落"}
+{"case_id":"case_008","project_id":"00000000-0000-0000-0000-000000000001","query":"审计日志记录哪些操作，保留多久？","relevant_chunk_ids":["a0000000-0000-0000-0000-000000000008"],"tags":["audit","logging"],"notes":"审计日志段落"}
+{"case_id":"case_009","project_id":"00000000-0000-0000-0000-000000000002","query":"移动端用户如何登录和认证？","relevant_chunk_ids":["b0000000-0000-0000-0000-000000000001"],"tags":["authentication","mobile"],"notes":"OAuth + 微信/支付宝"}
+{"case_id":"case_010","project_id":"00000000-0000-0000-0000-000000000002","query":"忘记密码怎么重置？","relevant_chunk_ids":["b0000000-0000-0000-0000-000000000002"],"tags":["password","mobile"],"notes":"短信验证码重置（与 project1 不同）"}

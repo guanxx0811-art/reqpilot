@@ -2,14 +2,24 @@
 
 from fastapi import FastAPI
 
-from apps.api.routers import document_versions, documents, ingestion, projects
+from apps.api.error_handlers import register_retrieval_error_handlers
+from apps.api.request_context import RequestIdMiddleware
+from apps.api.routers import document_versions, documents, ingestion, projects, retrieval
 
 app = FastAPI(title="ReqPilot API", version="0.0.0")
 
+# Middleware
+app.add_middleware(RequestIdMiddleware)
+
+# Routers
 app.include_router(projects.router)
 app.include_router(documents.router)
 app.include_router(document_versions.router)
 app.include_router(ingestion.router)
+app.include_router(retrieval.router)
+
+# Error handlers（B6 retrieval 相关）
+register_retrieval_error_handlers(app)
 
 
 @app.get("/health")
