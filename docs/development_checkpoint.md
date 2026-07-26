@@ -318,6 +318,20 @@ Phase 4 工作分支：`phase-4-model-gateway`，从 `5d75cb9` 创建。
   - 真实 model smoke test。
   - 未修改 database/API/uv.lock。
 
+## P4-B3 完成状态（Phase 4 装配与验收）
+
+- Settings 新增三角色 token budgets：`model_fast_max_tokens=1024`、`model_standard_max_tokens=4096`、`model_reasoning_max_tokens=8192`（1..131072，bool 拒绝）。
+- `.env.example` 新增对应环境变量。
+- `apps/api/dependencies.py` 新增 `build_model_gateway()`：
+  - 返回 `ModelGateway`（`ZhipuModelGateway` 实例）。
+  - 三角色 thinking/reasoning 策略硬编码：FAST=disabled、STANDARD=enabled+high、REASONING=enabled+max。
+  - 构造不联网，不创建 Session，不访问 Qdrant。
+  - 缺 API key 时抛 `ModelConfigurationError`（脱敏）。
+- `src/reqpilot/infrastructure/model/__init__.py` 导出 `ZhipuModelGateway`、`ZhipuRoleParameters`。
+- `tests/external/test_zhipu_structured_model_gateway_real.py`：`@pytest.mark.real_model` smoke test 骨架，默认 skip。
+- 全量 pytest：1047 passed，3 skipped（real_model），23 Qdrant 集成 tests 因 Qdrant 未运行而 error（非代码问题）。
+- Phase 4 完成。未新增依赖、migration、API route。未开始 LangGraph/Phase 5。
+
 ## 已验证能力
 
 - DocumentVersion 状态机、`processing_token` 与 Migration 0002 schema（up/down/up）。

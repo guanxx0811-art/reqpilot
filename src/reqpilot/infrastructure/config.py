@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     # 模型超时与重试
     model_timeout_seconds: float = 180.0
     model_max_retries: int = 2
+    # Phase 4: 三角色 max_tokens（项目策略默认值，非供应商默认值）
+    model_fast_max_tokens: int = 1024
+    model_standard_max_tokens: int = 4096
+    model_reasoning_max_tokens: int = 8192
     # Query Rewrite 输出限制
     query_rewrite_max_chars: int = 4096
     # Rerank 限制（与官方独立 API 对齐）

@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 from reqpilot.application.ingestion.ingestion_service import IngestionService
 from reqpilot.application.ports.file_storage import FileStorage
+from reqpilot.application.ports.model_gateway import ModelGateway
 from reqpilot.application.ports.sparse_encoder import SparseEncoder
 from reqpilot.application.ports.unit_of_work import UnitOfWork
 from reqpilot.application.retrieval.retrieval_service import RetrievalService
@@ -32,9 +33,10 @@ from reqpilot.application.services.ingestion_api_service import IngestionApiServ
 from reqpilot.application.services.project_service import ProjectService
 from reqpilot.domain.document_versions.repository import DocumentVersionRepository
 from reqpilot.domain.documents.repository import DocumentRepository
+from reqpilot.domain.modeling import ModelRole
 from reqpilot.domain.projects.repository import ProjectRepository
 from reqpilot.infrastructure.chunking.chunker import Chunker
-from reqpilot.infrastructure.config import get_settings
+from reqpilot.infrastructure.config import Settings, get_settings
 from reqpilot.infrastructure.database.repositories.document_repository import (
     SqlAlchemyDocumentRepository,
 )
@@ -47,6 +49,10 @@ from reqpilot.infrastructure.database.repositories.project_repository import (
 from reqpilot.infrastructure.database.session import get_db, get_default_factory
 from reqpilot.infrastructure.database.unit_of_work import SqlAlchemyUnitOfWork
 from reqpilot.infrastructure.embedding.http_embedding_gateway import HttpEmbeddingGateway
+from reqpilot.infrastructure.model.zhipu_model_gateway import (
+    ZhipuModelGateway,
+    ZhipuRoleParameters,
+)
 from reqpilot.infrastructure.parsing.registry import ParserRegistry
 from reqpilot.infrastructure.retrieval.lexical_sparse_encoder import LexicalSparseEncoder
 from reqpilot.infrastructure.storage.local_file_storage import LocalFileStorage
@@ -250,4 +256,54 @@ def build_ingestion_service() -> IngestionService:
         stale_timeout=_STALE_TIMEOUT,
         sparse_encoder=build_sparse_encoder(),
         sparse_vector_writer=chunk_index,
+    )
+
+
+# ------------------------------------------------------------------ #
+# Phase 4：结构化模型网关
+# ------------------------------------------------------------------ #
+
+
+def _build_role_parameters(
+    settings: Settings | None = None,
+) -> dict[ModelRole, ZhipuRoleParameters]:
+    """构建三角色 ZhipuRoleParameters 映射。"""
+    s = settings or get_settings()
+    return {
+        ModelRole.FAST: ZhipuRoleParameters(
+            thinking_type="disabled",
+            reasoning_effort=None,
+            max_tokens=s.model_fast_max_tokens,
+        ),
+        ModelRole.STANDARD: ZhipuRoleParameters(
+            thinking_type="enabled",
+            reasoning_effort="high",
+            max_tokens=s.model_standard_max_tokens,
+        ),
+        ModelRole.REASONING: ZhipuRoleParameters(
+            thinking_type="enabled",
+            reasoning_effort="max",
+            max_tokens=s.model_reasoning_max_tokens,
+        ),
+    }
+
+
+def build_model_gateway() -> ModelGateway:
+    """构造 ZhipuModelGateway——不联网，不创建数据库 Session，不访问 Qdrant。
+
+    缺少 API key 时抛 ModelConfigurationError（脱敏，不含 key 值）。
+    """
+    from reqpilot.domain.errors import ModelConfigurationError
+
+    settings = get_settings()
+    if not settings.zai_api_key.strip():
+        raise ModelConfigurationError("ZAI_API_KEY 未配置")
+
+    return ZhipuModelGateway(
+        api_key=settings.zai_api_key,
+        endpoint=settings.zai_chat_endpoint,
+        model=settings.model_fast,
+        role_parameters=_build_role_parameters(settings),
+        timeout=settings.model_timeout_seconds,
+        max_retries=settings.model_max_retries,
     )
