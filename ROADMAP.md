@@ -2,11 +2,11 @@
 
 ## 当前状态
 
-- 当前阶段：Phase 2 主线 B1–B5 已提交并经定向单元测试与 PostgreSQL 集成测试验证；真实 Qdrant 联调、全量质量门与 B6 尚未开始。
+- 当前阶段：Phase 2 已完成并验证（B1–B6 全部提交，最终全量质量门通过）。
 - 本地目标目录：`D:/开发/reqpilot`
-- 当前分支：`phase-2-ingestion-foundation`，HEAD：`7eecb07`，工作区干净。
+- 当前分支：`phase-2-ingestion-foundation`，HEAD：`af6aaa3`，工作区干净。
 - 已确定：产品定位、MVP 范围、总体架构、目录设计、AI 工作流，以及 GLM-5.2 单一生成模型策略。
-- 待执行：B6（真实 Qdrant 联调、Phase 2 E2E、故障恢复与项目隔离最终验证、全量质量门、孤儿源文件清理策略、Qdrant 清理失败重试机制）及后续阶段。
+- 待执行：Phase 3（Hybrid Retrieval）及后续阶段，待用户确认后开始；孤儿源文件清理策略与 Qdrant 清理失败重试机制作为已知后续风险保留。
 - GitHub 发布材料：暂不生成，项目准备发布后单独处理。
 
 ## 状态定义
@@ -67,23 +67,18 @@
 
 ## Phase 2：文档上传、解析和 Qdrant
 
-B1–B5 已提交（4 个 commit 覆盖 5 个子任务，76d7a33 同时覆盖 B1 与 B2），代码已实现并通过定向单元测试与 PostgreSQL 集成测试；真实 Qdrant 联调、完整 E2E 与全量质量门尚未完成，B6 未开始。
+B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、项目隔离与最终全量质量门均通过；E2E 使用真实 PostgreSQL + 真实 Qdrant + 确定性 fake embedding（1024 维，未调用真实 embedding-3）。
 
 - [x] B1（76d7a33）：DocumentVersion 状态机、`processing_token`、Migration 0002 schema、本地源文件存储与粘贴文本快照存储。
 - [x] B2（76d7a33）：PDF、DOCX、PPTX、XLSX、TXT 解析；ParsedDocument 与 Chunk 模型；Chunker。
 - [x] B3（387b437）：Embedding Gateway；Qdrant Adapter；`project_id` 强制过滤；索引写入、删除与重建接口；PostgreSQL 作为 Chunk 事实源。
 - [x] B4（031492d）：摄入编排、失败补偿与 stale takeover；Chunk 仓储。
 - [x] B5（7eecb07）：上传、粘贴文本与 `retry-index` API；BackgroundTasks 独立依赖生命周期；文档软删除触发 Qdrant 清理；B1–B5 定向单元测试与 PostgreSQL 集成测试。
-- [ ] 真实 Qdrant Collection 集成验证。
-- [ ] 真实 Qdrant upsert/filter/delete/rebuild 测试。
-- [ ] 完整 Phase 2 E2E。
-- [ ] 故障恢复与项目隔离最终验证。
-- [ ] 全量质量门（ruff、mypy、pytest 真实运行并通过）。
+- [x] B6（15bdc66、1e11204、af6aaa3）：真实 Qdrant Collection 集成验证；真实 Qdrant upsert/filter/delete/rebuild 测试；完整 Phase 2 E2E；故障恢复与项目隔离最终验证；全量质量门（ruff、format、mypy src apps、pytest 464 passed）。
 - [ ] 孤儿源文件清理策略。
 - [ ] Qdrant 清理失败重试机制。
-- [ ] B6：Phase 2 收尾，含真实 Qdrant 联调与上述未完成项。
 
-说明：B3 的 Qdrant Adapter 与 Embedding Gateway 目前仅以 fake/mock 测试覆盖，未连接真实 Qdrant Collection，不视为真实联调完成；相关真实集成验证项保持未勾选。
+说明：B6 的 E2E 与真实 Qdrant 集成使用确定性 fake embedding 驱动向量化，未联调真实 embedding-3；真实 embedding-3 联调不视为已完成，留待后续阶段。已知后续风险保留：孤儿源文件清理策略、Qdrant 清理失败重试机制、当前状态机下不可达的 needs_ocr 旧索引清理场景（`_complete_needs_ocr` 仅删 PG chunks 不清 Qdrant 向量，但因 READY 不可重解析而当前不可达）。
 
 完成标准：Demo 文档可解析和索引；Chunk 可回溯；删除文档同步清理索引；真实 Qdrant 集成测试通过。
 
@@ -168,4 +163,4 @@ B1–B5 已提交（4 个 commit 覆盖 5 个子任务，76d7a33 同时覆盖 B1
 
 ## 下一步
 
-Phase 2 主线 B1–B5 已提交（HEAD `7eecb07`，分支 `phase-2-ingestion-foundation`），定向单元测试与 PostgreSQL 集成测试已通过。下一步进入 B6：真实 Qdrant Collection 联调与 upsert/filter/delete/rebuild 测试、完整 Phase 2 E2E、故障恢复与项目隔离最终验证、全量质量门、孤儿源文件清理策略与 Qdrant 清理失败重试机制；不提前实现 Phase 3 及后续业务模块。Git 提交仍保持待授权状态。
+Phase 2 已完成并验证（HEAD `af6aaa3`，分支 `phase-2-ingestion-foundation`；最终质量门：ruff/format 通过、mypy src apps 83 source files 通过、pytest 464 passed、PostgreSQL/Qdrant 无测试残留）。E2E 使用真实 PostgreSQL + 真实 Qdrant + 确定性 fake embedding，未联调真实 embedding-3。下一步进入 Phase 3（Hybrid Retrieval），待用户确认后开始；不提前实现后续业务模块。已知后续风险保留：孤儿源文件清理策略、Qdrant 清理失败重试机制、不可达的 needs_ocr 旧索引清理场景。Git 提交仍保持待授权状态。

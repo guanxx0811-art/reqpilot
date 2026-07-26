@@ -5,28 +5,31 @@
 ## Git 基线
 
 - 当前分支：`phase-2-ingestion-foundation`
-- 当前 HEAD：`7eecb07`
+- 当前 HEAD：`af6aaa3`
 - 工作区：clean
 - 未配置 remote，未执行 push
 
-## B1–B5 commit 与状态
+## B1–B6 commit 与状态
 
-4 个 commit 覆盖 5 个子任务（76d7a33 同时覆盖 B1 与 B2）：
+B1–B5 由 4 个 commit 覆盖（76d7a33 同时覆盖 B1 与 B2）；B6 由 3 个 commit 覆盖（真实 Qdrant 测试、E2E、测试隔离修复）：
 
 | 子任务 | Commit | 主题 | 状态 |
 | --- | --- | --- | --- |
 | B1 | `76d7a33` | 文档摄入与解析基础（DocumentVersion 状态机、processing_token、Migration 0002、本地源文件与粘贴文本快照存储） | 已提交，定向测试通过 |
 | B2 | `76d7a33` | 文档摄入与解析基础（PDF/DOCX/PPTX/XLSX/TXT 解析、ParsedDocument 与 Chunk 模型、Chunker） | 已提交，定向测试通过 |
-| B3 | `387b437` | Embedding 与向量索引基础（Embedding Gateway、Qdrant Adapter、project_id 过滤、写入/删除/重建接口、PG Chunk 事实源） | 已提交，仅 fake/mock 测试 |
+| B3 | `387b437` | Embedding 与向量索引基础（Embedding Gateway、Qdrant Adapter、project_id 过滤、写入/删除/重建接口、PG Chunk 事实源） | 已提交，定向测试通过 |
 | B4 | `031492d` | 摄入编排与 Chunk 仓储（失败补偿、stale takeover、Chunk 仓储） | 已提交，定向测试通过 |
 | B5 | `7eecb07` | 摄入 API 与后台任务（上传/粘贴文本/retry-index API、BackgroundTasks 独立依赖生命周期、文档软删除触发 Qdrant 清理、B1–B5 测试） | 已提交，定向测试通过 |
+| B6 | `15bdc66` | 真实 Qdrant 索引操作集成测试（ensure_collection、upsert、project_id 隔离、delete_version、delete_document、重建） | 已提交，真实 Qdrant 通过 |
+| B6 | `1e11204` | Phase 2 摄入端到端流程测试（E2E、故障恢复、软删除清理） | 已提交，真实 PG+Qdrant 通过 |
+| B6 | `af6aaa3` | Phase 2 测试收集与隔离修复（pytest importlib、共享 savepoint UoW、独立 E2E 库） | 已提交，全量质量门通过 |
 
-Commit 顺序（旧 → 新）：`76d7a33` → `387b437` → `031492d` → `7eecb07`。
+Commit 顺序（旧 → 新）：`76d7a33` → `387b437` → `031492d` → `7eecb07` → `15bdc66` → `1e11204` → `af6aaa3`。
 
 ## 当前阶段
 
-- B5 完成，等待 B6。
-- Phase 2 主线代码已落地，真实 Qdrant 联调与全量质量门尚未进行。
+- Phase 2 已完成并验证，B6 收尾完毕。
+- 真实 Qdrant 集成、摄入 E2E、故障恢复、项目隔离与最终全量质量门均通过。
 
 ## 已验证能力
 
@@ -42,28 +45,31 @@ Commit 顺序（旧 → 新）：`76d7a33` → `387b437` → `031492d` → `7eec
 - BackgroundTasks 独立依赖生命周期。
 - 文档软删除触发 Qdrant 清理。
 - B1–B5 定向单元测试与 PostgreSQL 集成测试。
+- 真实 Qdrant Collection 集成：ensure_collection 幂等与维度校验、upsert 向量与 payload、`project_id` 严格隔离、delete_document_version、delete_document、删后重建（B6）。
+- 摄入 E2E：Storage → Parser → Chunker → PG chunks → 确定性 fake embedding → Qdrant 全链路（B6）。
+- 故障恢复：Qdrant 失败时 PG chunks 保留、index=FAILED；retry_index 仅从 PG chunks 重建、不触 Storage/Parser/Chunker（B6）。
+- 项目隔离与软删除清理：文档软删除提交后由后台任务清理真实 Qdrant，清理在数据库事务之外（B6）。
+- 测试隔离：pytest importlib 收集、共享 savepoint UoW、E2E 独立临时库（B6）。
+- 最终全量质量门：ruff check、ruff format --check、mypy src apps（83 source files）、pytest 464 passed、PostgreSQL/Qdrant 无测试残留。
 
 ## 尚未验证风险
 
-- 真实 Qdrant Collection 集成未验证（当前仅 fake/mock）。
-- 真实 Qdrant upsert/filter/delete/rebuild 行为未测试。
-- 完整 Phase 2 E2E 未运行。
-- 故障恢复与项目隔离未做最终验证。
-- 全量质量门（ruff/mypy/pytest）未在本轮真实运行。
+- 真实 embedding-3 联调未验证：B6 E2E 使用确定性 fake embedding（1024 维）驱动，未调用真实 embedding-3。
 - 孤儿源文件清理策略未实现。
 - Qdrant 清理失败重试机制未实现。
+- 当前状态机下不可达的 needs_ocr 旧索引清理场景：`_complete_needs_ocr` 仅删 PG chunks 不清 Qdrant 向量，但因 READY 不可重解析而当前不可达，保留为已知风险。
 
-## B6 唯一目标
+## B6 完成状态
 
-完成 Phase 2 收尾，使真实 Qdrant 联调与全量质量门通过：
+B6 已完成，Phase 2 收尾完毕：
 
-1. 真实 Qdrant Collection 集成验证。
-2. 真实 Qdrant upsert/filter/delete/rebuild 测试。
-3. 完整 Phase 2 E2E。
-4. 故障恢复与项目隔离最终验证。
-5. 全量质量门真实运行并通过。
-6. 孤儿源文件清理策略。
-7. Qdrant 清理失败重试机制。
+1. 真实 Qdrant Collection 集成验证——完成。
+2. 真实 Qdrant upsert/filter/delete/rebuild 测试——完成。
+3. 完整 Phase 2 E2E——完成（fake embedding）。
+4. 故障恢复与项目隔离最终验证——完成。
+5. 全量质量门真实运行并通过——完成（464 passed）。
+6. 孤儿源文件清理策略——未实现，保留为后续风险。
+7. Qdrant 清理失败重试机制——未实现，保留为后续风险。
 
 ## 不可变架构约束
 
