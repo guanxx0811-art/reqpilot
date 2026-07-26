@@ -14,8 +14,7 @@ description: "适用于 Claude Code、Codex 等编码 Agent 的统一规范、�
 
 我是 phoenix，是互联网技术与产品人。我主要使用 Claude Code 和 Codex 进行知识管理，以及 AI 编程工具和产品开发。
 
-- 每个新会话第一次面向用户回复时称呼我为「phoenix」。
-- 后续回复无需重复称呼，除非需要强调重要风险。
+- 每回答先称呼我为「phoenix」。
 - 不要把称呼写入代码、文档正文、commit message、日志或命令输出。
 
 ## 沟通原则
