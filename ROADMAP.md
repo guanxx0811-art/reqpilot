@@ -2,11 +2,12 @@
 
 ## 当前状态
 
-- 当前阶段：Phase 2 已完成并验证（B1–B6 全部提交，最终全量质量门通过）。
+- 当前阶段：Phase 3 进行中（Hybrid Retrieval）。
 - 本地目标目录：`D:/开发/reqpilot`
-- 当前分支：`phase-2-ingestion-foundation`，HEAD：`af6aaa3`，工作区干净。
+- Phase 2 完成基线 commit：`965572b`（分支 `phase-2-ingestion-foundation`，B1–B6 全部提交，最终全量质量门通过）。
+- Phase 3 工作分支：`phase-3-hybrid-retrieval`，从 `965572b` 创建。
 - 已确定：产品定位、MVP 范围、总体架构、目录设计、AI 工作流，以及 GLM-5.2 单一生成模型策略。
-- 待执行：Phase 3（Hybrid Retrieval）及后续阶段，待用户确认后开始；孤儿源文件清理策略与 Qdrant 清理失败重试机制作为已知后续风险保留。
+- 待执行：Phase 3 剩余批次（B2–B6）；孤儿源文件清理策略与 Qdrant 清理失败重试机制作为已知后续风险保留。
 - GitHub 发布材料：暂不生成，项目准备发布后单独处理。
 
 ## 状态定义
@@ -83,6 +84,33 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 完成标准：Demo 文档可解析和索引；Chunk 可回溯；删除文档同步清理索引；真实 Qdrant 集成测试通过。
 
 ## Phase 3：Hybrid Retrieval
+
+目标：在项目隔离边界内，对 Phase 2 已索引 Chunk 建立 dense + sparse hybrid retrieval，
+经确定性融合、rerank 与 Evidence Selector，输出可引用 Evidence。不实现需求提取、冲突
+检测、HITL 与报告生成（Phase 5）。
+
+架构决策（B1 锁定）：
+
+1. Query Rewrite / rerank：B5 引入最小能力范围的 ModelGateway，仅支持本阶段所需的
+   query rewrite 与 rerank，不提前实现 Phase 4 通用聊天、Agent 或工作流框架；单元与
+   常规集成测试使用 fake/mock，真实 GLM 与 rerank-pro 联调单独标记。
+2. Sparse/BM25：客户端通过抽象端口生成 BM25 sparse vector，Qdrant 使用 named sparse
+   vector 保存派生索引；dense 与 sparse 分别检索，应用层在 B3 使用确定性 RRF 融合；
+   不依赖 Qdrant 服务端模型推理；测试使用确定性 fake sparse encoder。
+
+批次计划：
+
+- [x] B1：检索领域值对象（RetrievalQuery、SparseVector、ScoredChunk、EvidenceCandidate）
+  与 RetrievalIndex 端口（dense_search、sparse_search）。
+- [ ] B2：Qdrant sparse/hybrid 基础设施——扩展 QdrantChunkIndex 支持 named sparse
+  vector 配置、写入与 hybrid 查询，返回 ScoredChunk；客户端 fake sparse encoder。
+- [ ] B3：Dense/Sparse 检索器与确定性 RRF 融合，RetrievalService 编排。
+- [ ] B4：Evidence Selector（去重、阈值、Top-K、上下文预算显式裁剪）。
+- [ ] B5：最小 ModelGateway 雏形（fast 文本角色 + rerank 角色）、GLM QueryRewriter、
+  rerank-pro 适配器；真实联调独立标记。
+- [ ] B6：Retrieval API、Eval Dataset（虚构脱敏）、Precision/Recall 指标、E2E。
+
+能力项：
 
 - [ ] Query Rewrite。
 - [ ] Dense Search。
@@ -163,4 +191,4 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 
 ## 下一步
 
-Phase 2 已完成并验证（HEAD `af6aaa3`，分支 `phase-2-ingestion-foundation`；最终质量门：ruff/format 通过、mypy src apps 83 source files 通过、pytest 464 passed、PostgreSQL/Qdrant 无测试残留）。E2E 使用真实 PostgreSQL + 真实 Qdrant + 确定性 fake embedding，未联调真实 embedding-3。下一步进入 Phase 3（Hybrid Retrieval），待用户确认后开始；不提前实现后续业务模块。已知后续风险保留：孤儿源文件清理策略、Qdrant 清理失败重试机制、不可达的 needs_ocr 旧索引清理场景。Git 提交仍保持待授权状态。
+Phase 2 完成基线 commit `965572b`（分支 `phase-2-ingestion-foundation`；最终质量门：ruff/format 通过、mypy src apps 83 source files 通过、pytest 464 passed、PostgreSQL/Qdrant 无测试残留）。Phase 3 已开始，工作分支 `phase-3-hybrid-retrieval`；B1 已完成（检索领域值对象与 RetrievalIndex 端口，定向单测 28 passed、mypy 86 source files 通过）。下一步执行 B2（Qdrant sparse/hybrid 基础设施），待用户确认后开始。已知后续风险保留：孤儿源文件清理策略、Qdrant 清理失败重试机制、不可达的 needs_ocr 旧索引清理场景。Git 提交仍保持待授权状态。

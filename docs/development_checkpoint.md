@@ -4,10 +4,31 @@
 
 ## Git 基线
 
-- 当前分支：`phase-2-ingestion-foundation`
-- 当前 HEAD：`af6aaa3`
-- 工作区：clean
-- 未配置 remote，未执行 push
+- Phase 2 完成基线 commit：`965572b`（分支 `phase-2-ingestion-foundation`）。
+- Phase 3 工作分支：`phase-3-hybrid-retrieval`，从 `965572b` 创建。
+- 未配置 remote，未执行 push。
+
+## Phase 3 架构决策（B1 锁定）
+
+1. Phase 2 完成基线 commit 为 `965572b`（非"当前 HEAD"，HEAD 随 Phase 3 推进变化）。
+2. Phase 3 目标：在项目隔离边界内，对 Phase 2 Chunk 建立 dense + sparse hybrid
+   retrieval，经确定性融合、rerank 与 Evidence Selector，输出可引用 Evidence。
+3. Query Rewrite / rerank 决策：B5 引入最小能力范围的 ModelGateway，仅支持本阶段
+   所需的 query rewrite 与 rerank，不提前实现 Phase 4 通用聊天、Agent 或工作流框架；
+   单元与常规集成测试使用 fake/mock，真实 GLM 与 rerank-pro 联调单独标记。
+4. Sparse/BM25 决策：客户端通过抽象端口生成 BM25 sparse vector；Qdrant 使用 named
+   sparse vector 保存派生索引；dense 与 sparse 分别检索；应用层在 B3 使用确定性 RRF
+   融合；不依赖 Qdrant 服务端模型推理；测试使用确定性 fake sparse encoder。
+5. 六批次计划保持，B2/B3/B5 描述按上述决策修正（见 ROADMAP.md）。
+
+## B1 完成状态
+
+- 新增 `src/reqpilot/domain/retrieval/`（RetrievalQuery、SparseVector、ScoredChunk、
+  EvidenceCandidate 不可变 value object）与 `src/reqpilot/application/ports/retrieval_index.py`
+ （RetrievalIndex Port：dense_search、sparse_search）。
+- 定向单测 28 passed；ruff check / format --check 通过；mypy src apps 通过（86 source files）。
+- 未实现 Qdrant sparse/hybrid、融合、Query Rewrite、rerank、Evidence Selector、API。
+- 未修改 Phase 2 摄入逻辑与现有 ChunkIndex。
 
 ## B1–B6 commit 与状态
 
@@ -28,8 +49,8 @@ Commit 顺序（旧 → 新）：`76d7a33` → `387b437` → `031492d` → `7eec
 
 ## 当前阶段
 
-- Phase 2 已完成并验证，B6 收尾完毕。
-- 真实 Qdrant 集成、摄入 E2E、故障恢复、项目隔离与最终全量质量门均通过。
+- Phase 3 进行中，B1 已完成；Phase 2 完成基线 `965572b`。
+- 真实 Qdrant 集成、摄入 E2E、故障恢复、项目隔离与最终全量质量门均通过（Phase 2）。
 
 ## 已验证能力
 
