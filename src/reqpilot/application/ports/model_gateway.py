@@ -51,11 +51,12 @@ class RerankGateway(Protocol):
 ModelOutputT = TypeVar("ModelOutputT", bound=BaseModel)
 
 
-class ModelGateway(Protocol[ModelOutputT]):
-    """通用结构化生成端口——不绑定查询改写或重排等具体任务。
+class ModelGateway(Protocol):
+    """通用结构化生成端口——方法级泛型，同一个实例可处理多种 Pydantic schema。
 
     调用方通过 role（fast/standard/reasoning）声明推理预算，
-    通过 output_schema 声明期望的 Pydantic 输出结构。
+    通过 output_schema 声明期望的 Pydantic 输出结构，
+    返回类型由本次调用的 output_schema 决定。
 
     不包含：
     - streaming

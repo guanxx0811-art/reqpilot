@@ -18,11 +18,11 @@ _OPERATION_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$")
 
 
 class ModelRole(StrEnum):
-    """逻辑模型角色——全部映射到 glm-5.2，但控制推理预算和超时。
+    """逻辑模型角色——控制推理预算和输出行为。
 
-    - FAST：低延迟结构化任务（Query Rewrite、分类、简单 metadata）。
-    - STANDARD：常规结构化生成（需求提取、分析、报告）。
-    - REASONING：需要更高推理预算的复杂任务（冲突、权限、隐私）。
+    - FAST：偏低延迟的结构化生成角色（分类、简单 metadata、Query Rewrite）。
+    - STANDARD：常规结构化生成角色（需求提取、分析、报告）。
+    - REASONING：偏高推理预算的结构化生成角色（冲突、权限、隐私）。
     """
 
     FAST = "fast"
@@ -78,7 +78,7 @@ class ModelMessage:
 class ModelCallContext:
     """模型调用溯源上下文——仅用于日志关联，不由模型决定。
 
-    trace_id 由调用方（API middleware 或 LangGraph node）生成。
+    trace_id 由调用方生成，用于跨层关联一次模型调用。
     operation 是稳定 machine-readable 标识，如 "requirement_extraction"。
     """
 

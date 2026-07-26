@@ -7,18 +7,21 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import TypeVar
 
 from pydantic import BaseModel
 
 from reqpilot.domain.errors import ModelSchemaValidationError
 from reqpilot.domain.modeling import ModelCallContext, ModelMessage, ModelRole
 
+FakeOutputT = TypeVar("FakeOutputT", bound=BaseModel)
+
 
 class FakeModelGateway:
     """确定性 fake ModelGateway——记录每次调用参数，返回预配置结果。
 
     必须：
-    - 实现 ModelGateway Protocol。
+    - 实现 ModelGateway Protocol（方法级泛型）。
     - 记录每次调用的 role、messages、output_schema、context。
     - 可返回预配置 Pydantic 实例。
     - 可抛预配置错误。
@@ -43,9 +46,9 @@ class FakeModelGateway:
         *,
         role: ModelRole,
         messages: Sequence[ModelMessage],
-        output_schema: type[BaseModel],
+        output_schema: type[FakeOutputT],
         context: ModelCallContext,
-    ) -> BaseModel:
+    ) -> FakeOutputT:
         # 记录调用
         self.calls.append(
             {
@@ -75,4 +78,5 @@ class FakeModelGateway:
                 f"与请求的 output_schema {output_schema.__name__} 不匹配"
             )
 
+        # isinstance 校验后 mypy 已能推断 _result 符合 output_schema。
         return self._result

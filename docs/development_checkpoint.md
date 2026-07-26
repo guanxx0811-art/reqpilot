@@ -279,6 +279,19 @@ Phase 4 工作分支：`phase-4-model-gateway`，从 `5d75cb9` 创建。
   - 未新增数据库表、API route、依赖或 uv.lock 变更。
   - 未开始 LangGraph 或 Phase 5。
 
+## P4-B1 类型契约验收加固（父提交 13899eb）
+
+- `ModelGateway` 从 `Protocol[ModelOutputT]`（class-level 泛型）修正为方法级泛型：
+  同一个 gateway 实例可处理多种 Pydantic schema，返回类型由本次调用的 `output_schema` 决定。
+- `FakeModelGateway.generate_structured` 改为方法级泛型，`isinstance` 校验后直接返回，无需 `cast`。
+- 删除 `hasattr(fgw, "generate_structured")` 伪兼容测试，新增通过 mypy 验证的静态契约：
+  - `_accepts_model_gateway(gateway: ModelGateway)`——Fake 可作为 `ModelGateway` 参数传入。
+  - `_invoke_example` 与 `_invoke_other`——同一 gateway 支持两种不同 schema，返回类型由 `output_schema` 决定。
+  - `test_same_gateway_two_schemas`——同一实例先后处理 `ExampleStructuredOutput` 和 `OtherStructuredOutput`。
+- provider-neutral 清理：`ModelRole` docstring 移除 glm-5.2；`ModelCallContext` docstring 移除 LangGraph。
+- 新增 `src/reqpilot/py.typed` 标记，使 contract mypy 可正确检查 test 文件。
+- 质量门：ruff/format 通过；production mypy 113 files 通过；contract mypy（2 files）零 error；定向 pytest 200 passed。
+
 ## 已验证能力
 
 - DocumentVersion 状态机、`processing_token` 与 Migration 0002 schema（up/down/up）。

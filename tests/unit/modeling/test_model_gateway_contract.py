@@ -5,11 +5,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import cast
 from uuid import UUID
 
 import pytest
 from pydantic import BaseModel, ConfigDict
 
+from reqpilot.application.ports.model_gateway import ModelGateway
 from reqpilot.domain.errors import (
     ModelAuthenticationError,
     ModelGatewayError,
@@ -114,7 +117,7 @@ class TestNormalOperations:
             output_schema=ExampleStructuredOutput,
             context=_make_context(),
         )
-        recorded = fgw.calls[0]["messages"]
+        recorded = cast("Sequence[ModelMessage]", fgw.calls[0]["messages"])
         assert len(recorded) == 2
         assert recorded[0].content == "a"
         assert recorded[1].content == "b"
@@ -138,7 +141,7 @@ class TestNormalOperations:
             output_schema=ExampleStructuredOutput,
             context=ctx,
         )
-        recorded_ctx = fgw.calls[0]["context"]
+        recorded_ctx = cast(ModelCallContext, fgw.calls[0]["context"])
         assert recorded_ctx.operation == "my_op"
         assert recorded_ctx.prompt_version == "v2"
 
@@ -152,8 +155,10 @@ class TestNormalOperations:
                 context=_make_context(),
             )
         assert len(fgw.calls) == 3
-        assert fgw.calls[0]["messages"][0].content == "0"
-        assert fgw.calls[2]["messages"][0].content == "2"
+        msgs0 = cast("Sequence[ModelMessage]", fgw.calls[0]["messages"])
+        msgs2 = cast("Sequence[ModelMessage]", fgw.calls[2]["messages"])
+        assert msgs0[0].content == "0"
+        assert msgs2[0].content == "2"
 
 
 # ================================================================== #
@@ -298,16 +303,75 @@ class TestUnconfiguredResult:
 
 
 # ================================================================== #
-# Protocol 静态兼容性
+# 静态 Protocol 兼容性——由 mypy 验证，非 hasattr 伪测试
 # ================================================================== #
+
+# 全局函数：接受 ModelGateway，mypy 检查 FakeModelGateway 可否传入。
+
+
+def _accepts_model_gateway(gateway: ModelGateway) -> None:
+    """仅用于静态类型检查——mypy 验证 FakeModelGateway 符合 Protocol。"""
+    _ = gateway  # 不执行任何运行时逻辑
+
+
+def _invoke_example(gateway: ModelGateway) -> ExampleStructuredOutput:
+    """同一 gateway 返回 ExampleStructuredOutput——返回类型由 output_schema 决定。"""
+    return gateway.generate_structured(
+        role=ModelRole.STANDARD,
+        messages=[ModelMessage(role=ModelMessageRole.USER, content="test")],
+        output_schema=ExampleStructuredOutput,
+        context=ModelCallContext(
+            trace_id=_TRACE_ID,
+            operation="static_check",
+        ),
+    )
+
+
+def _invoke_other(gateway: ModelGateway) -> OtherStructuredOutput:
+    """同一 gateway 返回 OtherStructuredOutput——证明不绑定单一 schema。"""
+    return gateway.generate_structured(
+        role=ModelRole.FAST,
+        messages=[ModelMessage(role=ModelMessageRole.USER, content="priority check")],
+        output_schema=OtherStructuredOutput,
+        context=ModelCallContext(
+            trace_id=_TRACE_ID,
+            operation="static_check",
+        ),
+    )
 
 
 class TestProtocolCompatibility:
-    def test_fake_satisfies_protocol(self) -> None:
-        fgw = FakeModelGateway(result=ExampleStructuredOutput(summary="ok", confidence=0.5))
-        assert isinstance(fgw, FakeModelGateway)
-        # mypy 会在类型声明时检查 Protocol 兼容性；此处仅验证运行时行为
-        assert hasattr(fgw, "generate_structured")
+    def test_fake_passed_to_accepts_function(self) -> None:
+        """FakeModelGateway 可作为 ModelGateway 参数传入——mypy 验证结构兼容。"""
+        fake = FakeModelGateway(result=ExampleStructuredOutput(summary="ok", confidence=0.5))
+        _accepts_model_gateway(fake)
+        # 无异常 = mypy 不报 incompatible type
+
+    def test_return_type_inferred_from_schema_example(self) -> None:
+        """返回值静态类型由 output_schema 决定：ExampleStructuredOutput。"""
+        fake = FakeModelGateway(result=ExampleStructuredOutput(summary="ok", confidence=0.5))
+        result: ExampleStructuredOutput = _invoke_example(fake)
+        assert result.summary == "ok"
+        assert result.confidence == 0.5
+
+    def test_return_type_inferred_from_schema_other(self) -> None:
+        """同一 fake 实例返回 OtherStructuredOutput——证明多 schema 支持。"""
+        fake = FakeModelGateway(result=OtherStructuredOutput(title="urgent", priority=1))
+        result: OtherStructuredOutput = _invoke_other(fake)
+        assert result.title == "urgent"
+        assert result.priority == 1
+
+    def test_same_gateway_two_schemas(self) -> None:
+        """同一 gateway 实例先后处理两种不同 schema，返回类型各自正确。"""
+        fake = FakeModelGateway()
+        # 需要每次调用前换 result，因为 fake 只存单值
+        fake._result = ExampleStructuredOutput(summary="first", confidence=0.9)
+        r1: ExampleStructuredOutput = _invoke_example(fake)
+        assert r1.summary == "first"
+
+        fake._result = OtherStructuredOutput(title="second", priority=2)
+        r2: OtherStructuredOutput = _invoke_other(fake)
+        assert r2.title == "second"
 
     def test_role_all_values_accepted(self) -> None:
         for role in ModelRole:
