@@ -4,7 +4,24 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _validate_max_tokens(v: object) -> int:
+    """校验 max_tokens：严格 int、拒绝 bool、1..131072。支持 env str→int。"""
+    if isinstance(v, bool):
+        raise ValueError("不允许 bool")
+    if isinstance(v, str):
+        try:
+            v = int(v)
+        except ValueError:
+            raise ValueError(f"无法解析为 int: {v!r}") from None
+    if not isinstance(v, int):
+        raise ValueError(f"必须为 int，实际: {type(v).__name__}")
+    if not (1 <= v <= 131072):
+        raise ValueError(f"必须在 1..131072，实际: {v}")
+    return v
 
 
 class Settings(BaseSettings):
@@ -66,6 +83,16 @@ class Settings(BaseSettings):
     rerank_max_query_chars: int = 4096
     rerank_max_documents: int = 128
     rerank_max_document_chars: int = 4096
+
+    @field_validator(
+        "model_fast_max_tokens",
+        "model_standard_max_tokens",
+        "model_reasoning_max_tokens",
+        mode="before",
+    )
+    @classmethod
+    def _validate_token_budgets(cls, v: object) -> int:
+        return _validate_max_tokens(v)
 
     @property
     def database_url(self) -> str:

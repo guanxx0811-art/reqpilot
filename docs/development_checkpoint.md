@@ -332,6 +332,17 @@ Phase 4 工作分支：`phase-4-model-gateway`，从 `5d75cb9` 创建。
 - 全量 pytest：1047 passed，3 skipped（real_model），23 Qdrant 集成 tests 因 Qdrant 未运行而 error（非代码问题）。
 - Phase 4 完成。未新增依赖、migration、API route。未开始 LangGraph/Phase 5。
 
+## Phase 4 最终验收加固（父提交 1df02cd）
+
+- Settings token budget 严格校验：`_validate_max_tokens`（int/bool/str→int/1..131072），`@field_validator(mode="before")`。
+- `tests/unit/infrastructure/test_config.py`：新增 10 个 token budget 测试。
+- `tests/unit/test_phase4_model_gateway_dependencies.py`：新增 17 个 DI 测试（角色参数、Settings 传播、无网络、缺 key 行为、B5 builder 不变）。
+- `tests/static_typing/test_zhipu_model_gateway_contract.py`：mypy 静态契约（`assert_type` 验证两种 schema 返回类型）。
+- external smoke test 改用正式 `build_model_gateway()`。
+- ARCHITECTURE.md 第 8/11 节更新为实际实现。
+- Postgres 运行 + Qdrant 启动：全量 pytest 1130 passed，3 deselected（real_model）。
+- 测试后 Qdrant 已停止（恢复前状态）。
+
 ## 已验证能力
 
 - DocumentVersion 状态机、`processing_token` 与 Migration 0002 schema（up/down/up）。

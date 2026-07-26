@@ -57,10 +57,10 @@ reqpilot/
 │       │   │   ├── builder.py
 │       │   │   ├── routing.py
 │       │   │   └── nodes/
-│       │   ├── models/
-│       │   │   ├── gateway.py
-│       │   │   ├── router.py
-│       │   │   └── providers/
+│       │   ├── models/          # ModelGateway Protocol（Phase 4 已实现）
+│       │   │   ├── gateway.py   # → application/ports/model_gateway.py
+│       │   │   ├── router.py    # 待 Phase 5+
+│       │   │   └── providers/   # 待多 provider 时
 │       │   ├── retrieval/
 │       │   ├── prompts/
 │       │   ├── schemas/

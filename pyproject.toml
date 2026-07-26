@@ -51,7 +51,7 @@ python_version = "3.12"
 strict = true
 
 [tool.pytest.ini_options]
-addopts = "--import-mode=importlib"
+addopts = "--import-mode=importlib --ignore=tests/static_typing"
 pythonpath = ["tests", "tests/integration"]
 testpaths = ["tests"]
 markers = [

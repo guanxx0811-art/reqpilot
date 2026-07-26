@@ -207,12 +207,22 @@ MVP 不同时维护 PostgreSQL Full-text Search，避免双套索引和融合逻
 
 ## 8. 模型架构
 
+Phase 4 已实现（`src/reqpilot/infrastructure/model/zhipu_model_gateway.py`）：
+
 ```text
-LangGraph Node
-→ ModelGateway
-→ ModelRouter
-→ Provider Adapter
-→ Model API
+LangGraph Node (Phase 5)
+→ ModelGateway (Protocol, 方法级泛型)
+→ ZhipuModelGateway
+→ _ZhipuHttpClient (复用 B5)
+→ 智谱 chat/completions API
+```
+
+- `ModelGateway.generate_structured(role, messages, output_schema, context) → ModelOutputT`。
+- 返回类型由本次调用的 `output_schema` 决定，同一实例支持多种 Pydantic schema。
+- `ModelRole`：FAST / STANDARD / REASONING，控制 thinking 与 reasoning_effort。
+- JSON mode（`response_format={"type":"json_object"}`）后仍执行 Pydantic validation。
+- `ModelCallContext` 仅用于本地脱敏日志，不发送给供应商。
+- 不包含 streaming / tools / provider routing / schema repair。
 ```
 
 节点只声明角色：
@@ -263,7 +273,7 @@ GLM-5.2 是文本模型。文件解析流程负责从 PDF、DOCX、PPTX 和 XLSX
 - `schema_valid`
 - `retry_count`
 
-MVP 可先使用结构化日志和 PostgreSQL 表，不强制引入第三方观测平台。
+MVP Phase 4 已实现脱敏结构化日志（event/status 分离，不含消息/content/key）。ModelCall 数据库表待 Phase 5。
 
 ## 12. 本地部署
 
