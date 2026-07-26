@@ -608,3 +608,134 @@ def test_ensure_collection_existing_with_non_idf_sparse_raises() -> None:
     idx = QdrantChunkIndex(client=client, vector_size=4)
     with pytest.raises(RetrievalSchemaError):
         idx.ensure_collection()
+
+
+# --- Phase 3 B2 加固：sparse schema 不兼容校验 ---
+
+
+def test_sparse_search_rejects_non_idf_sparse() -> None:
+    """text_sparse 存在但未启用 IDF → sparse_search 抛 RetrievalSchemaError。"""
+    bad = {SPARSE_VECTOR_NAME: SparseVectorParams(modifier=None)}
+    client = _FakeQdrantClient(exists=True, info_size=4, sparse_vectors=bad)
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    with pytest.raises(RetrievalSchemaError):
+        idx.sparse_search(uuid4(), SparseVector(indices=[1], values=[0.5]), 5)
+    assert not any(c[0] == "query_points" for c in client.calls)
+
+
+def test_upsert_sparse_vectors_rejects_non_idf_sparse() -> None:
+    """text_sparse 存在但未启用 IDF → upsert_sparse_vectors 抛 RetrievalSchemaError。"""
+    bad = {SPARSE_VECTOR_NAME: SparseVectorParams(modifier=None)}
+    client = _FakeQdrantClient(exists=True, info_size=4, sparse_vectors=bad)
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    with pytest.raises(RetrievalSchemaError):
+        idx.upsert_sparse_vectors([uuid4()], [SparseVector(indices=[1], values=[0.5])])
+    assert client.updated_vectors == []
+
+
+def test_upgrade_sparse_schema_rejects_non_sparse_vector_params_type() -> None:
+    """text_sparse 的值不是 SparseVectorParams → upgrade 抛 RetrievalSchemaError。"""
+    bad: dict[str, object] = {SPARSE_VECTOR_NAME: "not-a-params-object"}
+    client = _FakeQdrantClient(exists=True, info_size=4, sparse_vectors=bad)  # type: ignore[arg-type]
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    with pytest.raises(RetrievalSchemaError):
+        idx.upgrade_sparse_schema()
+
+
+# --- Phase 3 B2 加固：char_count 必填校验 ---
+
+
+def _make_payload(chunk: Chunk, **overrides: object) -> dict[str, object]:
+    """构造 payload，可选覆盖字段；不含 overrides 时与 _scored_payload 一致。"""
+    base: dict[str, object] = {
+        "project_id": str(chunk.project_id),
+        "document_id": str(chunk.document_id),
+        "document_version_id": str(chunk.document_version_id),
+        "chunk_index": chunk.chunk_index,
+        "text": chunk.text,
+        "source_type": chunk.source_type,
+        "char_count": chunk.char_count,
+        "page_number": chunk.page_number,
+        "slide_number": chunk.slide_number,
+        "sheet_name": chunk.sheet_name,
+        "cell_range": chunk.cell_range,
+        "heading_path": list(chunk.heading_path),
+        "source_metadata": {},
+    }
+    base.update(overrides)
+    return base
+
+
+def test_point_to_scored_chunk_missing_char_count_raises() -> None:
+    """payload 缺 char_count → dense_search 抛 ChunkIndexError。"""
+    client = _FakeQdrantClient(exists=True, info_size=4)
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    chunk = _make_chunk(uuid4(), 0, text="hello world", char_count=11)
+    payload = _make_payload(chunk)
+    del payload["char_count"]
+    client._search_points = [_FakePoint(str(chunk.id), payload, score=0.5)]
+    with pytest.raises(ChunkIndexError):
+        idx.dense_search(chunk.project_id, [0.1, 0.2, 0.3, 0.4], 5)
+
+
+def test_point_to_scored_chunk_non_int_char_count_raises() -> None:
+    """char_count 非整数（字符串）→ dense_search 抛 ChunkIndexError。"""
+    client = _FakeQdrantClient(exists=True, info_size=4)
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    chunk = _make_chunk(uuid4(), 0, text="hello world", char_count=11)
+    payload = _make_payload(chunk, char_count="abc")
+    client._search_points = [_FakePoint(str(chunk.id), payload, score=0.5)]
+    with pytest.raises(ChunkIndexError):
+        idx.dense_search(chunk.project_id, [0.1, 0.2, 0.3, 0.4], 5)
+
+
+def test_point_to_scored_chunk_char_count_mismatch_raises() -> None:
+    """char_count 与 len(text) 不一致 → dense_search 抛 ChunkIndexError。"""
+    client = _FakeQdrantClient(exists=True, info_size=4)
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    chunk = _make_chunk(uuid4(), 0, text="hello world", char_count=11)
+    payload = _make_payload(chunk, char_count=999)
+    client._search_points = [_FakePoint(str(chunk.id), payload, score=0.5)]
+    with pytest.raises(ChunkIndexError):
+        idx.dense_search(chunk.project_id, [0.1, 0.2, 0.3, 0.4], 5)
+
+
+def test_point_to_scored_chunk_valid_payload_succeeds() -> None:
+    """完整合法 payload 正常转换为 ScoredChunk。"""
+    client = _FakeQdrantClient(exists=True, info_size=4)
+    idx = QdrantChunkIndex(client=client, vector_size=4)
+    chunk = _make_chunk(uuid4(), 0, text="hello world", char_count=11)
+    payload = _make_payload(chunk)
+    client._search_points = [_FakePoint(str(chunk.id), payload, score=0.91)]
+    out = idx.dense_search(chunk.project_id, [0.1, 0.2, 0.3, 0.4], 5)
+    assert len(out) == 1
+    assert out[0].chunk_id == chunk.id
+    assert out[0].score == 0.91
+    assert out[0].char_count == 11
+
+
+# --- Phase 3 B2 加固：collection_name 注入验证 ---
+
+
+def test_operations_use_injected_collection_name() -> None:
+    """ensure_collection、sparse_search、upsert_sparse_vectors 均使用注入的 collection_name。"""
+    custom = "my_custom_collection"
+    client = _FakeQdrantClient(
+        exists=True,
+        info_size=4,
+        sparse_vectors={SPARSE_VECTOR_NAME: _idf_sparse_params()},
+    )
+    idx = QdrantChunkIndex(client=client, collection_name=custom, vector_size=4)
+
+    # ensure_collection
+    idx.ensure_collection()
+    # sparse_search
+    chunk = _make_chunk(uuid4(), 0)
+    client._search_points = [_FakePoint(str(chunk.id), _scored_payload(chunk), score=0.5)]
+    idx.sparse_search(chunk.project_id, SparseVector(indices=[1], values=[0.5]), 5)
+    # upsert_sparse_vectors
+    idx.upsert_sparse_vectors([uuid4()], [SparseVector(indices=[1], values=[0.5])])
+
+    for call in client.calls:
+        name = call[1]
+        assert name == custom, f"{call[0]} 使用了 {name}，预期 {custom}"

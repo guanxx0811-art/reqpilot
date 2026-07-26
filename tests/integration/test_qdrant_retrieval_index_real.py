@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from qdrant_client import QdrantClient
-from qdrant_client.http.models import Distance, VectorParams
+from qdrant_client.http.models import Distance, SparseIndexParams, SparseVectorParams, VectorParams
 
 from reqpilot.application.ingestion.models import Chunk, make_chunk_id
 from reqpilot.domain.errors import ChunkIndexError, RetrievalSchemaError
@@ -290,15 +290,40 @@ def test_delete_version_removes_sparse_vector_with_point(
     assert out == []
 
 
-def test_default_collection_not_modified(qdrant_client: QdrantClient) -> None:
-    # 默认 collection 若存在，应保持原状（无 sparse 或 sparse 不变）。
-    name = "reqpilot_chunks"
-    if not qdrant_client.collection_exists(name):
-        pytest.skip("默认 collection 不存在，跳过")
-    info_before = qdrant_client.get_collection(name)
-    sparse_before = info_before.config.params.sparse_vectors
-    # 仅做只读断言：不调用任何写操作
-    assert sparse_before == sparse_before
+def test_sparse_search_without_idf_raises(
+    qdrant_client: QdrantClient, collection_name: str
+) -> None:
+    """text_sparse 存在但未启用 IDF → sparse_search 抛 RetrievalSchemaError。"""
+    qdrant_client.create_collection(
+        collection_name,
+        vectors_config=VectorParams(size=VECTOR_SIZE, distance=Distance.COSINE),
+        sparse_vectors_config={
+            SPARSE_VECTOR_NAME: SparseVectorParams(index=SparseIndexParams()),
+        },
+    )
+    index = QdrantChunkIndex(
+        client=qdrant_client, collection_name=collection_name, vector_size=VECTOR_SIZE
+    )
+    with pytest.raises(RetrievalSchemaError):
+        index.sparse_search(uuid4(), _sparse([1]), 5)
+
+
+def test_upsert_sparse_vectors_without_idf_raises(
+    qdrant_client: QdrantClient, collection_name: str
+) -> None:
+    """text_sparse 存在但未启用 IDF → upsert_sparse_vectors 抛 RetrievalSchemaError。"""
+    qdrant_client.create_collection(
+        collection_name,
+        vectors_config=VectorParams(size=VECTOR_SIZE, distance=Distance.COSINE),
+        sparse_vectors_config={
+            SPARSE_VECTOR_NAME: SparseVectorParams(index=SparseIndexParams()),
+        },
+    )
+    index = QdrantChunkIndex(
+        client=qdrant_client, collection_name=collection_name, vector_size=VECTOR_SIZE
+    )
+    with pytest.raises(RetrievalSchemaError):
+        index.upsert_sparse_vectors([uuid4()], [_sparse([1])])
 
 
 def test_upsert_sparse_vectors_count_mismatch_raises(

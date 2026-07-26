@@ -8,8 +8,9 @@ Phase 3 B2 起扩展为混合检索索引：
   vector `text_sparse`（启用 IDF modifier）。
 - dense 与 sparse 分别检索，各自返回 ScoredChunk。
 - sparse vector 通过 update_vectors 部分更新写入，保留既有 dense vector 与 payload。
-- 既有 Phase 2 collection 缺少 sparse schema 时，sparse_search 抛 RetrievalSchemaError，
-  由显式 upgrade_sparse_schema 升级，普通启动路径不自动重建。
+- 既有 Phase 2 collection 缺少 sparse schema 时，sparse_search 抛 RetrievalSchemaError；
+  upgrade_sparse_schema 为显式兼容性探测（Qdrant v1.18.3 不支持动态新增 vector field，
+  无法原地升级），普通启动路径不自动重建。
 """
 
 from __future__ import annotations
@@ -91,15 +92,17 @@ class QdrantChunkIndex:
         )
 
     def upgrade_sparse_schema(self) -> None:
-        """显式探测并升级 named sparse vector 配置。
+        """显式兼容性探测：验证 text_sparse schema 是否完整兼容（IDF modifier）。
 
         Qdrant v1.18.3 不支持向既有 collection 动态新增 vector field（vector field
-        schema 在创建时固定，update_collection 仅能更新已存在 vector 的参数）。因此：
-        - 已存在且启用 IDF：幂等直接返回。
+        schema 在创建时固定，update_collection 仅能更新已存在 vector 的参数）。因此
+        本方法只能探测当前状态，不具备原地升级能力：
+        - 已存在且启用 IDF：幂等直接返回（无需任何操作）。
         - 已存在但未启用 IDF：抛 RetrievalSchemaError（需重建而非升级）。
-        - 不存在：抛 RetrievalSchemaError，提示需重建 collection（新建带 sparse schema
-          的 collection 并重新索引），不得自动删除或隐式重建。
+        - 不存在：抛 RetrievalSchemaError（需重建 collection 并重新索引）。
+        - 配置类型无法识别：抛 RetrievalSchemaError。
 
+        本方法不执行 delete_collection、create_collection 或 update_collection；
         不由 ensure_collection 或启动路径自动调用。
         """
         info = self._call(lambda: self._client.get_collection(self._collection))
@@ -109,6 +112,8 @@ class QdrantChunkIndex:
                 "Qdrant 不支持向既有 collection 动态新增 sparse vector，"
                 "需重建 collection（新建带 text_sparse schema 的 collection 并重新索引）"
             )
+        if not isinstance(sp, SparseVectorParams):
+            raise RetrievalSchemaError("text_sparse 配置类型无法识别，需重建 collection")
         if not self._sparse_has_idf(sp):
             raise RetrievalSchemaError("text_sparse 已存在但未启用 IDF，需重建")
 
@@ -138,12 +143,21 @@ class QdrantChunkIndex:
         return getattr(sp, "modifier", None) == Modifier.IDF
 
     def _require_sparse_schema(self) -> None:
+        """验证 collection 存在且 text_sparse schema 完整兼容（IDF modifier）。
+
+        不依赖 ensure_collection 先调用；缺失或不兼容时抛 RetrievalSchemaError，
+        不自动修改 collection。
+        """
         info = self._call(lambda: self._client.get_collection(self._collection))
         sp = self._extract_sparse_params(info)
         if sp is None:
             raise RetrievalSchemaError(
                 "text_sparse 未配置，需先 upgrade_sparse_schema 或重建 collection"
             )
+        if not isinstance(sp, SparseVectorParams):
+            raise RetrievalSchemaError("text_sparse 配置类型无法识别，需重建 collection")
+        if not self._sparse_has_idf(sp):
+            raise RetrievalSchemaError("text_sparse 已存在但未启用 IDF，需重建 collection")
 
     # ------------------------------------------------------------------ #
     # 写入 / 删除（Phase 2 行为不变）
@@ -361,7 +375,7 @@ class QdrantChunkIndex:
                 chunk_index=int(payload["chunk_index"]),
                 text=text,
                 source_type=str(payload["source_type"]),
-                char_count=int(payload.get("char_count", len(text))),
+                char_count=int(payload["char_count"]),
                 score=score,
                 page_number=cast("int | None", payload.get("page_number")),
                 slide_number=cast("int | None", payload.get("slide_number")),
