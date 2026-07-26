@@ -106,10 +106,10 @@ Commit 顺序（旧 → 新）：`76d7a33` → `387b437` → `031492d` → `7eec
 
 ## 当前阶段
 
-- Phase 3 进行中，B1/B2/B3/B4 已完成；Phase 2 完成基线 `965572b`。
+- Phase 3 进行中，B1/B2/B3/B4/B5 已完成；Phase 2 完成基线 `965572b`。
 - 真实 Qdrant 集成、摄入 E2E、故障恢复、项目隔离与最终全量质量门均通过（Phase 2）。
-- B4 质量门：ruff check / format --check 通过；mypy src apps 94 source files 通过；
-  定向单测 136 passed。
+- B5 质量门：ruff check / format --check 通过；mypy src apps 101 source files 通过；
+  定向单测 221 passed；Qdrant 集成 6 passed。
 
 ## B4 完成状态
 
@@ -125,6 +125,55 @@ Commit 顺序（旧 → 新）：`76d7a33` → `387b437` → `031492d` → `7eec
 - 无状态、不访问 PostgreSQL/Qdrant/外部服务、不修改 `ScoredChunk`、不修改 `RetrievalService`。
 - 新增单元测试 78 passed，组合测试（RRF → Selector）2 passed。
 - 尚未实现：Query Rewrite、rerank、ModelGateway、Retrieval API、Eval Dataset、token budget、相邻 Chunk 合并、模糊去重。B6 evaluation 后再校准非零 threshold 和 character/token budget。
+
+## B5 完成状态
+
+- 实现最小模型网关基础设施：
+  - 领域类型：`QueryRewriteResponse`（Pydantic，extra="forbid"）、`RerankScore`、`RerankedChunk`（双分数）、`DegradationCode`（StrEnum）、`OrchestratedRetrievalResult`。
+  - 错误体系：`ModelGatewayError`、`ModelConfigurationError`、`ModelAuthenticationError`、`ModelTransientError`、`ModelRateLimitError`、`ModelProtocolError`。
+  - 应用端口：`QueryRewriteGateway`、`RerankGateway`（窄 Protocol，不依赖供应商 SDK）。
+- 实现智谱 HTTP 模型网关 `ZhipuModelGateway`：
+  - 同时实现 `QueryRewriteGateway` 与 `RerankGateway`。
+  - Chat completion endpoint：`https://open.bigmodel.cn/api/paas/v4/chat/completions`。
+  - 独立 Rerank endpoint：`https://open.bigmodel.cn/api/paas/v4/rerank`。
+  - 模型代码：chat 使用 `glm-5.2`，rerank 使用 `rerank`（独立 API 模型代码，非 `rerank-pro`）。
+  - 有限重试（可配置，仅限 5xx/429/连接/超时）。
+  - 构造时不联网；密钥不进入异常文本。
+- Query Rewrite：
+  - Single-query，GLM-5.2 fast 角色。
+  - System prompt 明确限定角色；输出 `{"rewritten_query": "..."}`。
+  - 空白/超长/extra fields 拒绝。
+- Rerank：
+  - query ≤ 4096 chars、documents ≤ 128 条、单 document ≤ 4096 chars。
+  - 不发送 UUID/metadata，仅发送 query text + document text。
+  - 完整 index coverage 校验（重复、缺失、未知、非有限 score 均拒绝）。
+- 实现 `RerankedChunk` 双分数保留：
+  - `chunk.score` 保留 RRF fused score。
+  - `rerank_score` 保存模型相关性分数。
+  - `rerank_rank` 1-based。
+  - 提供 `reranked_to_scored()` 转换为 EvidenceSelector 输入。
+- 实现 `OrchestratedRetrievalService`：
+  - 编排 rewrite → retrieval（复用 B3） → rerank → EvidenceSelector（复用 B4）。
+  - 不修改 RetrievalService、不修改 EvidenceSelector。
+  - 显式可观测降级：
+    - Rewrite 失败：fail-open（回退原 query），记录 `QUERY_REWRITE_TRANSIENT_FAILURE` 或 `QUERY_REWRITE_INVALID_OUTPUT`。
+    - Rerank 失败：fail-open（降级 RRF 顺序），记录 `RERANK_TRANSIENT_FAILURE` 或 `RERANK_INPUT_LIMIT`。
+    - 认证/配置/协议错误：fail-closed（向上传播）。
+  - 空检索结果不调用 rerank；project_id 混入拒绝。
+- 新增配置字段：`model_fast`、`model_rerank`、`zai_chat_endpoint`、`zai_rerank_endpoint`、`model_timeout_seconds`、`model_max_retries`、`query_rewrite_max_chars`、`rerank_max_query_chars`、`rerank_max_documents`、`rerank_max_document_chars`。
+- 测试覆盖：
+  - 领域类型：24 passed。
+  - QueryRewriter：5 passed。
+  - RerankService：20 passed。
+  - OrchestratedRetrievalService：19 passed。
+  - HTTP adapter（mock transport）：26 passed。
+  - Qdrant 集成（真实 Qdrant + fake model）：6 passed。
+  - 真实模型 smoke test 骨架：2 tests（`@pytest.mark.real_model`，默认不运行，需 `REQPILOT_RUN_REAL_MODEL_TESTS=1`）。
+- 尚未完成：
+  - 真实模型联调（骨架已建立，未运行）。
+  - Retrieval API、Eval Dataset、Precision/Recall、E2E（B6）。
+  - Phase 4 通用 chat/structured generation/tool calling/model routing。
+  - B4 `min_score` 阈值校准（当前 `None`，需在 B6 evaluation 阶段按 rerank score 量纲校准）。
 
 ## 已验证能力
 

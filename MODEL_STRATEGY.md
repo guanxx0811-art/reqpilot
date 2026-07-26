@@ -214,11 +214,15 @@ embedding-3
 
 ### 8.2 Rerank
 
-使用：
+使用独立 `/paas/v4/rerank` API，模型代码：
 
 ```text
-rerank-pro
+rerank
 ```
+
+注意：`.env.example` 中 `MODEL_RERANK=rerank-pro` 为早期占位值；
+当前独立 rerank API 的模型代码为 `rerank`（非 `rerank-pro`）。
+`rerank-pro` 属于智谱托管知识库检索配置，不能直接用于独立 endpoint。
 
 原则：
 

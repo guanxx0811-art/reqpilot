@@ -127,17 +127,18 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
     是否升级 tokenizer、term space、长度归一化与权重策略。
 
 - [x] B4：Evidence Selector（去重、阈值、Top-K、character budget 硬裁剪）。
-- [ ] B5：最小 ModelGateway 雏形（fast 文本角色 + rerank 角色）、GLM QueryRewriter、
-  rerank-pro 适配器；真实联调独立标记。
+- [x] B5：最小 ModelGateway 雏形（fast 文本角色 + rerank 角色）、GLM QueryRewriter、
+  独立 rerank adapter；真实联调独立标记（测试骨架已建立，默认不运行，需
+  REQPILOT_RUN_REAL_MODEL_TESTS=1）。
 - [ ] B6：Retrieval API、Eval Dataset（虚构脱敏）、Precision/Recall 指标、E2E。
 
 能力项：
 
-- [ ] Query Rewrite。
-- [ ] Dense Search。
-- [ ] Sparse/BM25 Search。
-- [ ] 结果融合。
-- [ ] 接入 `rerank-pro`。
+- [x] Query Rewrite（single-query，GLM-5.2 fast 角色）。
+- [x] Dense Search。
+- [x] Sparse/BM25 Search。
+- [x] 结果融合（RRF）。
+- [x] 接入独立 rerank API（模型代码 `rerank`，非 `rerank-pro` 托管知识库）。
 - [x] Evidence Selector。
 - [ ] Retrieval Evaluation Dataset。
 - [ ] Evidence Precision 和 Recall。
@@ -212,4 +213,4 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 
 ## 下一步
 
-Phase 2 完成基线 commit `965572b`（分支 `phase-2-ingestion-foundation`；最终质量门：ruff/format 通过、mypy src apps 83 source files 通过、pytest 464 passed、PostgreSQL/Qdrant 无测试残留）。Phase 3 进行中，工作分支 `phase-3-hybrid-retrieval`；B1、B2、B3 已完成（B3：LexicalSparseEncoder、RRF 融合、RetrievalService、摄入 sparse 写入、SparseBackfillService；定向单测 + 真实集成 174 passed、mypy 93 source files 通过）。下一步执行 B4（Evidence Selector），待用户确认后开始。已知后续风险保留：孤儿源文件清理策略、Qdrant 清理失败重试机制、不可达的 needs_ocr 旧索引清理场景、32-bit hash collision 低概率风险、backfill 无持久化 sparse-ready 状态。Git 提交仍保持待授权状态。
+Phase 2 完成基线 commit `965572b`。Phase 3 B1–B5 已完成（B1：检索领域值对象；B2：Qdrant sparse/hybrid 基础；B3：RRF 融合 + RetrievalService；B4：Evidence Selector；B5：Query Rewrite + Rerank + OrchestratedRetrievalService）。下一步执行 B6（Retrieval API、Eval Dataset、Precision/Recall 指标、E2E），待用户确认后开始。已知后续风险保留：孤儿源文件清理策略、Qdrant 清理失败重试机制、不可达的 needs_ocr 旧索引清理场景、32-bit hash collision 低概率风险、backfill 无持久化 sparse-ready 状态、真实模型联调未执行。Git 提交仍保持待授权状态。

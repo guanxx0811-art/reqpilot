@@ -149,6 +149,68 @@ def build_sparse_backfill_service() -> SparseBackfillService:
     )
 
 
+# ------------------------------------------------------------------ #
+# Phase 3 B5：模型增强检索
+# ------------------------------------------------------------------ #
+
+
+def build_model_gateway() -> object:
+    """返回同时实现 QueryRewriteGateway 与 RerankGateway 的智谱网关。
+
+    构造时不联网。
+    """
+    from reqpilot.infrastructure.model.zhipu_model_gateway import ZhipuModelGateway
+
+    settings = get_settings()
+    return ZhipuModelGateway(
+        chat_endpoint=settings.zai_chat_endpoint,
+        rerank_endpoint=settings.zai_rerank_endpoint,
+        api_key=settings.zai_api_key,
+        chat_model=settings.model_fast,
+        rerank_model=settings.model_rerank,
+        timeout=settings.model_timeout_seconds,
+        max_retries=settings.model_max_retries,
+        rewrite_max_chars=settings.query_rewrite_max_chars,
+        rerank_max_query_chars=settings.rerank_max_query_chars,
+        rerank_max_documents=settings.rerank_max_documents,
+        rerank_max_document_chars=settings.rerank_max_document_chars,
+    )
+
+
+def build_query_rewriter() -> object:
+    from reqpilot.application.retrieval.query_rewriter import QueryRewriter
+
+    gw = build_model_gateway()
+    return QueryRewriter(gw)  # type: ignore[arg-type]
+
+
+def build_rerank_service() -> object:
+    from reqpilot.application.retrieval.rerank_service import RerankService
+
+    settings = get_settings()
+    gw = build_model_gateway()
+    return RerankService(
+        gw,  # type: ignore[arg-type]
+        max_query_chars=settings.rerank_max_query_chars,
+        max_documents=settings.rerank_max_documents,
+        max_document_chars=settings.rerank_max_document_chars,
+    )
+
+
+def build_orchestrated_retrieval_service() -> object:
+    from reqpilot.application.retrieval.evidence_selector import EvidenceSelector
+    from reqpilot.application.retrieval.orchestrated_retrieval_service import (
+        OrchestratedRetrievalService,
+    )
+
+    return OrchestratedRetrievalService(
+        query_rewriter=build_query_rewriter(),  # type: ignore[arg-type]
+        retrieval_service=build_retrieval_service(),
+        rerank_service=build_rerank_service(),  # type: ignore[arg-type]
+        evidence_selector=EvidenceSelector(),
+    )
+
+
 def build_ingestion_service() -> IngestionService:
     settings = get_settings()
     chunk_index = build_chunk_index()

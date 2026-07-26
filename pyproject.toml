@@ -54,3 +54,6 @@ strict = true
 addopts = "--import-mode=importlib"
 pythonpath = ["tests", "tests/integration"]
 testpaths = ["tests"]
+markers = [
+    "real_model: 真实模型 API 调用测试，默认不运行，需设置 REQPILOT_RUN_REAL_MODEL_TESTS=1",
+]

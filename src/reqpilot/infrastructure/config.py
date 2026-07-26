@@ -44,6 +44,25 @@ class Settings(BaseSettings):
     retrieval_candidate_multiplier: int = 3
     retrieval_max_candidate_limit: int = 100
 
+    # Phase 3 B5: 模型网关
+    # 文本生成模型（fast 角色 → Query Rewrite）
+    model_fast: str = "glm-5.2"
+    # 独立 rerank 模型
+    model_rerank: str = "rerank"
+    # Chat completion endpoint
+    zai_chat_endpoint: str = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
+    # 独立 rerank endpoint
+    zai_rerank_endpoint: str = "https://open.bigmodel.cn/api/paas/v4/rerank"
+    # 模型超时与重试
+    model_timeout_seconds: float = 180.0
+    model_max_retries: int = 2
+    # Query Rewrite 输出限制
+    query_rewrite_max_chars: int = 4096
+    # Rerank 限制（与官方独立 API 对齐）
+    rerank_max_query_chars: int = 4096
+    rerank_max_documents: int = 128
+    rerank_max_document_chars: int = 4096
+
     @property
     def database_url(self) -> str:
         """业务数据库同步连接 URL。"""

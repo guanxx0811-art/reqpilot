@@ -72,3 +72,32 @@ class SparseEncodingError(DomainError):
 
     包括空输入、collision、非法参数等；不包含 Qdrant 写入错误。
     """
+
+
+# ------------------------------------------------------------------ #
+# Phase 3 B5：模型网关错误
+# ------------------------------------------------------------------ #
+
+
+class ModelGatewayError(DomainError):
+    """模型网关错误基类。"""
+
+
+class ModelConfigurationError(ModelGatewayError):
+    """缺少 API key、非法 endpoint/model 配置等。"""
+
+
+class ModelAuthenticationError(ModelGatewayError):
+    """HTTP 401/403。"""
+
+
+class ModelTransientError(ModelGatewayError):
+    """可重试的临时错误基类——连接失败、超时、5xx。"""
+
+
+class ModelRateLimitError(ModelTransientError):
+    """HTTP 429。"""
+
+
+class ModelProtocolError(ModelGatewayError):
+    """JSON 结构非法、schema 不匹配、index 不一致等协议错误。"""
