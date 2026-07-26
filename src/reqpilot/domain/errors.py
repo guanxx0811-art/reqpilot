@@ -48,3 +48,11 @@ class StorageConflictError(StorageError):
 
 class StoragePathViolationError(StorageError):
     """解析后的物理路径越出 storage_root。"""
+
+
+class EmbeddingError(DomainError):
+    """Embedding 网关错误。"""
+
+
+class ChunkIndexError(DomainError):
+    """向量索引（Qdrant）错误。"""

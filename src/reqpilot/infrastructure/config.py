@@ -26,6 +26,18 @@ class Settings(BaseSettings):
     storage_root: str = "./var/storage"
     max_upload_size: int = 20_971_520  # 20 MB
 
+    # Embedding（Phase 2 B3）
+    zai_api_key: str = ""
+    embedding_endpoint: str = "https://open.bigmodel.cn/api/paas/v4/embeddings"
+    embedding_model: str = "embedding-3"
+    embedding_dimension: int = 1024
+    embedding_batch_size: int = 16
+    embedding_timeout_seconds: float = 60.0
+
+    # Qdrant（Phase 2 B3）
+    qdrant_url: str = "http://localhost:6333"
+    qdrant_collection: str = "reqpilot_chunks"
+
     @property
     def database_url(self) -> str:
         """业务数据库同步连接 URL。"""
