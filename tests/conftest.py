@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from uuid import uuid4
+from collections.abc import Callable, Iterator
+from uuid import UUID, uuid4
 
 import pytest
 from _testdb_safety import _validate_test_database_name
 from alembic.config import Config as AlembicConfig
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
-from sqlalchemy.engine import Engine
+from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from alembic import command
 from reqpilot.infrastructure.config import get_settings
+from reqpilot.infrastructure.database.unit_of_work import SqlAlchemyUnitOfWork
 
 
 def _admin_engine() -> Engine:
@@ -90,18 +91,42 @@ def test_engine(test_database_url: str) -> Iterator[Engine]:
 
 
 @pytest.fixture
-def db_session(test_engine: Engine) -> Iterator[Session]:
-    """每测试一个 Session，事务回滚隔离。"""
+def db_connection(test_engine: Engine) -> Iterator[Connection]:
+    """每测试一个连接 + 外层事务，teardown 回滚，所有写入不落库。"""
     connection = test_engine.connect()
     transaction = connection.begin()
-    session = sessionmaker(bind=connection, class_=Session, future=True)()
+    try:
+        yield connection
+    finally:
+        if transaction.is_active:
+            transaction.rollback()
+        connection.close()
+
+
+@pytest.fixture
+def db_session(db_connection: Connection) -> Iterator[Session]:
+    """每测试一个 Session，绑定 db_connection 并用 savepoint，commit 不逃逸外层事务。"""
+    session = Session(bind=db_connection, join_transaction_mode="create_savepoint", future=True)
     try:
         yield session
     finally:
         session.close()
-        if transaction.is_active:
-            transaction.rollback()
-        connection.close()
+
+
+@pytest.fixture
+def uow_factory(db_connection: Connection) -> Callable[[], SqlAlchemyUnitOfWork]:
+    """共享 UoW 工厂：绑定 db_connection 并用 savepoint。
+
+    每次返回新 SqlAlchemyUnitOfWork，其 Session 共享 db_connection 的外层事务；
+    uow.commit() 仅释放 savepoint，不提交外层事务，teardown 统一回滚。
+    """
+    factory = sessionmaker(
+        bind=db_connection,
+        class_=Session,
+        future=True,
+        join_transaction_mode="create_savepoint",
+    )
+    return lambda: SqlAlchemyUnitOfWork(factory)
 
 
 @pytest.fixture
@@ -116,17 +141,61 @@ def isolated_database_url() -> Iterator[str]:
 
 
 @pytest.fixture
-def client(db_session: Session) -> Iterator[TestClient]:
-    """API 测试客户端，覆盖 get_db 使用事务回滚 Session。"""
+def client(
+    db_connection: Connection, db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[TestClient]:
+    """API 测试客户端，覆盖 get_db 与 get_uow_factory 使用同一连接/事务。
+
+    get_uow_factory 返回的 UoW 绑定 db_connection 并用 savepoint，
+    使 DocumentDeletionService 等显式 commit 不逃逸测试事务。
+    DELETE 注册的 delete_document_index_task 后台任务经 build_chunk_index 调真实 Qdrant，
+    单元 API 测试不应依赖外部 Qdrant，故以 no-op ChunkIndex 替换。
+    """
+    from apps.api import tasks as tasks_module
+    from apps.api.dependencies import get_uow_factory
     from apps.api.main import app
     from reqpilot.infrastructure.database.session import get_db
+
+    uow_session_factory = sessionmaker(
+        bind=db_connection,
+        class_=Session,
+        future=True,
+        join_transaction_mode="create_savepoint",
+    )
 
     def _override_get_db() -> Iterator[Session]:
         yield db_session
 
+    def _override_uow_factory() -> Callable[[], SqlAlchemyUnitOfWork]:
+        def _factory() -> SqlAlchemyUnitOfWork:
+            return SqlAlchemyUnitOfWork(uow_session_factory)
+
+        return _factory
+
     app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[get_uow_factory] = _override_uow_factory
+    monkeypatch.setattr(tasks_module, "build_chunk_index", lambda: _NoopChunkIndex())
     try:
         with TestClient(app) as c:
             yield c
     finally:
         app.dependency_overrides.clear()
+
+
+class _NoopChunkIndex:
+    """测试用 no-op ChunkIndex，使后台清理任务不触达真实 Qdrant。"""
+
+    def ensure_collection(self) -> None:
+        pass
+
+    def upsert_chunks(self, chunks: list[object], vectors: list[list[float]]) -> None:
+        pass
+
+    def delete_document_version(self, project_id: UUID, document_version_id: UUID) -> None:
+        pass
+
+    def delete_document(self, project_id: UUID, document_id: UUID) -> None:
+        pass
+
+    def search(self, *args: object, **kwargs: object) -> list[object]:
+        return []

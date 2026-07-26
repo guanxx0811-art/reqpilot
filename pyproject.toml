@@ -51,4 +51,6 @@ python_version = "3.12"
 strict = true
 
 [tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
+pythonpath = ["tests", "tests/integration"]
 testpaths = ["tests"]

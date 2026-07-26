@@ -13,10 +13,13 @@ from uuid import UUID
 
 import pytest
 from _fakes import FakeEmbeddingGateway
+from alembic.config import Config as AlembicConfig
 from qdrant_client import QdrantClient
 from qdrant_client.http.models import FieldCondition, Filter, MatchValue
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from alembic import command
 from apps.api import tasks as tasks_module
 from reqpilot.application.ingestion.ingestion_service import IngestionService
 from reqpilot.application.ports.chunk_index import ChunkIndex
@@ -86,8 +89,21 @@ def real_chunk_index(qdrant_client: QdrantClient, collection_name: str) -> Qdran
 
 
 @pytest.fixture
-def pg_session_factory(test_engine: object) -> sessionmaker[Session]:
-    return sessionmaker(bind=test_engine, class_=Session, future=True)  # type: ignore[arg-type]
+def pg_session_factory(isolated_database_url: str) -> Iterator[sessionmaker[Session]]:
+    """独立临时测试库（reqpilot_test_<hex>），运行迁移后提供 session 工厂。
+
+    不复用会话级共享 test_engine；teardown 由 isolated_database_url drop，
+    本 fixture 仅 dispose 引擎。E2E 真实 commit 不会污染共享测试库。
+    """
+    cfg = AlembicConfig("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", isolated_database_url)
+    command.upgrade(cfg, "head")
+    engine = create_engine(isolated_database_url, future=True)
+    factory = sessionmaker(bind=engine, class_=Session, future=True)
+    try:
+        yield factory
+    finally:
+        engine.dispose()
 
 
 @pytest.fixture

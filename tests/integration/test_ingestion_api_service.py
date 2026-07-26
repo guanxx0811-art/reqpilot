@@ -7,7 +7,6 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from sqlalchemy.orm import Session, sessionmaker
 
 from reqpilot.application.ports.file_storage import FileStorage, StoredSource
 from reqpilot.application.ports.unit_of_work import UnitOfWork
@@ -16,16 +15,9 @@ from reqpilot.domain.documents.entity import Document
 from reqpilot.domain.enums import IndexStatus, ParseStatus
 from reqpilot.domain.errors import StorageError, StorageWriteFailedError
 from reqpilot.domain.projects.entity import Project
-from reqpilot.infrastructure.database.unit_of_work import SqlAlchemyUnitOfWork
 from reqpilot.infrastructure.storage.local_file_storage import LocalFileStorage
 
 _ALLOWED = frozenset({"pdf", "docx", "pptx", "xlsx", "txt"})
-
-
-@pytest.fixture
-def uow_factory(test_engine: object) -> Callable[[], UnitOfWork]:
-    factory = sessionmaker(bind=test_engine, class_=Session, future=True)  # type: ignore[arg-type]
-    return lambda: SqlAlchemyUnitOfWork(factory)
 
 
 def _seed(uow_factory: Callable[[], UnitOfWork]) -> tuple[UUID, UUID]:
