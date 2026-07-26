@@ -2,10 +2,12 @@
 
 ## 当前状态
 
-- 当前阶段：Phase 4 已完成（Model Gateway 和结构化输出）。Phase 5 尚未开始。
+- 当前阶段：Phase 5 已开始。P5-B1（核心评审领域与持久化）已完成。P5-B2 尚未开始。
 - 本地目标目录：`D:/开发/reqpilot`
 - Phase 2 完成基线 commit：`965572b`（分支 `phase-2-ingestion-foundation`，B1–B6 全部提交，最终全量质量门通过）。
 - Phase 3 工作分支：`phase-3-hybrid-retrieval`，从 `965572b` 创建。
+- Phase 4 工作分支：`phase-4-model-gateway`，从 `5d75cb9` 创建，已完成（HEAD: `561a49c`）。
+- Phase 5 工作分支：`phase-5-review-workflow`，从 `561a49c` 创建。
 - 已确定：产品定位、MVP 范围、总体架构、目录设计、AI 工作流，以及 GLM-5.2 单一生成模型策略。
 - 待执行：Phase 3 剩余批次（B2–B6）；孤儿源文件清理策略与 Qdrant 清理失败重试机制作为已知后续风险保留。
 - GitHub 发布材料：暂不生成，项目准备发布后单独处理。
@@ -164,6 +166,23 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 
 ## Phase 5：LangGraph 需求评审流程
 
+批次计划：
+
+- [x] P5-B1：核心评审领域模型、ReviewRun 状态机、Requirement/Evidence 不可变快照与 PostgreSQL 持久化。
+  - [x] 领域枚举：ReviewRunStatus、RequirementType、RequirementStatus、RiskLevel、EvidenceRelation。
+  - [x] Domain Entity：ReviewRun、ReviewRunSource、Requirement、RequirementVersion、Evidence、RequirementVersionEvidence。
+  - [x] ReviewRun 状态机（PENDING→RUNNING→COMPLETED/FAILED/AWAITING_REVIEW、retry、stale takeover）。
+  - [x] Repository Protocol + ORM Model + Migration 0003（六张新表）+ PostgreSQL 实现。
+  - [x] UnitOfWork 扩展（review_runs / requirements / evidence 属性）。
+  - [x] Domain tests（147 passed）+ Integration tests（28 passed）+ 全量回归（1240 passed）。
+
+- [ ] P5-B2：Structured Output Schemas 与 Citation Contract。
+- [ ] P5-B3：确定性 Application Review Pipeline（无 LangGraph）。
+- [ ] P5-B4：LangGraph Workflow 与后台执行。
+- [ ] P5-B5：API、E2E、Evaluation 与 Phase 5 验收。
+
+LangGraph 节点（待 P5-B4）：
+
 - [ ] ReviewState。
 - [ ] `prepare_review`。
 - [ ] `retrieve_evidence`。
@@ -179,6 +198,9 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 - [ ] 节点和 E2E 测试。
 
 完成标准：正常路径完整；高风险强制暂停；人工操作后恢复；重试不产生重复 Requirement。
+
+尚未实现：Issue/Decision/ActionItem 实体表、ModelCall 持久化、LangGraph/checkpointer 依赖、
+structured output schema、prompt、API route、background task、真实模型调用。
 
 ## Phase 6：Streamlit 产品界面
 

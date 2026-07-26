@@ -106,7 +106,7 @@ Commit 顺序（旧 → 新）：`76d7a33` → `387b437` → `031492d` → `7eec
 
 ## 当前阶段
 
-- Phase 3 已完成，B1–B6 全部完成；Phase 2 完成基线 `965572b`。
+- Phase 5 已开始，P5-B1 已完成。Phase 3 已完成，B1–B6 全部完成；Phase 2 完成基线 `965572b`。
 - 真实 Qdrant 集成、摄入 E2E、故障恢复、项目隔离与最终全量质量门均通过（Phase 2）。
 - B5 质量门：ruff check / format --check 通过；mypy src apps 103 source files 通过；
   定向单测 235 passed；Qdrant 集成 6 passed。
@@ -382,6 +382,24 @@ B6 已完成，Phase 2 收尾完毕：
 5. 全量质量门真实运行并通过——完成（464 passed）。
 6. 孤儿源文件清理策略——未实现，保留为后续风险。
 7. Qdrant 清理失败重试机制——未实现，保留为后续风险。
+
+## Phase 5 P5-B1 完成状态（核心评审领域与持久化）
+
+- Phase 5 工作分支：`phase-5-review-workflow`，从 `561a49c` 创建。
+- 新增领域枚举：`ReviewRunStatus`、`RequirementType`、`RequirementStatus`、`RiskLevel`、`EvidenceRelation`。
+- 新增 Domain Entity：`ReviewRun`、`ReviewRunSource`（`domain/reviews/`）、`Requirement`、`RequirementVersion`（`domain/requirements/`）、`Evidence`、`RequirementVersionEvidence`（`domain/evidence/`）。
+- 新增 ReviewRun 状态机（`domain/reviews/state.py`）：PENDING→RUNNING→COMPLETED/FAILED/AWAITING_REVIEW、FAILED→RUNNING retry、stale lease takeover、COMPLETED terminal。
+- 新增 Repository Protocol：`ReviewRunRepository`、`RequirementRepository`、`EvidenceRepository`。
+- 新增 UnitOfWork 属性：`review_runs`、`requirements`、`evidence`。
+- 新增 ORM Model：`ReviewRunRecord`、`ReviewRunSourceRecord`、`RequirementRecord`、`RequirementVersionRecord`、`EvidenceRecord`、`RequirementVersionEvidenceRecord`（10 张业务表总表数）。
+- 新增 Migration 0003：六张新表，up/down/up 完整可逆，复合 FK 保证 project isolation。
+- 新增 PostgreSQL Repository 实现：`SqlAlchemyReviewRunRepository`（claim CAS + stale takeover）、`SqlAlchemyRequirementRepository`（origin_key 幂等 + 原子 create_with_initial_version + version append）、`SqlAlchemyEvidenceRepository`（bulk 幂等 + link dedup）。
+- 新增 Domain tests：147 passed（ReviewRun、状态机、Requirement、RequirementVersion、Evidence）。
+- 新增 Integration tests：28 passed（migration up/down/up、Repository CRUD、claim/stale/retry、origin_key 幂等、version append、Evidence 幂等/link、project isolation）。
+- 全量回归：1240 passed，3 deselected（real_model），3 skipped（external real_model）。
+- 质量门：ruff check / ruff format --check / mypy src apps 全部通过。
+- 尚未实现：Issue/Decision/ActionItem 实体表、ModelCall 持久化、LangGraph/checkpointer 依赖、structured output schema、prompt、API route、background task、真实模型调用。
+- 未新增依赖或 uv.lock 变更。
 
 ## 不可变架构约束
 

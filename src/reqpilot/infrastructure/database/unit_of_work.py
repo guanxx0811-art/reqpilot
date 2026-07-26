@@ -15,8 +15,17 @@ from reqpilot.infrastructure.database.repositories.document_repository import (
 from reqpilot.infrastructure.database.repositories.document_version_repository import (
     SqlAlchemyDocumentVersionRepository,
 )
+from reqpilot.infrastructure.database.repositories.evidence_repository import (
+    SqlAlchemyEvidenceRepository,
+)
 from reqpilot.infrastructure.database.repositories.project_repository import (
     SqlAlchemyProjectRepository,
+)
+from reqpilot.infrastructure.database.repositories.requirement_repository import (
+    SqlAlchemyRequirementRepository,
+)
+from reqpilot.infrastructure.database.repositories.review_run_repository import (
+    SqlAlchemyReviewRunRepository,
 )
 
 
@@ -30,6 +39,9 @@ class SqlAlchemyUnitOfWork:
         self._chunks: SqlAlchemyChunkRepository | None = None
         self._documents: SqlAlchemyDocumentRepository | None = None
         self._projects: SqlAlchemyProjectRepository | None = None
+        self._review_runs: SqlAlchemyReviewRunRepository | None = None
+        self._requirements: SqlAlchemyRequirementRepository | None = None
+        self._evidence: SqlAlchemyEvidenceRepository | None = None
 
     def __enter__(self) -> SqlAlchemyUnitOfWork:
         self._session = self._session_factory()
@@ -38,6 +50,9 @@ class SqlAlchemyUnitOfWork:
         self._chunks = SqlAlchemyChunkRepository(self._session)
         self._documents = SqlAlchemyDocumentRepository(self._session)
         self._projects = SqlAlchemyProjectRepository(self._session)
+        self._review_runs = SqlAlchemyReviewRunRepository(self._session)
+        self._requirements = SqlAlchemyRequirementRepository(self._session)
+        self._evidence = SqlAlchemyEvidenceRepository(self._session)
         return self
 
     def __exit__(
@@ -54,6 +69,9 @@ class SqlAlchemyUnitOfWork:
             self._chunks = None
             self._documents = None
             self._projects = None
+            self._review_runs = None
+            self._requirements = None
+            self._evidence = None
 
     @property
     def document_versions(self) -> SqlAlchemyDocumentVersionRepository:
@@ -74,6 +92,21 @@ class SqlAlchemyUnitOfWork:
     def projects(self) -> SqlAlchemyProjectRepository:
         assert self._projects is not None
         return self._projects
+
+    @property
+    def review_runs(self) -> SqlAlchemyReviewRunRepository:
+        assert self._review_runs is not None
+        return self._review_runs
+
+    @property
+    def requirements(self) -> SqlAlchemyRequirementRepository:
+        assert self._requirements is not None
+        return self._requirements
+
+    @property
+    def evidence(self) -> SqlAlchemyEvidenceRepository:
+        assert self._evidence is not None
+        return self._evidence
 
     def commit(self) -> None:
         assert self._session is not None

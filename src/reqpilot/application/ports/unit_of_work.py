@@ -12,7 +12,10 @@ from typing import Protocol
 from reqpilot.application.ports.chunk_repository import ChunkRepository
 from reqpilot.domain.document_versions.repository import DocumentVersionRepository
 from reqpilot.domain.documents.repository import DocumentRepository
+from reqpilot.domain.evidence.repository import EvidenceRepository
 from reqpilot.domain.projects.repository import ProjectRepository
+from reqpilot.domain.requirements.repository import RequirementRepository
+from reqpilot.domain.reviews.repository import ReviewRunRepository
 
 
 class UnitOfWork(Protocol):
@@ -29,6 +32,15 @@ class UnitOfWork(Protocol):
 
     @property
     def projects(self) -> ProjectRepository: ...
+
+    @property
+    def review_runs(self) -> ReviewRunRepository: ...
+
+    @property
+    def requirements(self) -> RequirementRepository: ...
+
+    @property
+    def evidence(self) -> EvidenceRepository: ...
 
     def __enter__(self) -> UnitOfWork: ...
 

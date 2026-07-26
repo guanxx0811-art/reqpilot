@@ -1,0 +1,264 @@
+"""ReviewRunRepository SQLAlchemy 实现。"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from reqpilot.domain.enums import ReviewRunStatus
+from reqpilot.domain.errors import (
+    IllegalStateTransitionError,
+    NotFoundError,
+    StaleProcessingConflictError,
+)
+from reqpilot.domain.reviews.entity import ReviewRun, ReviewRunSource
+from reqpilot.domain.reviews.state import assert_review_run_transition
+from reqpilot.infrastructure.database.models.review_run import ReviewRunRecord
+from reqpilot.infrastructure.database.models.review_run_source import ReviewRunSourceRecord
+
+_STALE_LEASE_PREFIX = "stale_lease_takeover"
+_ERROR_CODE_PATTERN_LEN = 100
+_ERROR_MESSAGE_MAX_LEN = 512
+
+
+class SqlAlchemyReviewRunRepository:
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def create(self, run: ReviewRun, sources: Sequence[ReviewRunSource]) -> ReviewRun:
+        record = ReviewRunRecord(
+            id=run.id,
+            project_id=run.project_id,
+            review_goal=run.review_goal,
+            status=run.status.value,
+        )
+        self._session.add(record)
+        self._session.flush()
+
+        for src in sources:
+            src_record = ReviewRunSourceRecord(
+                id=src.id,
+                project_id=src.project_id,
+                review_run_id=src.review_run_id,
+                document_id=src.document_id,
+                document_version_id=src.document_version_id,
+                ordinal=src.ordinal,
+            )
+            self._session.add(src_record)
+        if sources:
+            self._session.flush()
+
+        return _review_run_to_entity(record)
+
+    def get_by_id(self, project_id: UUID, review_run_id: UUID) -> ReviewRun | None:
+        stmt = select(ReviewRunRecord).where(
+            ReviewRunRecord.project_id == project_id,
+            ReviewRunRecord.id == review_run_id,
+        )
+        record = self._session.execute(stmt).scalar_one_or_none()
+        return _review_run_to_entity(record) if record else None
+
+    def list_by_project(
+        self, project_id: UUID, limit: int = 50, offset: int = 0
+    ) -> list[ReviewRun]:
+        stmt = (
+            select(ReviewRunRecord)
+            .where(ReviewRunRecord.project_id == project_id)
+            .order_by(ReviewRunRecord.created_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        records = self._session.execute(stmt).scalars().all()
+        return [_review_run_to_entity(r) for r in records]
+
+    def list_sources(self, project_id: UUID, review_run_id: UUID) -> list[ReviewRunSource]:
+        stmt = (
+            select(ReviewRunSourceRecord)
+            .where(
+                ReviewRunSourceRecord.project_id == project_id,
+                ReviewRunSourceRecord.review_run_id == review_run_id,
+            )
+            .order_by(ReviewRunSourceRecord.ordinal.asc())
+        )
+        records = self._session.execute(stmt).scalars().all()
+        return [_source_to_entity(r) for r in records]
+
+    # ---- 状态转换方法 ----
+
+    def claim_for_execution(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        token: UUID,
+        stale_before: datetime,
+    ) -> ReviewRun:
+        record = self._get_for_update(project_id, review_run_id)
+        current = ReviewRunStatus(record.status)
+
+        if current is ReviewRunStatus.PENDING:
+            assert_review_run_transition(current, ReviewRunStatus.RUNNING)
+            record.status = ReviewRunStatus.RUNNING.value
+            record.processing_token = token
+            record.processing_started_at = datetime.now(UTC)
+            if record.started_at is None:
+                record.started_at = datetime.now(UTC)
+            self._session.flush()
+            return _review_run_to_entity(record)
+
+        if current is ReviewRunStatus.FAILED:
+            assert_review_run_transition(current, ReviewRunStatus.RUNNING)
+            record.status = ReviewRunStatus.RUNNING.value
+            record.processing_token = token
+            record.processing_started_at = datetime.now(UTC)
+            record.error_code = None
+            record.error_message = None
+            self._session.flush()
+            return _review_run_to_entity(record)
+
+        if current is ReviewRunStatus.RUNNING and _is_stale(record, stale_before):
+            record.processing_token = token
+            record.processing_started_at = datetime.now(UTC)
+            record.error_code = _STALE_LEASE_PREFIX
+            self._session.flush()
+            return _review_run_to_entity(record)
+
+        raise IllegalStateTransitionError(
+            f"ReviewRun {review_run_id} 状态 {record.status} 不允许 claim"
+        )
+
+    def mark_awaiting_review(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        token: UUID,
+    ) -> ReviewRun:
+        record = self._get_for_update(project_id, review_run_id)
+        _assert_token(record, token)
+        assert_review_run_transition(
+            ReviewRunStatus(record.status), ReviewRunStatus.AWAITING_REVIEW
+        )
+        record.status = ReviewRunStatus.AWAITING_REVIEW.value
+        self._session.flush()
+        return _review_run_to_entity(record)
+
+    def resume_after_human_review(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        token: UUID,
+    ) -> ReviewRun:
+        record = self._get_for_update(project_id, review_run_id)
+        _assert_token(record, token)
+        assert_review_run_transition(ReviewRunStatus(record.status), ReviewRunStatus.RUNNING)
+        record.status = ReviewRunStatus.RUNNING.value
+        record.processing_started_at = datetime.now(UTC)
+        self._session.flush()
+        return _review_run_to_entity(record)
+
+    def complete(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        token: UUID,
+    ) -> ReviewRun:
+        record = self._get_for_update(project_id, review_run_id)
+        _assert_token(record, token)
+        assert_review_run_transition(ReviewRunStatus(record.status), ReviewRunStatus.COMPLETED)
+        record.status = ReviewRunStatus.COMPLETED.value
+        record.completed_at = datetime.now(UTC)
+        record.processing_token = None
+        record.processing_started_at = None
+        self._session.flush()
+        return _review_run_to_entity(record)
+
+    def fail(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        token: UUID,
+        error_code: str,
+        error_message: str,
+    ) -> ReviewRun:
+        record = self._get_for_update(project_id, review_run_id)
+        _assert_token(record, token)
+        current = ReviewRunStatus(record.status)
+        assert_review_run_transition(current, ReviewRunStatus.FAILED)
+        record.status = ReviewRunStatus.FAILED.value
+        record.error_code = _clean_error_code(error_code)
+        record.error_message = _clean_error_message(error_message)
+        record.processing_token = None
+        record.processing_started_at = None
+        self._session.flush()
+        return _review_run_to_entity(record)
+
+    # ---- 内部辅助 ----
+
+    def _get_for_update(self, project_id: UUID, review_run_id: UUID) -> ReviewRunRecord:
+        stmt = (
+            select(ReviewRunRecord)
+            .where(
+                ReviewRunRecord.project_id == project_id,
+                ReviewRunRecord.id == review_run_id,
+            )
+            .with_for_update()
+        )
+        record = self._session.execute(stmt).scalar_one_or_none()
+        if record is None:
+            raise NotFoundError(f"ReviewRun {review_run_id} 不存在")
+        return record
+
+
+def _is_stale(record: ReviewRunRecord, stale_before: datetime) -> bool:
+    started = record.processing_started_at
+    return started is not None and started < stale_before
+
+
+def _assert_token(record: ReviewRunRecord, expected: UUID) -> None:
+    current = record.processing_token
+    if current is None or current != expected:
+        raise StaleProcessingConflictError("processing_token 不匹配，状态已被新任务覆盖")
+
+
+def _clean_error_code(value: str) -> str | None:
+    if not value or not value.strip():
+        return None
+    return value.strip()[:_ERROR_CODE_PATTERN_LEN]
+
+
+def _clean_error_message(value: str) -> str | None:
+    if not value or not value.strip():
+        return None
+    return value.strip()[:_ERROR_MESSAGE_MAX_LEN]
+
+
+def _review_run_to_entity(record: ReviewRunRecord) -> ReviewRun:
+    return ReviewRun(
+        id=record.id,
+        project_id=record.project_id,
+        review_goal=record.review_goal,
+        status=ReviewRunStatus(record.status),
+        processing_token=record.processing_token,
+        processing_started_at=record.processing_started_at,
+        started_at=record.started_at,
+        completed_at=record.completed_at,
+        error_code=record.error_code,
+        error_message=record.error_message,
+        created_at=record.created_at,
+        updated_at=record.updated_at,
+    )
+
+
+def _source_to_entity(record: ReviewRunSourceRecord) -> ReviewRunSource:
+    return ReviewRunSource(
+        id=record.id,
+        project_id=record.project_id,
+        review_run_id=record.review_run_id,
+        document_id=record.document_id,
+        document_version_id=record.document_version_id,
+        ordinal=record.ordinal,
+        created_at=record.created_at,
+    )
