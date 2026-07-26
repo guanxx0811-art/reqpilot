@@ -320,3 +320,30 @@ def test_max_retries_0_means_one_attempt(monkeypatch: pytest.MonkeyPatch) -> Non
     with pytest.raises(ModelTransientError):
         _gateway(max_retries=0).rewrite_query("test")
     assert count[0] == 1
+
+
+def test_max_retries_5_no_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """max_retries=5 → 总尝试 6 次，不存在隐藏 cap。"""
+    count = [0]
+
+    def responder(url: str, kw: dict) -> _FakeResp:
+        count[0] += 1
+        return _FakeResp(status_code=500)
+
+    monkeypatch.setattr(httpx, "Client", _client_class(responder))
+    with pytest.raises(ModelTransientError):
+        _gateway(max_retries=5).rewrite_query("test")
+    assert count[0] == 6
+
+
+def test_sleeper_called_per_retry_not_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """sleeper 调用次数 = max_retries，不是 total_attempts。"""
+    slept: list[float] = []
+
+    def responder(url: str, kw: dict) -> _FakeResp:
+        return _FakeResp(status_code=500)
+
+    monkeypatch.setattr(httpx, "Client", _client_class(responder))
+    with pytest.raises(ModelTransientError):
+        _gateway(max_retries=2, sleeper=lambda s: slept.append(s)).rewrite_query("test")
+    assert len(slept) == 2

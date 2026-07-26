@@ -210,9 +210,7 @@ def test_empty_retrieval_skips_rerank() -> None:
 def test_rerank_transient_fallback_to_rrf() -> None:
     pid = uuid4()
     sc = _scored(project_id=pid, score=0.015)
-    svc = _build_orchestrated(
-        rerank_fail_transient=True, retrieval_results=[sc]
-    )
+    svc = _build_orchestrated(rerank_fail_transient=True, retrieval_results=[sc])
     query = RetrievalQuery(project_id=pid, text="original")
     result = svc.search(query)
     assert not result.rerank_applied
@@ -224,9 +222,7 @@ def test_rerank_transient_fallback_to_rrf() -> None:
 def test_rerank_input_limit_fallback() -> None:
     pid = uuid4()
     sc = _scored(project_id=pid)
-    svc = _build_orchestrated(
-        rerank_fail_input_limit=True, retrieval_results=[sc]
-    )
+    svc = _build_orchestrated(rerank_fail_input_limit=True, retrieval_results=[sc])
     query = RetrievalQuery(project_id=pid, text="query")
     result = svc.search(query)
     assert not result.rerank_applied

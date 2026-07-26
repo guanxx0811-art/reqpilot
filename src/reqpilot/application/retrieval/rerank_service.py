@@ -129,9 +129,7 @@ class RerankService:
     @staticmethod
     def _validate_scores(scores: list[RerankScore], expected: int) -> None:
         if len(scores) != expected:
-            raise ModelProtocolError(
-                f"rerank 返回数量不符: 期望 {expected}，实际 {len(scores)}"
-            )
+            raise ModelProtocolError(f"rerank 返回数量不符: 期望 {expected}，实际 {len(scores)}")
         idx_list = [s.index for s in scores]
         if len(set(idx_list)) != len(idx_list):
             raise ModelProtocolError("rerank 返回 index 重复")

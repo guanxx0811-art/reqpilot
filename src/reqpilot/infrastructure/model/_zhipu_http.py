@@ -21,12 +21,12 @@ from reqpilot.domain.errors import (
 
 _READABLE_STATUS = frozenset(range(200, 300))
 
-#: 默认最大总尝试次数（含初次）。
-_DEFAULT_MAX_ATTEMPTS_CAP = 5
-
 
 class _ZhipuHttpClient:
-    """httpx 封装——共用认证、重试与错误映射。"""
+    """httpx 封装——共用认证、重试与错误映射。
+
+    max_retries 为额外重试次数，总尝试 = max_retries + 1。不设隐藏上限。
+    """
 
     def __init__(
         self,
@@ -34,7 +34,6 @@ class _ZhipuHttpClient:
         api_key: str,
         timeout: float = 180.0,
         max_retries: int = 2,
-        max_attempts_cap: int = _DEFAULT_MAX_ATTEMPTS_CAP,
         sleeper: Callable[[float], None] | None = None,
     ) -> None:
         if not isinstance(api_key, str) or not api_key.strip():
@@ -48,8 +47,6 @@ class _ZhipuHttpClient:
         self._api_key = api_key
         self._timeout = timeout
         self._total_attempts = max_retries + 1
-        if self._total_attempts > max_attempts_cap:
-            self._total_attempts = max_attempts_cap
         self._sleeper = sleeper or time.sleep
 
     def post(self, url: str, body: dict[str, object], request_id: str) -> dict[str, object]:

@@ -128,8 +128,10 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 
 - [x] B4：Evidence Selector（去重、阈值、Top-K、character budget 硬裁剪）。
 - [x] B5：最小 ModelGateway 雏形（fast 文本角色 + rerank 角色）、GLM QueryRewriter、
-  独立 rerank adapter；真实联调独立标记（测试骨架已建立，默认不运行，需
-  REQPILOT_RUN_REAL_MODEL_TESTS=1）。
+  独立 rerank adapter（QueryRewriteGateway 与 RerankGateway 拆分，可独立替换）；
+  显式错误分级（transient/rate-limit/invalid-output/input-limit 可降级，其余
+  fail-closed）；retry 精确语义（max_retries=N → N+1 次尝试，无隐藏 cap）；
+  真实联调独立标记（测试骨架已建立，默认不运行，需 REQPILOT_RUN_REAL_MODEL_TESTS=1）。
 - [ ] B6：Retrieval API、Eval Dataset（虚构脱敏）、Precision/Recall 指标、E2E。
 
 能力项：

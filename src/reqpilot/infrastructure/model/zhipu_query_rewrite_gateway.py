@@ -98,9 +98,7 @@ class ZhipuQueryRewriteGateway:
         if not cleaned:
             raise ModelInvalidOutputError("rewritten_query 为空白")
         if len(cleaned) > self._rewrite_max_chars:
-            raise ModelInvalidOutputError(
-                f"rewritten_query 超过最大长度 {self._rewrite_max_chars}"
-            )
+            raise ModelInvalidOutputError(f"rewritten_query 超过最大长度 {self._rewrite_max_chars}")
         return cleaned
 
 

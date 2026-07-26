@@ -132,9 +132,7 @@ def _parse_rerank_results(
         raise ModelProtocolError("rerank results 非列表")
 
     if len(results) != expected_count:
-        raise ModelProtocolError(
-            f"rerank 返回数量不符: 期望 {expected_count}，实际 {len(results)}"
-        )
+        raise ModelProtocolError(f"rerank 返回数量不符: 期望 {expected_count}，实际 {len(results)}")
 
     indexed: dict[int, float] = {}
     for item in results:
