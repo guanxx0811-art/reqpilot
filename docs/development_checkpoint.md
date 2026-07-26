@@ -106,10 +106,25 @@ Commit 顺序（旧 → 新）：`76d7a33` → `387b437` → `031492d` → `7eec
 
 ## 当前阶段
 
-- Phase 3 进行中，B1/B2/B3 已完成；Phase 2 完成基线 `965572b`。
+- Phase 3 进行中，B1/B2/B3/B4 已完成；Phase 2 完成基线 `965572b`。
 - 真实 Qdrant 集成、摄入 E2E、故障恢复、项目隔离与最终全量质量门均通过（Phase 2）。
-- B3 质量门：ruff check / format --check 通过；mypy src apps 93 source files 通过；
-  定向单测 + 真实集成 174 passed。
+- B4 质量门：ruff check / format --check 通过；mypy src apps 94 source files 通过；
+  定向单测 136 passed。
+
+## B4 完成状态
+
+- 实现纯 application 层 `EvidenceSelector`（`src/reqpilot/application/retrieval/evidence_selector.py`）。
+- 输入 `Sequence[ScoredChunk]`（来自 RRF 融合），输出 `list[EvidenceCandidate]`。
+- 流水线：validate → stable sort（score desc, chunk_id asc）→ optional threshold → dedup → greedy selection（max_items + max_chars）。
+- threshold：`min_score` 默认 `None`（不启用），可配置为非负有限 float；`0.0` 合法。
+- 去重：保守来源位置去重键 `(document_version_id, normalized_text, source_type, page_number, slide_number, sheet_name, cell_range, heading_path)`。
+  仅同 version 内去重；跨文档/跨版本相同文本保留。去重键相同但 metadata（project_id/document_id 等）冲突时抛 `ValidationError`。
+- max_items：默认 10，必须为正整数，拒绝 bool。
+- max_chars：默认 4000，character budget 硬上限。累计 `char_count` 不超过 max_chars。单个候选超预算时跳过（不截断），继续扫描后续较短候选。
+- reference：`build_evidence_reference()` 从 `source_metadata.filename` 或 UUID fallback + version + 位置字段（page/slide/sheet+cell/heading_path/chunk_index）生成。
+- 无状态、不访问 PostgreSQL/Qdrant/外部服务、不修改 `ScoredChunk`、不修改 `RetrievalService`。
+- 新增单元测试 78 passed，组合测试（RRF → Selector）2 passed。
+- 尚未实现：Query Rewrite、rerank、ModelGateway、Retrieval API、Eval Dataset、token budget、相邻 Chunk 合并、模糊去重。B6 evaluation 后再校准非零 threshold 和 character/token budget。
 
 ## 已验证能力
 

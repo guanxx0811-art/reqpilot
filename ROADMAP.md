@@ -126,7 +126,7 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
     sparse-ready 状态；当前 b=0（无文档长度归一化）。B6 evaluation 再评估
     是否升级 tokenizer、term space、长度归一化与权重策略。
 
-- [ ] B4：Evidence Selector（去重、阈值、Top-K、上下文预算显式裁剪）。
+- [x] B4：Evidence Selector（去重、阈值、Top-K、character budget 硬裁剪）。
 - [ ] B5：最小 ModelGateway 雏形（fast 文本角色 + rerank 角色）、GLM QueryRewriter、
   rerank-pro 适配器；真实联调独立标记。
 - [ ] B6：Retrieval API、Eval Dataset（虚构脱敏）、Precision/Recall 指标、E2E。
@@ -138,7 +138,7 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 - [ ] Sparse/BM25 Search。
 - [ ] 结果融合。
 - [ ] 接入 `rerank-pro`。
-- [ ] Evidence Selector。
+- [x] Evidence Selector。
 - [ ] Retrieval Evaluation Dataset。
 - [ ] Evidence Precision 和 Recall。
 
