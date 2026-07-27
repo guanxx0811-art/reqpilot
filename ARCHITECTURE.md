@@ -280,10 +280,26 @@ Phase 5 P5-B2 已建立 provider-neutral application AI contract（`src/reqpilot
 - QueryRewriter 不接收 document IDs。Rerank/EvidenceSelector 只消费已过滤 chunks。
 - ReviewRunSource 到 document_version_ids 的映射尚未实现（待 P5-B3c PrepareReviewEvidenceService）。
 
+### ExtractRequirementCandidatesService（P5-B3c 已完成，`fdd1661`）
+
+- `PrepareReviewEvidenceService`（`src/reqpilot/application/review/prepare_review_evidence_service.py`）：
+  - UoW factory 两周短事务：读事务（加载 ReviewRun + Source）→ 事务外 Qdrant retrieval → 写事务（Evidence create_many + commit）。
+  - ReviewRunSource scope mapping：按 ordinal ASC 排序、验证唯一性和 project/run 一致性、fail-closed on 重复/空 source。
+  - Query 来源：`review_goal` 或 `DEFAULT_REQUIREMENT_EXTRACTION_GOAL`。
+  - Evidence 持久化与规范化：`create_many` 返回规范 Evidence → chunk_id 映射保持 selection 顺序。
+  - CitationCatalog 按 EvidenceSelector selection 顺序分配 E1..En handle。
+  - 空 retrieval 返回空 CitationCatalog 和空 canonical_evidence。
+- `ExtractRequirementCandidatesService`（`src/reqpilot/application/review/extract_requirement_candidates_service.py`）：
+  - 空 Evidence 不构建 Prompt、不调用 ModelGateway，返回 `evidence_sufficient=False` 空结果。
+  - 非空 Evidence：`ModelRole.STANDARD` → `RequirementExtractionOutput` → `RequirementCandidateCatalog.from_output()`。
+  - 模型调用在所有 DB 事务外。
+  - Evidence 在模型调用前已 commit；模型失败不回滚 Evidence。
+  - 不暴露 raw model_output。
+- scope isolation 保证；source coverage/index readiness 不保证；`selected_document_version_ids` 提供可观察性。
+- 未进入 LangGraph（P5-B4）。
+
 ### 尚未实现
 
-- PrepareReviewEvidenceService + ReviewRunSource scope mapping（P5-B3c）。
-- ModelGateway extraction service（P5-B3c）。
 - Persistence pipeline（P5-B3d）。
 - LangGraph workflow（P5-B4）。
 

@@ -50,6 +50,9 @@ reqpilot/
 │       │   └── decisions/
 │       ├── application/
 │       │   ├── dto/
+│       │   ├── review/            # Phase 5 评审流程（P5-B3c）
+│       │   │   ├── prepare_review_evidence_service.py
+│       │   │   └── extract_requirement_candidates_service.py
 │       │   └── services/
 │       ├── ai/
 │       │   ├── graph/
@@ -86,6 +89,8 @@ reqpilot/
 │   ├── unit/
 │   │   ├── ai/              # Phase 5 P5-B2 AI contract tests
 │   │   │   └── prompts/     # Phase 5 P5-B3a Prompt Builder tests
+│   │   └── application/
+│   │       └── review/      # Phase 5 P5-B3c review service tests
 │   ├── integration/
 │   ├── static_typing/
 │   │   └── test_ai_sequenced_gateway_stub.py

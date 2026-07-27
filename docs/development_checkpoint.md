@@ -491,7 +491,47 @@ P5-B3b 完整提交链：
 
 ### 尚未实现
 
-- PrepareReviewEvidenceService + ReviewRunSource scope mapping。
+- 未调用真实模型。
+
+## Phase 5 P5-B3c 完成状态（ExtractRequirementCandidatesService）
+
+基线：`addb069`。
+两提交：
+- `fdd1661 feat: 实现 P5-B3c Evidence 准备服务`
+- 当前 HEAD `feat: 实现 P5-B3c 需求候选提取服务`
+
+### 已实现
+
+- **公开默认 goal**：`DEFAULT_REQUIREMENT_EXTRACTION_GOAL`（`src/reqpilot/application/ai/prompts/requirement_extraction.py`），Prompt Builder 在 `review_goal=None` 时使用该常量。
+- **PrepareReviewEvidenceService**（`src/reqpilot/application/review/prepare_review_evidence_service.py`）：
+  - UoW factory 两周短事务：读事务（加载 ReviewRun + Source）→ 事务外 Qdrant retrieval → 写事务（Evidence create_many + commit）。
+  - ReviewRunSource scope mapping：ordinal ASC 顺序、唯一性验证、project/run 一致性、空 source fail-closed。
+  - Query 来源：`review_goal` 或 `DEFAULT_REQUIREMENT_EXTRACTION_GOAL`。
+  - Evidence 字段映射：ScoredChunk → Evidence 全 15 字段，score 不进 Evidence。
+  - Evidence canonicalization：`create_many` 返回规范 Evidence → chunk_id 映射 → 保持 selection 顺序。
+  - 空 retrieval：不调用 create_many，返回空 canonical_evidence + 空 CitationCatalog。
+  - E1/E2 按 EvidenceSelector selection 顺序确定性分配。
+- **ExtractRequirementCandidatesService**（`src/reqpilot/application/review/extract_requirement_candidates_service.py`）：
+  - 空 Evidence：不构建 Prompt、不调用 ModelGateway，返回 `evidence_sufficient=False` + 确定性 reason。
+  - 非空 Evidence：Prompt Builder → `ModelRole.STANDARD` → `RequirementExtractionOutput` → `RequirementCandidateCatalog.from_output()`。
+  - ModelCallContext：`trace_id=uuid4()`、`operation="requirement_extraction"`、`prompt_version="requirement_extraction_v1"`、`project_id`。
+  - 模型调用在所有 DB 事务外。
+  - Evidence 在模型调用前已 commit；模型失败不回滚 Evidence。
+  - 模型错误原样传播（不包装），gateway 负责 retry。
+  - 不暴露 raw model_output。
+  - 不持久化 Requirement（P5-B3d）。
+  - 不修改 ReviewRun 状态（P5-B4）。
+- **Source 验证**：重复 version/ordinal fail-closed、非严格递增 ordinal fail-closed、project/run mismatch fail-closed。
+- **Scope isolation 保证**；source coverage/index readiness 不保证；`selected_document_version_ids` 提供可观察性。
+- **单元测试**：PrepareReviewEvidenceService 25 tests + ExtractRequirementCandidatesService 20 tests。
+- **回归**：P5-B1/B2/B3a/B3b + Phase 3 retrieval 全部通过。
+- **未调用真实模型**。
+
+### 尚未实现
+
+- P5-B3d：PersistRequirementCandidatesService。
+- P5-B3e：Integrated flow 与文档封板。
+- P5-B4：LangGraph Workflow 与后台执行。
 - 未调用真实模型。
 
 ## 不可变架构约束
