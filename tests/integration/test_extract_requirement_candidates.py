@@ -42,6 +42,7 @@ from reqpilot.domain.document_versions.entity import DocumentVersion
 from reqpilot.domain.documents.entity import Document
 from reqpilot.domain.enums import DocumentType, SourceKind
 from reqpilot.domain.errors import ModelTransientError
+from reqpilot.domain.evidence.entity import Evidence
 from reqpilot.domain.modeling import ModelCallContext, ModelMessage, ModelRole
 from reqpilot.domain.projects.entity import Project
 from reqpilot.domain.reviews.entity import ReviewRun, ReviewRunSource
@@ -1036,3 +1037,130 @@ class TestEmptyRetrieval:
         assert SAMPLE_CHUNK_TEXT_A1[:10] not in reason
         assert str(dv.id) not in reason
         assert str(proj.id) not in reason
+
+
+class TestEvidenceWriteTransactionRollback:
+    """真实 PostgreSQL 写事务失败时原子回滚——真实 EvidenceRepository.create_many
+    执行后抛错，UoW rollback，数据库零 Evidence。"""
+
+    def test_evidence_write_transaction_rollback(
+        self,
+        uow_factory: Callable[[], SqlAlchemyUnitOfWork],
+        qdrant_client: QdrantClient,
+        collection_name: str,
+    ) -> None:
+        from collections.abc import Sequence
+
+        from reqpilot.infrastructure.database.repositories.evidence_repository import (
+            SqlAlchemyEvidenceRepository,
+        )
+
+        chunk_index = QdrantChunkIndex(
+            client=qdrant_client,
+            collection_name=collection_name,
+            vector_size=VECTOR_SIZE,
+        )
+        orchestrated = _build_orchestrated(chunk_index)
+        fake_gw = _FakeModelGateway(result=_model_output(["E1"]))
+
+        # setup data
+        with uow_factory() as uow:
+            proj = _create_project(uow, "proj-rollback")
+            dv1 = _create_document_version(uow, proj.id, "doc-rb1")
+            dv2 = _create_document_version(uow, proj.id, "doc-rb2")
+        _ingest_chunks(chunk_index, dv1, SAMPLE_CHUNK_TEXT_A1)
+        _ingest_chunks(chunk_index, dv2, SAMPLE_CHUNK_TEXT_A2)
+
+        sources = [
+            ReviewRunSource(
+                project_id=proj.id,
+                review_run_id=uuid4(),
+                document_id=dv1.document_id,
+                document_version_id=dv1.id,
+                ordinal=0,
+            ),
+            ReviewRunSource(
+                project_id=proj.id,
+                review_run_id=uuid4(),
+                document_id=dv2.document_id,
+                document_version_id=dv2.id,
+                ordinal=1,
+            ),
+        ]
+        with uow_factory() as uow:
+            run = _create_review_run(uow, proj.id, sources)
+
+        class _EvidenceRepoRaiseAfterCreate:
+            """包装真实 EvidenceRepository：create_many 调用真实实现后抛异常。"""
+
+            def __init__(self, real: SqlAlchemyEvidenceRepository | None = None) -> None:
+                self._real = real
+                self.create_many_called = False
+                self.inserted_batch_size = 0
+                self.raised_after_real_create = False
+
+            def create_many(self, evidence_list: Sequence[Evidence]) -> list[Evidence]:
+                assert self._real is not None, "wrapper not wired to real repo"
+                self.create_many_called = True
+                # 先调用真实 repository（在同一 Session 中执行真实 INSERT）
+                result = self._real.create_many(evidence_list)
+                self.inserted_batch_size = len(result)
+                # 然后抛异常触发回滚
+                self.raised_after_real_create = True
+                raise RuntimeError("simulated post-write failure")
+
+        # UoW wrapper：包装真实 UoW，在 __enter__ 之后替换 evidence repo
+        base_uow_factory = uow_factory
+        wrapper = _EvidenceRepoRaiseAfterCreate(None)  # type: ignore[arg-type]
+        _orig_enter = SqlAlchemyUnitOfWork.__enter__
+
+        def _patched_enter(self_: SqlAlchemyUnitOfWork) -> SqlAlchemyUnitOfWork:
+            result = _orig_enter(self_)
+            # 替换 evidence repo 为会抛异常的 wrapper
+            real_ev = self_.evidence  # __enter__ 后已可用
+            wrapper._real = real_ev
+            object.__setattr__(self_, "_evidence", wrapper)
+            return result
+
+        SqlAlchemyUnitOfWork.__enter__ = _patched_enter  # type: ignore[method-assign]
+        try:
+            prepare_svc = PrepareReviewEvidenceService(
+                uow_factory=base_uow_factory,
+                orchestrated_retrieval_service=orchestrated,
+            )
+            extract_svc = ExtractRequirementCandidatesService(
+                prepare_review_evidence_service=prepare_svc,
+                model_gateway=fake_gw,
+            )
+
+            # Execute — expected to raise (write UoW will fail on create_many)
+            with pytest.raises(RuntimeError, match="simulated post-write failure"):
+                extract_svc.execute(
+                    ExtractRequirementCandidatesInput(project_id=proj.id, review_run_id=run.id)
+                )
+        finally:
+            SqlAlchemyUnitOfWork.__enter__ = _orig_enter  # type: ignore[method-assign]
+
+        # Verify the wrapper observed the real create_many before raising
+        assert wrapper.create_many_called is True
+        assert wrapper.inserted_batch_size >= 2
+        assert wrapper.raised_after_real_create is True
+
+        # Zero Evidence in database after rollback
+        with uow_factory() as verify_uow:
+            db_evidence = verify_uow.evidence.list_by_review_run(proj.id, run.id)
+        assert len(db_evidence) == 0
+
+        # ModelGateway not called
+        assert len(fake_gw.calls) == 0
+
+        # ReviewRun status unchanged
+        with uow_factory() as verify_uow:
+            rerun = verify_uow.review_runs.get_by_id(proj.id, run.id)
+        assert rerun is not None
+        assert rerun.status.value == "pending"
+
+        # No Requirement created
+        with uow_factory() as verify_uow:
+            reqs = verify_uow.requirements.list_by_project(proj.id)
+        assert len(reqs) == 0
