@@ -7,6 +7,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from reqpilot.domain.enums import EvidenceRelation
@@ -106,7 +107,9 @@ class SqlAlchemyEvidenceRepository:
                     f"与 requirement_version_id ({requirement_version_id}) 不一致"
                 )
 
-            # INSERT ... ON CONFLICT DO NOTHING
+            # INSERT ... ON CONFLICT DO NOTHING on PK
+            # RVE 有两个 unique 约束（PK + UNIQUE on (rv_id, ev_id)），
+            # ON CONFLICT 只能绑定一个。对另一个约束可能的冲突用 savepoint 兜底。
             stmt = (
                 pg_insert(RequirementVersionEvidenceRecord)
                 .values(
@@ -116,10 +119,21 @@ class SqlAlchemyEvidenceRepository:
                     relation=link.relation.value,
                 )
                 .on_conflict_do_nothing(
-                    index_elements=["requirement_version_id", "evidence_id"],
+                    index_elements=[
+                        "project_id",
+                        "requirement_version_id",
+                        "evidence_id",
+                    ],
                 )
             )
-            self._session.execute(stmt)
+            savepoint = self._session.begin_nested()
+            try:
+                self._session.execute(stmt)
+                savepoint.commit()
+            except IntegrityError:
+                savepoint.rollback()
+                # 冲突由 UNIQUE on (rv_id, ev_id) 引起，savepoint 回滚不丢外部数据
+                # 继续到 post-read 验证
 
             # 读取正式记录并验证
             existing = self._session.execute(

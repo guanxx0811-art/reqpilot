@@ -1,14 +1,21 @@
-"""Phase 5 真并发测试——独立 physical connection + ThreadPoolExecutor。"""
+"""Phase 5 真并发测试——独立 physical connection + pg_backend_pid + 严格异常。
+
+每个 worker 在 barrier 前 checkout PostgreSQL connection 并记录 pg_backend_pid()。
+任何未预期的异常直接使测试失败，不被静默吞掉。
+"""
 
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from typing import Literal
+from uuid import UUID, uuid4
 
 from alembic.config import Config as AlembicConfig
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from alembic import command
@@ -20,7 +27,7 @@ from reqpilot.domain.enums import (
     RequirementType,
     SourceKind,
 )
-from reqpilot.domain.errors import ConflictError
+from reqpilot.domain.errors import ConflictError, IllegalStateTransitionError
 from reqpilot.domain.evidence.entity import Evidence, RequirementVersionEvidence
 from reqpilot.domain.projects.entity import Project
 from reqpilot.domain.requirements.entity import Requirement, RequirementVersion
@@ -46,6 +53,20 @@ from reqpilot.infrastructure.database.repositories.review_run_repository import 
 
 _STALE = timedelta(minutes=5)
 
+Outcome = Literal["success", "illegal_transition", "conflict"]
+
+
+@dataclass(frozen=True, slots=True)
+class WorkerResult:
+    worker: str
+    backend_pid: int
+    outcome: Outcome
+    persisted_id: UUID | None = None
+    token: UUID | None = None
+
+
+# ---- helpers ----
+
 
 def _stale_before() -> datetime:
     return datetime.now(UTC) - _STALE
@@ -59,90 +80,144 @@ def _setup_db(isolated_database_url: str):
     return engine, sessionmaker(bind=engine, class_=Session, expire_on_commit=False, future=True)
 
 
+def _get_backend_pid(session: Session) -> int:
+    return session.execute(text("SELECT pg_backend_pid()")).scalar_one()
+
+
+def _run_two_workers(
+    factory: Callable[[], Session],
+    worker_fn: Callable[[str, threading.Barrier], WorkerResult],
+) -> tuple[WorkerResult, WorkerResult]:
+    barrier = threading.Barrier(2)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        f_a = executor.submit(worker_fn, "A", barrier)
+        f_b = executor.submit(worker_fn, "B", barrier)
+        r_a = f_a.result(timeout=10)
+        r_b = f_b.result(timeout=10)
+    assert r_a.backend_pid != r_b.backend_pid, (
+        "两个 worker 应使用不同 PostgreSQL backend connection"
+    )
+    return r_a, r_b
+
+
+def _seed_project(sess: Session) -> UUID:
+    p = Project(name="p")
+    SqlAlchemyProjectRepository(sess).create(p)
+    sess.commit()
+    return p.id
+
+
+def _seed_document_version(sess: Session, project_id: UUID) -> DocumentVersion:
+    doc = Document(project_id=project_id, title="d")
+    SqlAlchemyDocumentRepository(sess).create(doc)
+    sess.commit()
+    dv = DocumentVersion(
+        project_id=project_id,
+        document_id=doc.id,
+        document_type=DocumentType.TXT,
+        source_kind=SourceKind.FILE,
+        version_number=1,
+        filename="t.txt",
+    )
+    SqlAlchemyDocumentVersionRepository(sess).create(dv)
+    sess.commit()
+    return dv
+
+
+def _seed_review_run(sess: Session, project_id: UUID) -> UUID:
+    run = ReviewRun.for_create(project_id=project_id)
+    SqlAlchemyReviewRunRepository(sess).create(run, [])
+    sess.commit()
+    return run.id
+
+
+# ---- tests ----
+
+
 class TestRealConcurrentClaim:
-    def test_two_workers_claim_pending_only_one_succeeds(self, isolated_database_url: str) -> None:
+    def test_two_workers_claim_only_one_succeeds(self, isolated_database_url: str) -> None:
         engine, factory = _setup_db(isolated_database_url)
-        sess = factory()
+        s = factory()
         try:
-            p = Project(name="p")
-            SqlAlchemyProjectRepository(sess).create(p)
-            sess.commit()
-            pid = p.id
-
-            run = ReviewRun.for_create(project_id=pid)
-            SqlAlchemyReviewRunRepository(sess).create(run, [])
-            sess.commit()
-            rid = run.id
+            pid = _seed_project(s)
+            rid = _seed_review_run(s, pid)
         finally:
-            sess.close()
+            s.close()
 
-        barrier = threading.Barrier(2)
-        results: list[str] = []
-        errors: list[Exception] = []
+        tokens: dict[str, UUID] = {"A": uuid4(), "B": uuid4()}
 
-        def _claim_worker(label: str) -> None:
+        def _worker(label: str, barrier: threading.Barrier) -> WorkerResult:
             s = factory()
             try:
-                token = uuid4()
+                backend_pid = _get_backend_pid(s)
+                token = tokens[label]
                 barrier.wait(timeout=5)
                 repo = SqlAlchemyReviewRunRepository(s)
                 claimed = repo.claim_for_execution(pid, rid, token, _stale_before())
                 s.commit()
-                results.append(f"{label}:{claimed.processing_token}")
-            except Exception as exc:
+                return WorkerResult(
+                    worker=label,
+                    backend_pid=backend_pid,
+                    outcome="success",
+                    token=claimed.processing_token,
+                )
+            except IllegalStateTransitionError:
                 s.rollback()
-                errors.append(exc)
+                return WorkerResult(
+                    worker=label,
+                    backend_pid=backend_pid,
+                    outcome="illegal_transition",
+                )
+            except BaseException:
+                s.rollback()
+                raise
             finally:
                 s.close()
 
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            f1 = executor.submit(_claim_worker, "A")
-            f2 = executor.submit(_claim_worker, "B")
-            f1.result(timeout=10)
-            f2.result(timeout=10)
+        r_a, r_b = _run_two_workers(factory, _worker)
 
-        assert len(results) == 1
-        assert len(errors) == 1
+        assert {r_a.outcome, r_b.outcome} == {"success", "illegal_transition"}
+        winner = r_a if r_a.outcome == "success" else r_b
+        loser = r_b if r_a.outcome == "success" else r_a
+        assert winner.token is not None
+        assert loser.token is None
 
-        verify = factory()
+        v = factory()
         try:
-            final = SqlAlchemyReviewRunRepository(verify).get_by_id(pid, rid)
+            final = SqlAlchemyReviewRunRepository(v).get_by_id(pid, rid)
             assert final is not None
             assert final.status.value == "running"
+            assert final.processing_token == winner.token
         finally:
-            verify.close()
+            v.close()
         engine.dispose()
 
 
 class TestRealConcurrentAppendVersion:
-    def test_two_workers_append_version_only_one_succeeds(self, isolated_database_url: str) -> None:
+    def test_two_workers_append_only_one_succeeds(self, isolated_database_url: str) -> None:
         engine, factory = _setup_db(isolated_database_url)
-        sess = factory()
+        s = factory()
         try:
-            p = Project(name="p")
-            SqlAlchemyProjectRepository(sess).create(p)
-            sess.commit()
-            req = Requirement(project_id=p.id, origin_key="REQ-C")
+            pid = _seed_project(s)
+            req = Requirement(project_id=pid, origin_key="REQ-C")
             rv1 = RequirementVersion(
-                project_id=p.id,
+                project_id=pid,
                 requirement_id=req.id,
                 version_number=1,
                 title="V1",
                 requirement_type=RequirementType.FUNCTIONAL,
             )
-            SqlAlchemyRequirementRepository(sess).create_with_initial_version(req, rv1)
-            sess.commit()
-            pid, rid = p.id, req.id
+            SqlAlchemyRequirementRepository(s).create_with_initial_version(req, rv1)
+            s.commit()
+            rid = req.id
         finally:
-            sess.close()
+            s.close()
 
-        barrier = threading.Barrier(2)
-        results: list[str] = []
-        errors: list[Exception] = []
-
-        def _append_worker(label: str) -> None:
+        def _worker(label: str, barrier: threading.Barrier) -> WorkerResult:
             s = factory()
             try:
+                backend_pid = _get_backend_pid(s)
+                barrier.wait(timeout=5)
                 rv = RequirementVersion(
                     project_id=pid,
                     requirement_id=rid,
@@ -150,71 +225,57 @@ class TestRealConcurrentAppendVersion:
                     title=f"V2-{label}",
                     requirement_type=RequirementType.FUNCTIONAL,
                 )
-                barrier.wait(timeout=5)
-                SqlAlchemyRequirementRepository(s).append_version(rv)
+                appended = SqlAlchemyRequirementRepository(s).append_version(rv)
                 s.commit()
-                results.append(label)
-            except ConflictError as e:
+                return WorkerResult(
+                    worker=label,
+                    backend_pid=backend_pid,
+                    outcome="success",
+                    persisted_id=appended.id,
+                )
+            except ConflictError:
                 s.rollback()
-                errors.append(e)
-            except Exception as e:
+                return WorkerResult(
+                    worker=label,
+                    backend_pid=backend_pid,
+                    outcome="conflict",
+                )
+            except BaseException:
                 s.rollback()
-                errors.append(e)
+                raise
             finally:
                 s.close()
 
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            f1 = executor.submit(_append_worker, "A")
-            f2 = executor.submit(_append_worker, "B")
-            f1.result(timeout=10)
-            f2.result(timeout=10)
+        r_a, r_b = _run_two_workers(factory, _worker)
 
-        assert len(results) == 1
-        assert len(errors) == 1
-        assert isinstance(errors[0], ConflictError)
+        assert {r_a.outcome, r_b.outcome} == {"success", "conflict"}
+        winner = r_a if r_a.outcome == "success" else r_b
+        assert winner.persisted_id is not None
 
-        verify = factory()
+        v = factory()
         try:
-            updated = SqlAlchemyRequirementRepository(verify).get_by_id(pid, rid)
+            updated = SqlAlchemyRequirementRepository(v).get_by_id(pid, rid)
             assert updated is not None
             assert updated.current_version == 2
-            versions = SqlAlchemyRequirementRepository(verify).list_versions(pid, rid)
+            versions = SqlAlchemyRequirementRepository(v).list_versions(pid, rid)
             assert len(versions) == 2
+            # winner.persisted_id 指向真实存在的 version
+            assert any(ver.id == winner.persisted_id for ver in versions)
         finally:
-            verify.close()
+            v.close()
         engine.dispose()
 
 
 class TestRealConcurrentEvidence:
     def test_two_workers_same_snapshot_both_succeed(self, isolated_database_url: str) -> None:
         engine, factory = _setup_db(isolated_database_url)
-        sess = factory()
+        s = factory()
         try:
-            p = Project(name="p")
-            SqlAlchemyProjectRepository(sess).create(p)
-            sess.commit()
-            pid = p.id
-
-            doc = Document(project_id=pid, title="d")
-            SqlAlchemyDocumentRepository(sess).create(doc)
-            sess.commit()
-            dv = DocumentVersion(
-                project_id=pid,
-                document_id=doc.id,
-                document_type=DocumentType.TXT,
-                source_kind=SourceKind.FILE,
-                version_number=1,
-                filename="t.txt",
-            )
-            SqlAlchemyDocumentVersionRepository(sess).create(dv)
-            sess.commit()
-
-            run = ReviewRun.for_create(project_id=pid)
-            SqlAlchemyReviewRunRepository(sess).create(run, [])
-            sess.commit()
-            rid = run.id
+            pid = _seed_project(s)
+            dv = _seed_document_version(s, pid)
+            rid = _seed_review_run(s, pid)
         finally:
-            sess.close()
+            s.close()
 
         cid = uuid4()
 
@@ -222,7 +283,7 @@ class TestRealConcurrentEvidence:
             return Evidence(
                 project_id=pid,
                 review_run_id=rid,
-                document_id=doc.id,
+                document_id=dv.document_id,
                 document_version_id=dv.id,
                 chunk_id=cid,
                 chunk_index=0,
@@ -231,82 +292,60 @@ class TestRealConcurrentEvidence:
                 source_type="pdf",
             )
 
-        barrier = threading.Barrier(2)
-        results: list[str] = []
-
-        def _worker() -> None:
+        def _worker(label: str, barrier: threading.Barrier) -> WorkerResult:
             s = factory()
             try:
-                ev = _make_ev()
+                backend_pid = _get_backend_pid(s)
                 barrier.wait(timeout=5)
+                ev = _make_ev()
                 created = SqlAlchemyEvidenceRepository(s).create_many([ev])
                 s.commit()
-                results.append(str(created[0].id))
-            except Exception:
+                return WorkerResult(
+                    worker=label,
+                    backend_pid=backend_pid,
+                    outcome="success",
+                    persisted_id=created[0].id,
+                )
+            except BaseException:
                 s.rollback()
+                raise
             finally:
                 s.close()
 
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            f1 = executor.submit(_worker)
-            f2 = executor.submit(_worker)
-            f1.result(timeout=10)
-            f2.result(timeout=10)
+        r_a, r_b = _run_two_workers(factory, _worker)
 
-        assert len(results) == 2
-        assert results[0] == results[1]
+        assert r_a.outcome == "success"
+        assert r_b.outcome == "success"
+        assert r_a.persisted_id == r_b.persisted_id
 
-        verify = factory()
+        v = factory()
         try:
-            all_ev = SqlAlchemyEvidenceRepository(verify).list_by_review_run(pid, rid)
+            all_ev = SqlAlchemyEvidenceRepository(v).list_by_review_run(pid, rid)
             matching = [e for e in all_ev if e.chunk_id == cid]
             assert len(matching) == 1
         finally:
-            verify.close()
+            v.close()
         engine.dispose()
 
     def test_two_workers_different_snapshot_one_fails(self, isolated_database_url: str) -> None:
         engine, factory = _setup_db(isolated_database_url)
-        sess = factory()
+        s = factory()
         try:
-            p = Project(name="p")
-            SqlAlchemyProjectRepository(sess).create(p)
-            sess.commit()
-            pid = p.id
-
-            doc = Document(project_id=pid, title="d")
-            SqlAlchemyDocumentRepository(sess).create(doc)
-            sess.commit()
-            dv = DocumentVersion(
-                project_id=pid,
-                document_id=doc.id,
-                document_type=DocumentType.TXT,
-                source_kind=SourceKind.FILE,
-                version_number=1,
-                filename="t.txt",
-            )
-            SqlAlchemyDocumentVersionRepository(sess).create(dv)
-            sess.commit()
-
-            run = ReviewRun.for_create(project_id=pid)
-            SqlAlchemyReviewRunRepository(sess).create(run, [])
-            sess.commit()
-            rid = run.id
+            pid = _seed_project(s)
+            dv = _seed_document_version(s, pid)
+            rid = _seed_review_run(s, pid)
         finally:
-            sess.close()
-
+            s.close()
         cid = uuid4()
-        barrier = threading.Barrier(2)
-        results: list[str] = []
-        errors: list[Exception] = []
 
-        def _worker(label: str) -> None:
+        def _worker(label: str, barrier: threading.Barrier) -> WorkerResult:
             s = factory()
             try:
+                backend_pid = _get_backend_pid(s)
                 ev = Evidence(
                     project_id=pid,
                     review_run_id=rid,
-                    document_id=doc.id,
+                    document_id=dv.document_id,
                     document_version_id=dv.id,
                     chunk_id=cid,
                     chunk_index=0,
@@ -317,62 +356,49 @@ class TestRealConcurrentEvidence:
                 barrier.wait(timeout=5)
                 created = SqlAlchemyEvidenceRepository(s).create_many([ev])
                 s.commit()
-                results.append(str(created[0].id))
-            except ConflictError as e:
+                return WorkerResult(
+                    worker=label,
+                    backend_pid=backend_pid,
+                    outcome="success",
+                    persisted_id=created[0].id,
+                )
+            except ConflictError:
                 s.rollback()
-                errors.append(e)
-            except Exception:
+                return WorkerResult(
+                    worker=label,
+                    backend_pid=backend_pid,
+                    outcome="conflict",
+                )
+            except BaseException:
                 s.rollback()
+                raise
             finally:
                 s.close()
 
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            f1 = executor.submit(_worker, "A")
-            f2 = executor.submit(_worker, "B")
-            f1.result(timeout=10)
-            f2.result(timeout=10)
+        r_a, r_b = _run_two_workers(factory, _worker)
 
-        assert len(results) == 1
-        assert len(errors) == 1
-        assert isinstance(errors[0], ConflictError)
+        assert {r_a.outcome, r_b.outcome} == {"success", "conflict"}
+        winner = r_a if r_a.outcome == "success" else r_b
+        assert winner.persisted_id is not None
 
-        verify = factory()
+        v = factory()
         try:
-            all_ev = SqlAlchemyEvidenceRepository(verify).list_by_review_run(pid, rid)
+            all_ev = SqlAlchemyEvidenceRepository(v).list_by_review_run(pid, rid)
             matching = [e for e in all_ev if e.chunk_id == cid]
             assert len(matching) == 1
         finally:
-            verify.close()
+            v.close()
         engine.dispose()
 
 
 class TestRealConcurrentLink:
     def test_two_workers_same_relation_both_succeed(self, isolated_database_url: str) -> None:
         engine, factory = _setup_db(isolated_database_url)
-        sess = factory()
+        s = factory()
         try:
-            p = Project(name="p")
-            SqlAlchemyProjectRepository(sess).create(p)
-            sess.commit()
-            pid = p.id
-
-            doc = Document(project_id=pid, title="d")
-            SqlAlchemyDocumentRepository(sess).create(doc)
-            sess.commit()
-            dv = DocumentVersion(
-                project_id=pid,
-                document_id=doc.id,
-                document_type=DocumentType.TXT,
-                source_kind=SourceKind.FILE,
-                version_number=1,
-                filename="t.txt",
-            )
-            SqlAlchemyDocumentVersionRepository(sess).create(dv)
-            sess.commit()
-
-            run = ReviewRun.for_create(project_id=pid)
-            SqlAlchemyReviewRunRepository(sess).create(run, [])
-            sess.commit()
+            pid = _seed_project(s)
+            dv = _seed_document_version(s, pid)
+            rid = _seed_review_run(s, pid)
 
             req = Requirement(project_id=pid, origin_key="LK-1")
             rv = RequirementVersion(
@@ -382,13 +408,13 @@ class TestRealConcurrentLink:
                 title="T",
                 requirement_type=RequirementType.FUNCTIONAL,
             )
-            SqlAlchemyRequirementRepository(sess).create_with_initial_version(req, rv)
-            sess.commit()
+            SqlAlchemyRequirementRepository(s).create_with_initial_version(req, rv)
+            s.commit()
 
             ev = Evidence(
                 project_id=pid,
-                review_run_id=run.id,
-                document_id=doc.id,
+                review_run_id=rid,
+                document_id=dv.document_id,
                 document_version_id=dv.id,
                 chunk_id=uuid4(),
                 chunk_index=0,
@@ -396,18 +422,16 @@ class TestRealConcurrentLink:
                 reference_snapshot="r",
                 source_type="pdf",
             )
-            SqlAlchemyEvidenceRepository(sess).create_many([ev])
-            sess.commit()
+            SqlAlchemyEvidenceRepository(s).create_many([ev])
+            s.commit()
             rvid, evid = rv.id, ev.id
         finally:
-            sess.close()
+            s.close()
 
-        barrier = threading.Barrier(2)
-        results: list[str] = []
-
-        def _worker() -> None:
+        def _worker(label: str, barrier: threading.Barrier) -> WorkerResult:
             s = factory()
             try:
+                backend_pid = _get_backend_pid(s)
                 link = RequirementVersionEvidence(
                     project_id=pid,
                     requirement_version_id=rvid,
@@ -417,54 +441,37 @@ class TestRealConcurrentLink:
                 barrier.wait(timeout=5)
                 SqlAlchemyEvidenceRepository(s).link_to_requirement_version(pid, rvid, [link])
                 s.commit()
-                results.append("ok")
-            except Exception:
+                return WorkerResult(
+                    worker=label,
+                    backend_pid=backend_pid,
+                    outcome="success",
+                )
+            except BaseException:
                 s.rollback()
+                raise
             finally:
                 s.close()
 
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            f1 = executor.submit(_worker)
-            f2 = executor.submit(_worker)
-            f1.result(timeout=10)
-            f2.result(timeout=10)
+        r_a, r_b = _run_two_workers(factory, _worker)
 
-        assert len(results) == 2
+        assert r_a.outcome == "success"
+        assert r_b.outcome == "success"
 
-        verify = factory()
+        v = factory()
         try:
-            links = SqlAlchemyEvidenceRepository(verify).list_for_requirement_version(pid, rvid)
+            links = SqlAlchemyEvidenceRepository(v).list_for_requirement_version(pid, rvid)
             assert len(links) == 1
         finally:
-            verify.close()
+            v.close()
         engine.dispose()
 
     def test_two_workers_different_relation_one_fails(self, isolated_database_url: str) -> None:
         engine, factory = _setup_db(isolated_database_url)
-        sess = factory()
+        s = factory()
         try:
-            p = Project(name="p")
-            SqlAlchemyProjectRepository(sess).create(p)
-            sess.commit()
-            pid = p.id
-
-            doc = Document(project_id=pid, title="d")
-            SqlAlchemyDocumentRepository(sess).create(doc)
-            sess.commit()
-            dv = DocumentVersion(
-                project_id=pid,
-                document_id=doc.id,
-                document_type=DocumentType.TXT,
-                source_kind=SourceKind.FILE,
-                version_number=1,
-                filename="t.txt",
-            )
-            SqlAlchemyDocumentVersionRepository(sess).create(dv)
-            sess.commit()
-
-            run = ReviewRun.for_create(project_id=pid)
-            SqlAlchemyReviewRunRepository(sess).create(run, [])
-            sess.commit()
+            pid = _seed_project(s)
+            dv = _seed_document_version(s, pid)
+            rid = _seed_review_run(s, pid)
 
             req = Requirement(project_id=pid, origin_key="LK-2")
             rv = RequirementVersion(
@@ -474,13 +481,13 @@ class TestRealConcurrentLink:
                 title="T",
                 requirement_type=RequirementType.FUNCTIONAL,
             )
-            SqlAlchemyRequirementRepository(sess).create_with_initial_version(req, rv)
-            sess.commit()
+            SqlAlchemyRequirementRepository(s).create_with_initial_version(req, rv)
+            s.commit()
 
             ev = Evidence(
                 project_id=pid,
-                review_run_id=run.id,
-                document_id=doc.id,
+                review_run_id=rid,
+                document_id=dv.document_id,
                 document_version_id=dv.id,
                 chunk_id=uuid4(),
                 chunk_index=0,
@@ -488,51 +495,64 @@ class TestRealConcurrentLink:
                 reference_snapshot="r",
                 source_type="pdf",
             )
-            SqlAlchemyEvidenceRepository(sess).create_many([ev])
-            sess.commit()
+            SqlAlchemyEvidenceRepository(s).create_many([ev])
+            s.commit()
             rvid, evid = rv.id, ev.id
         finally:
-            sess.close()
+            s.close()
 
-        barrier = threading.Barrier(2)
-        results: list[str] = []
-        errors: list[Exception] = []
-
-        def _worker(relation: EvidenceRelation) -> None:
+        def _worker(label: str, barrier: threading.Barrier, rel: EvidenceRelation) -> WorkerResult:
             s = factory()
             try:
+                backend_pid = _get_backend_pid(s)
                 link = RequirementVersionEvidence(
                     project_id=pid,
                     requirement_version_id=rvid,
                     evidence_id=evid,
-                    relation=relation,
+                    relation=rel,
                 )
                 barrier.wait(timeout=5)
                 SqlAlchemyEvidenceRepository(s).link_to_requirement_version(pid, rvid, [link])
                 s.commit()
-                results.append("ok")
-            except ConflictError as e:
+                return WorkerResult(
+                    worker=label,
+                    backend_pid=backend_pid,
+                    outcome="success",
+                )
+            except ConflictError:
                 s.rollback()
-                errors.append(e)
-            except Exception:
+                return WorkerResult(
+                    worker=label,
+                    backend_pid=backend_pid,
+                    outcome="conflict",
+                )
+            except BaseException:
                 s.rollback()
+                raise
             finally:
                 s.close()
 
+        barrier = threading.Barrier(2)
         with ThreadPoolExecutor(max_workers=2) as executor:
-            f1 = executor.submit(_worker, EvidenceRelation.SUPPORTS)
-            f2 = executor.submit(_worker, EvidenceRelation.REFUTES)
-            f1.result(timeout=10)
-            f2.result(timeout=10)
+            f_a = executor.submit(_worker, "A", barrier, EvidenceRelation.SUPPORTS)
+            f_b = executor.submit(_worker, "B", barrier, EvidenceRelation.REFUTES)
+            r_a = f_a.result(timeout=10)
+            r_b = f_b.result(timeout=10)
+        assert r_a.backend_pid != r_b.backend_pid
 
-        assert len(results) == 1
-        assert len(errors) == 1
-        assert isinstance(errors[0], ConflictError)
+        assert {r_a.outcome, r_b.outcome} == {"success", "conflict"}
 
-        verify = factory()
+        v = factory()
         try:
-            links = SqlAlchemyEvidenceRepository(verify).list_for_requirement_version(pid, rvid)
+            links = SqlAlchemyEvidenceRepository(v).list_for_requirement_version(pid, rvid)
             assert len(links) == 1
+            _, rel = links[0]
+            winner = r_a if r_a.outcome == "success" else r_b
+            if winner.outcome == "success":
+                expected = (
+                    EvidenceRelation.SUPPORTS if winner.worker == "A" else EvidenceRelation.REFUTES
+                )
+                assert rel == expected
         finally:
-            verify.close()
+            v.close()
         engine.dispose()

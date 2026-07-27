@@ -168,15 +168,12 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 
 批次计划：
 
-- [x] P5-B1：核心评审领域模型、ReviewRun 状态机、Requirement/Evidence 不可变快照与 PostgreSQL 持久化（含三轮验收加固）。
-  - [x] 领域枚举 + Domain Entity：ReviewRun（仅 PENDING 可 create、FAILED 必须有 error_code/message、datetime timezone-aware）、ReviewRunSource、Requirement、RequirementVersion、Evidence、RequirementVersionEvidence。
-  - [x] ReviewRun 状态机 + lease 语义：AWAITING_REVIEW 释放 lease、resume 新 token、stale takeover 不写 error_code。
-  - [x] Repository create 契约：仅 PENDING + source 一致性预验证。
-  - [x] ORM + Migration 0003 完全一致（7 CHECK、nullable origin_key 双部分唯一索引、复合 FK + project_id UNIQUE）。
-  - [x] Evidence INSERT ON CONFLICT 并发安全 + link 参数校验。
-  - [x] 真并发测试：isolated_database_url + ThreadPoolExecutor + threading.Barrier（claim/append/evidence/link）。
-  - [x] ORM metadata create_all/drop_all + migration 一致性测试。
-  - [x] 全量回归：1267 passed，3 deselected（real_model），3 skipped（external）。
+- [x] P5-B1：核心评审领域模型、ReviewRun 状态机、Requirement/Evidence 不可变快照与 PostgreSQL 持久化（四轮加固验收）。
+  - [x] 并发测试使用 pg_backend_pid() 证明不同 physical connection，WorkerResult frozen dataclass 严格异常处理。
+  - [x] RVE link INSERT ... ON CONFLICT + savepoint 兜底双约束并发安全（PK + UNIQUE 同时保护）。
+  - [x] Metadata FK 列/远端表验证 + create_all/drop_all 空schema/幂等。
+  - [x] 真并发 5 次重复全部稳定通过。
+  - [x] 全量回归：1269 passed，3 deselected（real_model），3 skipped（external）。
 
 - [ ] P5-B2：Structured Output Schemas 与 Citation Contract。
 - [ ] P5-B3：确定性 Application Review Pipeline（无 LangGraph）。
