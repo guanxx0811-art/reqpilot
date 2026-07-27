@@ -1,8 +1,4 @@
-"""Evidence Citation Handle 与确定性映射。
-
-模型看到 E1..En 短 handle，确定性代码映射回本地 Evidence 标识。
-模型不得看到数据库 UUID 或 project_id。
-"""
+"""Evidence Citation Handle 与确定性映射。"""
 
 from __future__ import annotations
 
@@ -48,6 +44,10 @@ class CitationHandle:
         return False
 
 
+def _make_handle(i: int) -> CitationHandle:
+    return CitationHandle(f"E{i}")
+
+
 @dataclass(frozen=True, slots=True)
 class CitationBinding:
     """handle 到 Evidence 标识的不可变映射——仅 ID 字段，不含文本。"""
@@ -57,6 +57,16 @@ class CitationBinding:
     project_id: UUID
     review_run_id: UUID
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.handle, CitationHandle):
+            raise ValueError("handle 必须为 CitationHandle")
+        if not isinstance(self.evidence_id, UUID):
+            raise ValueError("evidence_id 必须为 UUID")
+        if not isinstance(self.project_id, UUID):
+            raise ValueError("project_id 必须为 UUID")
+        if not isinstance(self.review_run_id, UUID):
+            raise ValueError("review_run_id 必须为 UUID")
+
 
 @dataclass(frozen=True, slots=True, repr=False)
 class PromptCitation:
@@ -65,6 +75,14 @@ class PromptCitation:
     handle: CitationHandle
     text_snapshot: str = field(repr=False)
     reference_snapshot: str = field(repr=False)
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.handle, CitationHandle):
+            raise ValueError("handle 必须为 CitationHandle")
+        if not isinstance(self.text_snapshot, str) or not self.text_snapshot.strip():
+            raise ValueError("text_snapshot 不能为空白")
+        if not isinstance(self.reference_snapshot, str) or not self.reference_snapshot.strip():
+            raise ValueError("reference_snapshot 不能为空白")
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,17 +102,36 @@ class CitationCatalog:
         if len(self.bindings) != len(self.prompt_items):
             raise ValueError("bindings 与 prompt_items 长度不一致")
 
-        seen_ids: set[UUID] = set()
         seen_handles: set[CitationHandle] = set()
-        for i, b in enumerate(self.bindings):
+        seen_ids: set[UUID] = set()
+
+        for i, (b, p) in enumerate(zip(self.bindings, self.prompt_items, strict=True)):
             if not isinstance(b, CitationBinding):
                 raise ValueError(f"bindings[{i}] 必须为 CitationBinding")
-            if b.evidence_id in seen_ids:
-                raise ValueError(f"重复 Evidence.evidence_id: {b.evidence_id}")
-            seen_ids.add(b.evidence_id)
+            if not isinstance(p, PromptCitation):
+                raise ValueError(f"prompt_items[{i}] 必须为 PromptCitation")
+
+            # handle 对齐
+            if b.handle != p.handle:
+                raise ValueError(
+                    f"bindings[{i}].handle={b.handle} 与 prompt_items[{i}].handle={p.handle} 不一致"
+                )
+
+            # 顺序验证
+            expected = _make_handle(i + 1)
+            if b.handle != expected:
+                raise ValueError(
+                    f"bindings[{i}] handle 必须为 {expected.value}，实际: {b.handle.value}"
+                )
+
             if b.handle in seen_handles:
                 raise ValueError(f"重复 handle: {b.handle}")
             seen_handles.add(b.handle)
+
+            if b.evidence_id in seen_ids:
+                raise ValueError(f"重复 Evidence.evidence_id: {b.evidence_id}")
+            seen_ids.add(b.evidence_id)
+
             if b.project_id != self.project_id:
                 raise CrossProjectCitationError(
                     f"Evidence {b.evidence_id} project_id={b.project_id} "
@@ -114,10 +151,10 @@ class CitationCatalog:
         bindings: list[CitationBinding] = []
         prompt_items: list[PromptCitation] = []
         for i, ev in enumerate(evidence_list):
-            handle = CitationHandle(f"E{i + 1}")
+            h = _make_handle(i + 1)
             bindings.append(
                 CitationBinding(
-                    handle=handle,
+                    handle=h,
                     evidence_id=ev.id,
                     project_id=ev.project_id,
                     review_run_id=ev.review_run_id,
@@ -125,7 +162,7 @@ class CitationCatalog:
             )
             prompt_items.append(
                 PromptCitation(
-                    handle=handle,
+                    handle=h,
                     text_snapshot=ev.text_snapshot,
                     reference_snapshot=ev.reference_snapshot,
                 )
@@ -138,14 +175,12 @@ class CitationCatalog:
         )
 
     def resolve(self, handle: CitationHandle) -> CitationBinding:
-        """按 handle 查找绑定——未知时抛 UnknownCitationHandleError。"""
         for b in self.bindings:
             if b.handle == handle:
                 return b
         raise UnknownCitationHandleError(f"未知 citation handle: {handle.value}")
 
     def resolve_handles(self, handles: Sequence[CitationHandle]) -> tuple[CitationBinding, ...]:
-        """批量解析 handles——按输入顺序返回对应 bindings。重复 handle 拒绝。"""
         seen: set[CitationHandle] = set()
         result: list[CitationBinding] = []
         for h in handles:

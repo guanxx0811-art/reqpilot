@@ -1,8 +1,4 @@
-"""Phase 5 Pydantic 结构化输出 Schema。
-
-模型只输出纯业务字段——不得包含数据库 UUID / project_id / handle / provider 参数。
-额外字段一律拒绝（extra="forbid"）。
-"""
+"""Phase 5 Pydantic 结构化输出 Schema。"""
 
 from __future__ import annotations
 
@@ -13,10 +9,6 @@ from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from reqpilot.domain.enums import RequirementType, RiskLevel
-
-# ------------------------------------------------------------------ #
-# 公共校验
-# ------------------------------------------------------------------ #
 
 _CITATION_PATTERN = re.compile(r"^E[1-9][0-9]*$")
 _MAX_CANDIDATES = 50
@@ -42,24 +34,11 @@ def _validate_confidence(v: object) -> float | None:
 
 
 def _validate_optional_non_blank(v: str | None) -> str | None:
-    """如提供则不得为空白。"""
     if v is None:
         return None
     stripped = v.strip()
     if not stripped:
         raise ValueError("如提供则不能为空白")
-    return stripped
-
-
-def _validate_optional_str(v: str | None, max_len: int) -> str | None:
-    """如提供则 strip 后非空、不超过 max_len。"""
-    if v is None:
-        return None
-    stripped = v.strip()
-    if not stripped:
-        raise ValueError("如提供则不能为空白")
-    if len(stripped) > max_len:
-        raise ValueError(f"最大 {max_len} chars，实际: {len(stripped)}")
     return stripped
 
 
@@ -89,11 +68,6 @@ def _validate_list_items(v: list[str], max_items: int, max_len: int) -> list[str
     if len(v) > max_items:
         raise ValueError(f"列表最多 {max_items} 项，实际: {len(v)}")
     return _validate_no_duplicates(v)
-
-
-# ------------------------------------------------------------------ #
-# Requirement Extraction
-# ------------------------------------------------------------------ #
 
 
 class RequirementCandidateSchema(BaseModel):
@@ -131,7 +105,7 @@ class RequirementCandidateSchema(BaseModel):
     def _check_string_lists(cls, v: list[str], info: Any) -> list[str]:
         max_items = (
             _MAX_BUSINESS_RULES if info.field_name == "business_rules" else _MAX_ACCEPTANCE_CRITERIA
-        )  # noqa: SIM114
+        )
         return _validate_list_items(v, max_items, 1000)
 
     @field_validator("description", "user_role", "scenario", "expected_behavior")
@@ -141,15 +115,32 @@ class RequirementCandidateSchema(BaseModel):
 
 
 class RequirementExtractionOutput(BaseModel):
-    """需求提取的完整模型输出——evidence sufficiency 在顶层而非每候选。"""
+    """需求提取的完整模型输出——evidence sufficiency 在顶层。
 
-    model_config = ConfigDict(extra="forbid")
+    - evidence_sufficient=true: reason 必须 None，candidates 可为空。
+      每个 candidate 必须至少有一个 citation_id。
+    - evidence_sufficient=false: candidates 必须空，reason 非空。
+    """
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     candidates: list[RequirementCandidateSchema] = Field(
         default_factory=list, max_length=_MAX_CANDIDATES
     )
     evidence_sufficient: StrictBool = True
     insufficient_evidence_reason: str | None = Field(None, max_length=_MAX_INSUFFICIENT_REASON)
+
+    @field_validator("insufficient_evidence_reason")
+    @classmethod
+    def _check_reason_non_blank(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        stripped = v.strip()
+        if not stripped:
+            raise ValueError("insufficient_evidence_reason 如提供则不能为空白")
+        if len(stripped) > _MAX_INSUFFICIENT_REASON:
+            raise ValueError(f"insufficient_evidence_reason 最大 {_MAX_INSUFFICIENT_REASON} chars")
+        return stripped
 
     @model_validator(mode="after")
     def _validate_evidence_sufficiency(self) -> RequirementExtractionOutput:
@@ -158,6 +149,11 @@ class RequirementExtractionOutput(BaseModel):
                 raise ValueError(
                     "evidence_sufficient=true 时 insufficient_evidence_reason 必须为空"
                 )
+            for i, c in enumerate(self.candidates):
+                if not c.citation_ids:
+                    raise ValueError(
+                        f"candidates[{i}] 在 evidence_sufficient=true 时 必须至少有一个 citation_id"
+                    )
         else:
             if self.candidates:
                 raise ValueError("evidence_sufficient=false 时 candidates 必须为空")

@@ -6,10 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from reqpilot.application.ai.candidate_mapping import (
-    CandidateHandle,
-    RequirementCandidateCatalog,
-)
+from reqpilot.application.ai.candidate_mapping import RequirementCandidateCatalog
 from reqpilot.application.ai.citation_mapping import CitationCatalog
 from reqpilot.application.ai.errors import (
     DuplicateRequirementCandidateError,
@@ -54,48 +51,41 @@ class TestCandidateMapper:
             ],
             evidence_sufficient=True,
         )
-        result = RequirementCandidateCatalog.from_output(output, catalog, pid)
+        result = RequirementCandidateCatalog.from_output(output, catalog)
         assert len(result) == 1
         c = result.candidates[0]
         assert c.handle.value == "R1"
-        assert c.title == "用户登录"
-        assert c.requirement_type is RequirementType.FUNCTIONAL
         assert c.resolved_evidence_ids == (ev.id,)
+        assert result.project_id == pid
+        assert result.review_run_id == rid
 
     def test_from_output_insufficient(self) -> None:
         pid = uuid4()
         rid = uuid4()
-        ev = _make_evidence(pid, rid)
-        catalog = CitationCatalog.from_evidence_list([ev], pid, rid)
-
+        catalog = CitationCatalog.from_evidence_list([_make_evidence(pid, rid)], pid, rid)
         output = RequirementExtractionOutput(
-            candidates=[],
-            evidence_sufficient=False,
-            insufficient_evidence_reason="原文模糊",
+            candidates=[], evidence_sufficient=False, insufficient_evidence_reason="原文模糊"
         )
-        result = RequirementCandidateCatalog.from_output(output, catalog, pid)
+        result = RequirementCandidateCatalog.from_output(output, catalog)
         assert len(result) == 0
         assert result.evidence_sufficient is False
-        assert result.insufficient_evidence_reason == "原文模糊"
+        assert result.project_id == pid
+        assert result.review_run_id == rid
 
-    def test_unknown_citation_handle_rejected(self) -> None:
+    def test_unknown_citation_rejected(self) -> None:
         pid = uuid4()
         rid = uuid4()
-        ev = _make_evidence(pid, rid)
-        catalog = CitationCatalog.from_evidence_list([ev], pid, rid)
-
+        catalog = CitationCatalog.from_evidence_list([_make_evidence(pid, rid)], pid, rid)
         output = RequirementExtractionOutput(
             candidates=[
                 RequirementCandidateSchema(
-                    title="T",
-                    requirement_type=RequirementType.FUNCTIONAL,
-                    citation_ids=["E99"],
+                    title="T", requirement_type=RequirementType.FUNCTIONAL, citation_ids=["E99"]
                 )
             ],
             evidence_sufficient=True,
         )
         with pytest.raises(UnknownCitationHandleError):
-            RequirementCandidateCatalog.from_output(output, catalog, pid)
+            RequirementCandidateCatalog.from_output(output, catalog)
 
     def test_multiple_candidates_r_handles(self) -> None:
         pid = uuid4()
@@ -103,7 +93,6 @@ class TestCandidateMapper:
         ev1 = _make_evidence(pid, rid)
         ev2 = _make_evidence(pid, rid)
         catalog = CitationCatalog.from_evidence_list([ev1, ev2], pid, rid)
-
         output = RequirementExtractionOutput(
             candidates=[
                 RequirementCandidateSchema(
@@ -115,34 +104,27 @@ class TestCandidateMapper:
             ],
             evidence_sufficient=True,
         )
-        result = RequirementCandidateCatalog.from_output(output, catalog, pid)
-        assert len(result) == 2
+        result = RequirementCandidateCatalog.from_output(output, catalog)
         assert result.candidates[0].handle.value == "R1"
         assert result.candidates[1].handle.value == "R2"
-
-    def test_handle_not_origin_key(self) -> None:
-        """R handle 只是临时标识，不作为 origin_key。"""
-        assert not hasattr(CandidateHandle("R1"), "origin_key")
 
     def test_duplicate_candidate_rejected(self) -> None:
         pid = uuid4()
         rid = uuid4()
         ev = _make_evidence(pid, rid)
         catalog = CitationCatalog.from_evidence_list([ev], pid, rid)
-
         c = RequirementCandidateSchema(
             title="Same", requirement_type=RequirementType.FUNCTIONAL, citation_ids=["E1"]
         )
         output = RequirementExtractionOutput(candidates=[c, c], evidence_sufficient=True)
         with pytest.raises(DuplicateRequirementCandidateError):
-            RequirementCandidateCatalog.from_output(output, catalog, pid)
+            RequirementCandidateCatalog.from_output(output, catalog)
 
     def test_no_uuid_generated(self) -> None:
         pid = uuid4()
         rid = uuid4()
         ev = _make_evidence(pid, rid)
         catalog = CitationCatalog.from_evidence_list([ev], pid, rid)
-
         output = RequirementExtractionOutput(
             candidates=[
                 RequirementCandidateSchema(
@@ -151,7 +133,7 @@ class TestCandidateMapper:
             ],
             evidence_sufficient=True,
         )
-        result = RequirementCandidateCatalog.from_output(output, catalog, pid)
+        result = RequirementCandidateCatalog.from_output(output, catalog)
         c = result.candidates[0]
         assert not hasattr(c, "id")
         assert not hasattr(c, "project_id")

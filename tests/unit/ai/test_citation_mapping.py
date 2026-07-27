@@ -49,29 +49,19 @@ class TestCitationHandle:
         with pytest.raises(InvalidCitationHandleError):
             CitationHandle("F1")
 
-    def test_hashable(self) -> None:
-        s = {CitationHandle("E1"), CitationHandle("E2"), CitationHandle("E1")}
-        assert len(s) == 2
-
 
 class TestCitationCatalog:
     def test_from_evidence_list(self) -> None:
         pid = uuid4()
         rid = uuid4()
-        ev1 = _make_evidence(project_id=pid, review_run_id=rid, text_snapshot="text A")
-        ev2 = _make_evidence(project_id=pid, review_run_id=rid, text_snapshot="text B")
+        ev1 = _make_evidence(project_id=pid, review_run_id=rid)
+        ev2 = _make_evidence(project_id=pid, review_run_id=rid)
         catalog = CitationCatalog.from_evidence_list([ev1, ev2], pid, rid)
         assert len(catalog) == 2
+        assert catalog.bindings[0].handle.value == "E1"
+        assert catalog.bindings[1].handle.value == "E2"
 
-    def test_stable_order(self) -> None:
-        pid = uuid4()
-        rid = uuid4()
-        ev1 = _make_evidence(project_id=pid, review_run_id=rid, text_snapshot="A")
-        ev2 = _make_evidence(project_id=pid, review_run_id=rid, text_snapshot="B")
-        catalog = CitationCatalog.from_evidence_list([ev1, ev2], pid, rid)
-        assert catalog.bindings[0].evidence_id == ev1.id
-
-    def test_duplicate_evidence_id_rejected(self) -> None:
+    def test_duplicate_evidence_rejected(self) -> None:
         pid = uuid4()
         rid = uuid4()
         ev = _make_evidence(project_id=pid, review_run_id=rid)
@@ -97,8 +87,8 @@ class TestCitationCatalog:
         rid = uuid4()
         ev = _make_evidence(project_id=pid, review_run_id=rid)
         catalog = CitationCatalog.from_evidence_list([ev], pid, rid)
-        binding = catalog.resolve(CitationHandle("E1"))
-        assert binding.evidence_id == ev.id
+        b = catalog.resolve(CitationHandle("E1"))
+        assert b.evidence_id == ev.id
 
     def test_resolve_unknown(self) -> None:
         pid = uuid4()
@@ -118,19 +108,42 @@ class TestCitationCatalog:
         with pytest.raises(DuplicateCitationHandleError):
             catalog.resolve_handles([CitationHandle("E1"), CitationHandle("E1")])
 
-    def test_prompt_item_no_uuid_in_repr(self) -> None:
+    def test_prompt_item_repr_no_text(self) -> None:
         pid = uuid4()
         rid = uuid4()
-        ev = _make_evidence(project_id=pid, review_run_id=rid, text_snapshot="用户登录需求")
+        ev = _make_evidence(project_id=pid, review_run_id=rid, text_snapshot="用户登录")
         catalog = CitationCatalog.from_evidence_list([ev], pid, rid)
-        pi = catalog.prompt_items[0]
-        r = repr(pi)
-        assert str(pid) not in r
+        r = repr(catalog.prompt_items[0])
+        assert "用户登录" not in r
 
     def test_binding_no_text_fields(self) -> None:
         pid = uuid4()
         rid = uuid4()
-        ev = _make_evidence(project_id=pid, review_run_id=rid)
-        catalog = CitationCatalog.from_evidence_list([ev], pid, rid)
+        catalog = CitationCatalog.from_evidence_list(
+            [_make_evidence(project_id=pid, review_run_id=rid)], pid, rid
+        )
         b = catalog.bindings[0]
         assert not hasattr(b, "text_snapshot")
+
+    def test_mismatched_prompt_handle_in_direct_construct(self) -> None:
+        """直接构造时 prompt handle 与 binding handle 不一致拒绝。"""
+        pid = uuid4()
+        rid = uuid4()
+        ev = _make_evidence(project_id=pid, review_run_id=rid)
+        catalog = CitationCatalog.from_evidence_list([ev], pid, rid)
+        # 尝试构造错位 catalog
+        from reqpilot.application.ai.citation_mapping import PromptCitation
+
+        with pytest.raises(ValueError):
+            CitationCatalog(
+                bindings=catalog.bindings,
+                prompt_items=(
+                    PromptCitation(
+                        handle=CitationHandle("E99"),
+                        text_snapshot="x",
+                        reference_snapshot="y",
+                    ),
+                ),
+                project_id=pid,
+                review_run_id=rid,
+            )

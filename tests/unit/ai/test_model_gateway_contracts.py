@@ -7,7 +7,7 @@ from typing import TypeVar
 from uuid import uuid4
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from reqpilot.application.ai.schemas import (
     RequirementCandidateSchema,
@@ -20,12 +20,15 @@ from reqpilot.domain.modeling import ModelCallContext, ModelMessage, ModelMessag
 _T = TypeVar("_T", bound=BaseModel)
 
 
-class _SequencedGatewayStub:
-    """按序列返回 Pydantic 实例的轻量 ModelGateway stub。
+class _SecondaryOutput(BaseModel):
+    """第二独立 Pydantic Schema——验证多 Schema 支持。"""
 
-    每次 generate_structured 消费一个 result。
-    不访问 FakeModelGateway 内部属性。
-    """
+    model_config = ConfigDict(extra="forbid")
+    summary: str
+
+
+class _SequencedGatewayStub:
+    """按序列返回 Pydantic 实例的轻量 ModelGateway stub。"""
 
     def __init__(self, *results: BaseModel) -> None:
         self._results = list(results)
@@ -49,37 +52,39 @@ class _SequencedGatewayStub:
 
 
 class TestModelGatewayContracts:
-    def test_same_gateway_two_schemas(self) -> None:
-        ctx = ModelCallContext(trace_id=uuid4(), operation="requirement_extraction")
+    def test_same_gateway_two_different_schemas(self) -> None:
+        """同一个 gateway 依次返回两种不同 Pydantic schema。"""
         r_output = RequirementExtractionOutput(
             candidates=[
-                RequirementCandidateSchema(title="T", requirement_type=RequirementType.FUNCTIONAL)
+                RequirementCandidateSchema(
+                    title="T", requirement_type=RequirementType.FUNCTIONAL, citation_ids=["E1"]
+                )
             ]
         )
-        # Second schema — just use another instance of same type
-        r_output2 = RequirementExtractionOutput(candidates=[])
+        s_output = _SecondaryOutput(summary="done")
 
-        gateway = _SequencedGatewayStub(r_output, r_output2)
-        r1 = gateway.generate_structured(
+        gateway = _SequencedGatewayStub(r_output, s_output)
+        ctx = ModelCallContext(trace_id=uuid4(), operation="requirement_extraction")
+
+        r = gateway.generate_structured(
             role=ModelRole.STANDARD,
             messages=[ModelMessage(role=ModelMessageRole.USER, content="A")],
             output_schema=RequirementExtractionOutput,
             context=ctx,
         )
-        assert isinstance(r1, RequirementExtractionOutput)
-        assert len(r1.candidates) == 1
+        assert isinstance(r, RequirementExtractionOutput)
 
-        r2 = gateway.generate_structured(
+        s = gateway.generate_structured(
             role=ModelRole.STANDARD,
             messages=[ModelMessage(role=ModelMessageRole.USER, content="B")],
-            output_schema=RequirementExtractionOutput,
+            output_schema=_SecondaryOutput,
             context=ctx,
         )
-        assert isinstance(r2, RequirementExtractionOutput)
-        assert len(r2.candidates) == 0
+        assert isinstance(s, _SecondaryOutput)
+        assert s.summary == "done"
 
     def test_wrong_schema_raises(self) -> None:
-        wrong = RequirementCandidateSchema(title="T", requirement_type=RequirementType.FUNCTIONAL)
+        wrong = _SecondaryOutput(summary="x")
         gateway = _SequencedGatewayStub(wrong)
         with pytest.raises(ModelSchemaValidationError):
             gateway.generate_structured(
@@ -89,7 +94,10 @@ class TestModelGatewayContracts:
                 context=ModelCallContext(trace_id=uuid4(), operation="extraction"),
             )
 
-    def test_operation_is_stable_machine_code(self) -> None:
-        from reqpilot.domain.modeling.types import _OPERATION_PATTERN
+    def test_operation_from_public_api(self) -> None:
+        """operation 通过公共 ModelCallContext 构造验证——不访问私有正则。"""
+        ctx = ModelCallContext(trace_id=uuid4(), operation="requirement_extraction")
+        assert ctx.operation == "requirement_extraction"
 
-        assert _OPERATION_PATTERN.fullmatch("requirement_extraction")
+        with pytest.raises(ValueError):
+            ModelCallContext(trace_id=uuid4(), operation="Invalid-Op!")
