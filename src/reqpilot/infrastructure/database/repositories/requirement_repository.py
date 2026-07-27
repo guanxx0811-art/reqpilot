@@ -14,7 +14,8 @@ from reqpilot.domain.requirements.entity import Requirement, RequirementVersion
 from reqpilot.infrastructure.database.models.requirement import RequirementRecord
 from reqpilot.infrastructure.database.models.requirement_version import RequirementVersionRecord
 
-_ORIGIN_KEY_UNIQUE_CONSTRAINT = "requirements_origin_key_unique"
+_ORIGIN_KEY_NON_NULL_INDEX = "requirements_origin_key_non_null_unique"
+_ORIGIN_KEY_NULL_INDEX = "requirements_origin_key_null_unique"
 _VERSION_NUMBER_UNIQUE_CONSTRAINT = "requirement_versions_requirement_version_unique"
 
 
@@ -27,10 +28,25 @@ class SqlAlchemyRequirementRepository:
         requirement: Requirement,
         initial_version: RequirementVersion,
     ) -> tuple[Requirement, RequirementVersion]:
+        # 初始一致性校验
         if initial_version.version_number != 1:
             raise ValueError("initial_version.version_number 必须为 1")
+        if initial_version.project_id != requirement.project_id:
+            raise ValueError("initial_version.project_id 与 requirement.project_id 不一致")
+        if initial_version.requirement_id != requirement.id:
+            raise ValueError("initial_version.requirement_id 与 requirement.id 不一致")
+        if requirement.created_by_review_run_id is not None:
+            if initial_version.review_run_id != requirement.created_by_review_run_id:
+                raise ValueError(
+                    "initial_version.review_run_id 必须等于 requirement.created_by_review_run_id"
+                )
+        else:
+            if initial_version.review_run_id is not None:
+                raise ValueError(
+                    "requirement.created_by_review_run_id 为空时 "
+                    "initial_version.review_run_id 也必须为空"
+                )
 
-        # 1. 插入 Requirement
         req_record = RequirementRecord(
             id=requirement.id,
             project_id=requirement.project_id,
@@ -43,11 +59,11 @@ class SqlAlchemyRequirementRepository:
         try:
             self._session.flush()
         except IntegrityError as exc:
-            if _constraint_name(exc) == _ORIGIN_KEY_UNIQUE_CONSTRAINT:
+            cname = _constraint_name(exc)
+            if cname in (_ORIGIN_KEY_NON_NULL_INDEX, _ORIGIN_KEY_NULL_INDEX):
                 raise ConflictError("origin_key 冲突") from exc
             raise
 
-        # 2. 插入首个版本
         ver_record = _version_to_record(initial_version)
         self._session.add(ver_record)
         self._session.flush()
@@ -66,7 +82,7 @@ class SqlAlchemyRequirementRepository:
         return _requirement_to_entity(record) if record else None
 
     def find_by_origin_key(
-        self, project_id: UUID, review_run_id: UUID, origin_key: str
+        self, project_id: UUID, review_run_id: UUID | None, origin_key: str
     ) -> Requirement | None:
         stmt = select(RequirementRecord).where(
             RequirementRecord.project_id == project_id,
@@ -89,19 +105,15 @@ class SqlAlchemyRequirementRepository:
         return [_requirement_to_entity(r) for r in records]
 
     def append_version(self, requirement_version: RequirementVersion) -> RequirementVersion:
-        # 1. 锁定 Requirement
         req_record = self._get_requirement_for_update(
             requirement_version.project_id, requirement_version.requirement_id
         )
-
-        # 2. 校验 version_number
         expected = req_record.current_version + 1
         if requirement_version.version_number != expected:
             raise ConflictError(
                 f"version_number 必须为 {expected}，实际: {requirement_version.version_number}"
             )
 
-        # 3. 插入完整快照
         ver_record = _version_to_record(requirement_version)
         self._session.add(ver_record)
         try:
@@ -111,10 +123,8 @@ class SqlAlchemyRequirementRepository:
                 raise ConflictError("version_number 冲突") from exc
             raise
 
-        # 4. 更新 current_version
         req_record.current_version = requirement_version.version_number
         self._session.flush()
-
         return _version_to_entity(ver_record)
 
     def get_current_version(

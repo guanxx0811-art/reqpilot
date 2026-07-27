@@ -170,11 +170,12 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 
 - [x] P5-B1：核心评审领域模型、ReviewRun 状态机、Requirement/Evidence 不可变快照与 PostgreSQL 持久化。
   - [x] 领域枚举：ReviewRunStatus、RequirementType、RequirementStatus、RiskLevel、EvidenceRelation。
-  - [x] Domain Entity：ReviewRun、ReviewRunSource、Requirement、RequirementVersion、Evidence、RequirementVersionEvidence。
-  - [x] ReviewRun 状态机（PENDING→RUNNING→COMPLETED/FAILED/AWAITING_REVIEW、retry、stale takeover）。
-  - [x] Repository Protocol + ORM Model + Migration 0003（六张新表）+ PostgreSQL 实现。
+  - [x] Domain Entity：ReviewRun（lease 仅 RUNNING 持有）、ReviewRunSource、Requirement、RequirementVersion、Evidence、RequirementVersionEvidence。
+  - [x] ReviewRun 状态机：PENDING→RUNNING→COMPLETED/FAILED/AWAITING_REVIEW、FAILED→RUNNING retry、AWAITING_REVIEW→RUNNING resume（新 lease）、stale takeover（不写 error_code）。
+  - [x] Repository Protocol + ORM Model + Migration 0003（六张新表、ReviewRun 7 CHECK、nullable origin_key 部分唯一索引）+ PostgreSQL 实现。
+  - [x] Evidence INSERT ON CONFLICT 并发幂等 + link 参数一致性校验。
   - [x] UnitOfWork 扩展（review_runs / requirements / evidence 属性）。
-  - [x] Domain tests（147 passed）+ Integration tests（28 passed）+ 全量回归（1240 passed）。
+  - [x] Domain tests + Integration tests（含双 Session 并发、跨项目 FK、完整快照比较、nullable origin_key 双索引、stale takeover 语义）+ 全量回归（1257 passed）。
 
 - [ ] P5-B2：Structured Output Schemas 与 Citation Contract。
 - [ ] P5-B3：确定性 Application Review Pipeline（无 LangGraph）。

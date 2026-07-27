@@ -10,14 +10,58 @@ from uuid import UUID, uuid4
 from reqpilot.domain.enums import ReviewRunStatus
 
 _ERROR_CODE_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,99}$")
+_ERROR_CODE_MAX_LEN = 100
+_ERROR_MESSAGE_MAX_LEN = 512
+
+
+def validate_error_code(value: str | None) -> str | None:
+    """Domain 层 error_code 校验，供 Entity 与 Repository 复用。
+
+    返回 strip 后的合法值，或 None。非法值或 blank 抛 ValueError。
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("error_code 必须为 str")
+    code = value.strip()
+    if not code:
+        raise ValueError("error_code 不能为空白")
+    if len(code) > _ERROR_CODE_MAX_LEN:
+        raise ValueError(f"error_code 最大 {_ERROR_CODE_MAX_LEN} chars，实际: {len(code)}")
+    if not _ERROR_CODE_PATTERN.fullmatch(code):
+        raise ValueError(
+            f"error_code 只允许 ASCII 小写字母开头 + 小写字母/数字/下划线/连字符，"
+            f"最大 {_ERROR_CODE_MAX_LEN} chars，实际: {code!r}"
+        )
+    return code
+
+
+def validate_error_message(value: str | None) -> str | None:
+    """Domain 层 error_message 校验，供 Entity 与 Repository 复用。
+
+    返回 strip 后的合法值，或 None。非法值或 blank 抛 ValueError。
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError("error_message 必须为 str")
+    msg = value.strip()
+    if not msg:
+        raise ValueError("error_message 不能为空白")
+    if len(msg) > _ERROR_MESSAGE_MAX_LEN:
+        raise ValueError(f"error_message 最大 {_ERROR_MESSAGE_MAX_LEN} chars，实际: {len(msg)}")
+    return msg
 
 
 @dataclass(slots=True)
 class ReviewRun:
     """一次需求评审执行记录。
 
-    processing_token + processing_started_at 是 processing lease，
-    不表示持久业务状态。stale 由调用方按 timeout 判断。
+    Lease 规则：
+    - 只有 RUNNING 持有 processing_token + processing_started_at。
+    - PENDING / AWAITING_REVIEW / COMPLETED / FAILED 不得持有 lease。
+    - COMPLETED 有 completed_at，无错误字段。
+    - FAILED 有 error_code/error_message，无 completed_at。
     """
 
     project_id: UUID
@@ -50,62 +94,76 @@ class ReviewRun:
         if not isinstance(self.status, ReviewRunStatus):
             raise ValueError(f"status 必须为 ReviewRunStatus，实际: {type(self.status).__name__}")
 
-        # processing lease coherence
+        is_running = self.status is ReviewRunStatus.RUNNING
+        is_completed = self.status is ReviewRunStatus.COMPLETED
+        is_failed = self.status is ReviewRunStatus.FAILED
+
         has_token = self.processing_token is not None
         has_started = self.processing_started_at is not None
-        if has_token != has_started:
-            raise ValueError("processing_token 与 processing_started_at 必须同时为空或同时存在")
-        if has_token and not isinstance(self.processing_token, UUID):
-            raise ValueError("processing_token 必须为 UUID")
+
+        # Lease 只属于 RUNNING
+        if is_running:
+            if not has_token or not has_started:
+                raise ValueError("RUNNING 状态必须同时有 processing_token 和 processing_started_at")
+            if not isinstance(self.processing_token, UUID):
+                raise ValueError("processing_token 必须为 UUID")
+        else:
+            if has_token or has_started:
+                raise ValueError(
+                    f"{self.status.value} 状态不得持有 processing_token 或 processing_started_at"
+                )
+
         if has_started and (
             not isinstance(self.processing_started_at, datetime)
             or self.processing_started_at.tzinfo is None
         ):
             raise ValueError("processing_started_at 必须为 timezone-aware datetime")
 
-        # terminal timestamp constraints
-        if self.status is ReviewRunStatus.COMPLETED:
+        # completed_at
+        if is_completed:
             if self.completed_at is None:
                 raise ValueError("COMPLETED 状态必须有 completed_at")
-        if self.completed_at is not None:
             if not isinstance(self.completed_at, datetime) or self.completed_at.tzinfo is None:
                 raise ValueError("completed_at 必须为 timezone-aware datetime")
+        else:
+            if self.completed_at is not None:
+                raise ValueError(
+                    f"只有 COMPLETED 状态可以有 completed_at，当前: {self.status.value}"
+                )
 
+        if self.completed_at is not None and (
+            not isinstance(self.completed_at, datetime) or self.completed_at.tzinfo is None
+        ):
+            raise ValueError("completed_at 必须为 timezone-aware datetime")
+
+        # started_at
         if self.started_at is not None and (
             not isinstance(self.started_at, datetime) or self.started_at.tzinfo is None
         ):
             raise ValueError("started_at 必须为 timezone-aware datetime")
 
-        # error_code validation
-        if self.error_code is not None:
-            code = self.error_code.strip()
-            if not code:
-                raise ValueError("error_code 如提供则不能为空白")
-            if not _ERROR_CODE_PATTERN.fullmatch(code):
-                raise ValueError(
-                    f"error_code 只允许 ASCII 小写字母、数字、下划线和连字符，"
-                    f"首字符为小写字母，最大 100 chars，实际: {code!r}"
+        # error fields
+        if is_failed:
+            if self.error_code is not None:
+                object.__setattr__(self, "error_code", validate_error_code(self.error_code))
+            if self.error_message is not None:
+                object.__setattr__(
+                    self, "error_message", validate_error_message(self.error_message)
                 )
-            if len(code) > 100:
-                raise ValueError(f"error_code 最大 100 chars，实际: {len(code)}")
-            object.__setattr__(self, "error_code", code)
-
-        # error_message validation
-        if self.error_message is not None:
-            msg = self.error_message.strip()
-            if not msg:
-                raise ValueError("error_message 如提供则不能为空白")
-            if len(msg) > 512:
-                raise ValueError(f"error_message 最大 512 chars，实际: {len(msg)}")
-            object.__setattr__(self, "error_message", msg)
+        else:
+            if self.error_code is not None:
+                raise ValueError(f"只有 FAILED 状态可以有 error_code，当前: {self.status.value}")
+            if self.error_message is not None:
+                raise ValueError(f"只有 FAILED 状态可以有 error_message，当前: {self.status.value}")
+            # COMPLETED 时确保错误字段为空
+            if is_completed:
+                object.__setattr__(self, "error_code", None)
+                object.__setattr__(self, "error_message", None)
 
 
 @dataclass(frozen=True, slots=True)
 class ReviewRunSource:
-    """一次 ReviewRun 选择的不可变文档版本集合。
-
-    关联创建后不可修改。同一 run 内 document_version_id 和 ordinal 分别不可重复。
-    """
+    """一次 ReviewRun 选择的不可变文档版本集合。"""
 
     project_id: UUID
     review_run_id: UUID

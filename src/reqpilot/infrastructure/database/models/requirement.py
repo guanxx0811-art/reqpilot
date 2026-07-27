@@ -15,6 +15,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -44,17 +45,29 @@ class RequirementRecord(Base):
         CheckConstraint("current_version >= 1", name="requirements_current_version_check"),
         CheckConstraint(
             "status in ("
-            "'draft','needs_clarification','confirmed',"
-            "'rejected','superseded','implemented'"
+            "'draft','needs_clarification','confirmed','rejected','superseded','implemented'"
             ")",
             name="requirements_status_check",
         ),
         UniqueConstraint("project_id", "id", name="requirements_project_id_id_unique"),
-        UniqueConstraint(
+        # 部分唯一索引：
+        # - created_by_review_run_id 非空 → (project_id, created_by_review_run_id, origin_key)
+        # - created_by_review_run_id 为空 → (project_id, origin_key)
+        Index(
+            "requirements_origin_key_non_null_unique",
             "project_id",
             "created_by_review_run_id",
             "origin_key",
-            name="requirements_origin_key_unique",
+            unique=True,
+            postgresql_where=text("created_by_review_run_id IS NOT NULL"),
+        ),
+        # 部分唯一索引：created_by_review_run_id 为空时按 (project_id, origin_key) 唯一
+        Index(
+            "requirements_origin_key_null_unique",
+            "project_id",
+            "origin_key",
+            unique=True,
+            postgresql_where=text("created_by_review_run_id IS NULL"),
         ),
         ForeignKeyConstraint(["project_id"], ["projects.id"], name="requirements_project_id_fkey"),
         ForeignKeyConstraint(

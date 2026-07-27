@@ -50,6 +50,39 @@ class ReviewRunRecord(Base):
             "status in ('pending','running','awaiting_review','completed','failed')",
             name="review_runs_status_check",
         ),
+        # lease 一致性
+        CheckConstraint(
+            "(processing_token IS NULL) = (processing_started_at IS NULL)",
+            name="review_runs_lease_coherence_check",
+        ),
+        # 只有 RUNNING 持有 lease
+        CheckConstraint(
+            "(status = 'running' AND processing_token IS NOT NULL"
+            " AND processing_started_at IS NOT NULL)"
+            " OR (status <> 'running' AND processing_token IS NULL"
+            " AND processing_started_at IS NULL)",
+            name="review_runs_lease_status_check",
+        ),
+        # COMPLETED 必须有 completed_at
+        CheckConstraint(
+            "(status = 'completed' AND completed_at IS NOT NULL) "
+            "OR (status <> 'completed' AND completed_at IS NULL)",
+            name="review_runs_completed_at_check",
+        ),
+        # 只有 FAILED 有 error_code/error_message
+        CheckConstraint(
+            "(status = 'failed' AND error_code IS NOT NULL) "
+            "OR (status <> 'failed' AND error_code IS NULL AND error_message IS NULL)",
+            name="review_runs_error_status_check",
+        ),
+        CheckConstraint(
+            "error_code IS NULL OR length(error_code) <= 100",
+            name="review_runs_error_code_length_check",
+        ),
+        CheckConstraint(
+            "error_message IS NULL OR length(error_message) <= 512",
+            name="review_runs_error_message_length_check",
+        ),
         UniqueConstraint("project_id", "id", name="review_runs_project_id_id_unique"),
         ForeignKeyConstraint(["project_id"], ["projects.id"], name="review_runs_project_id_fkey"),
         Index("review_runs_project_id_idx", "project_id"),

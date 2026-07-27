@@ -383,21 +383,26 @@ B6 已完成，Phase 2 收尾完毕：
 6. 孤儿源文件清理策略——未实现，保留为后续风险。
 7. Qdrant 清理失败重试机制——未实现，保留为后续风险。
 
-## Phase 5 P5-B1 完成状态（核心评审领域与持久化）
+## Phase 5 P5-B1 完成状态（含验收加固）
+
+初始提交：`c9e6b09 feat: 建立 Phase 5 核心评审领域与持久化`。
+验收加固提交：当前 commit。
+
+### 核心变更
 
 - Phase 5 工作分支：`phase-5-review-workflow`，从 `561a49c` 创建。
-- 新增领域枚举：`ReviewRunStatus`、`RequirementType`、`RequirementStatus`、`RiskLevel`、`EvidenceRelation`。
-- 新增 Domain Entity：`ReviewRun`、`ReviewRunSource`（`domain/reviews/`）、`Requirement`、`RequirementVersion`（`domain/requirements/`）、`Evidence`、`RequirementVersionEvidence`（`domain/evidence/`）。
-- 新增 ReviewRun 状态机（`domain/reviews/state.py`）：PENDING→RUNNING→COMPLETED/FAILED/AWAITING_REVIEW、FAILED→RUNNING retry、stale lease takeover、COMPLETED terminal。
-- 新增 Repository Protocol：`ReviewRunRepository`、`RequirementRepository`、`EvidenceRepository`。
-- 新增 UnitOfWork 属性：`review_runs`、`requirements`、`evidence`。
-- 新增 ORM Model：`ReviewRunRecord`、`ReviewRunSourceRecord`、`RequirementRecord`、`RequirementVersionRecord`、`EvidenceRecord`、`RequirementVersionEvidenceRecord`（10 张业务表总表数）。
-- 新增 Migration 0003：六张新表，up/down/up 完整可逆，复合 FK 保证 project isolation。
-- 新增 PostgreSQL Repository 实现：`SqlAlchemyReviewRunRepository`（claim CAS + stale takeover）、`SqlAlchemyRequirementRepository`（origin_key 幂等 + 原子 create_with_initial_version + version append）、`SqlAlchemyEvidenceRepository`（bulk 幂等 + link dedup）。
-- 新增 Domain tests：147 passed（ReviewRun、状态机、Requirement、RequirementVersion、Evidence）。
-- 新增 Integration tests：28 passed（migration up/down/up、Repository CRUD、claim/stale/retry、origin_key 幂等、version append、Evidence 幂等/link、project isolation）。
-- 全量回归：1240 passed，3 deselected（real_model），3 skipped（external real_model）。
-- 质量门：ruff check / ruff format --check / mypy src apps 全部通过。
+- 新增领域枚举 + Domain Entity + 状态机（同初始提交）。
+- **ReviewRun lease 不变量**：仅 RUNNING 持有 processing_token + processing_started_at。AWAITING_REVIEW 释放 lease。resume 使用新 token。
+- **ReviewRun Repository**：`fail_execution` / `fail_awaiting_review` 分离。stale takeover 不写 error_code。
+- **共享 error_code/error_message 校验**：`validate_error_code` / `validate_error_message`（`domain/reviews/entity.py`），供 Entity 与 Repository 共用。
+- **Evidence 完整快照比较**：全部 14 个业务字段参与比较（含 source_type、page_number、heading_path 等）。
+- **Evidence INSERT ON CONFLICT DO NOTHING + link 参数一致性校验**。
+- **nullable origin_key 部分唯一索引**：非空时 `(project_id, created_by_review_run_id, origin_key)`，空时 `(project_id, origin_key)`。
+- **ReviewRun DB CHECK**：7 个命名约束（lease coherence、lease/status、completed_at、error_status、error_code/error_message length）。
+- **Migration 0003**：与 ORM 完全一致，包含全部 CHECK、部分唯一索引、复合 FK。
+- **新增 Integration tests**：121 tests passed（含双 Session claim 并发、version append 并发、Evidence 并发同/不同 snapshot、跨项目复合 FK assert constraint name、nullable origin_key 双索引语义、find_by_origin_key(None)、stale takeover 不写 error_code、takeover 后旧 token 失效、AWAITING_REVIEW 释放 lease + 新 token resume、fail_awaiting_review 不接收 worker token）。
+- 全量回归：1257 passed，3 deselected（real_model），3 skipped（external real_model）。
+- 质量门：ruff check / ruff format --check / mypy src apps 全部通过（133 source files）。
 - 尚未实现：Issue/Decision/ActionItem 实体表、ModelCall 持久化、LangGraph/checkpointer 依赖、structured output schema、prompt、API route、background task、真实模型调用。
 - 未新增依赖或 uv.lock 变更。
 

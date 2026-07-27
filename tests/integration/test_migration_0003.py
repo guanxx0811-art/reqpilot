@@ -98,17 +98,25 @@ class TestMigration0003:
     @staticmethod
     def _assert_constraints(inspector) -> None:
         """验证关键 CHECK 约束存在。"""
-        # review_runs status check
+        # review_runs status check + lease checks
         rr_checks = {c["name"] for c in inspector.get_check_constraints("review_runs")}
         assert "review_runs_status_check" in rr_checks
+        assert "review_runs_lease_coherence_check" in rr_checks
+        assert "review_runs_lease_status_check" in rr_checks
+        assert "review_runs_completed_at_check" in rr_checks
+        assert "review_runs_error_status_check" in rr_checks
+        assert "review_runs_error_code_length_check" in rr_checks
+        assert "review_runs_error_message_length_check" in rr_checks
 
         # requirements status check + origin_key unique
         req_checks = {c["name"] for c in inspector.get_check_constraints("requirements")}
         assert "requirements_status_check" in req_checks
         assert "requirements_current_version_check" in req_checks
 
-        req_uniques = {c["name"] for c in inspector.get_unique_constraints("requirements")}
-        assert "requirements_origin_key_unique" in req_uniques
+        # 部分唯一索引检查
+        req_indexes = {idx["name"] for idx in inspector.get_indexes("requirements")}
+        assert "requirements_origin_key_non_null_unique" in req_indexes
+        assert "requirements_origin_key_null_unique" in req_indexes
 
         # requirement_versions
         rv_checks = {c["name"] for c in inspector.get_check_constraints("requirement_versions")}

@@ -15,14 +15,15 @@ from reqpilot.domain.errors import (
     NotFoundError,
     StaleProcessingConflictError,
 )
-from reqpilot.domain.reviews.entity import ReviewRun, ReviewRunSource
+from reqpilot.domain.reviews.entity import (
+    ReviewRun,
+    ReviewRunSource,
+    validate_error_code,
+    validate_error_message,
+)
 from reqpilot.domain.reviews.state import assert_review_run_transition
 from reqpilot.infrastructure.database.models.review_run import ReviewRunRecord
 from reqpilot.infrastructure.database.models.review_run_source import ReviewRunSourceRecord
-
-_STALE_LEASE_PREFIX = "stale_lease_takeover"
-_ERROR_CODE_PATTERN_LEN = 100
-_ERROR_MESSAGE_MAX_LEN = 512
 
 
 class SqlAlchemyReviewRunRepository:
@@ -87,7 +88,9 @@ class SqlAlchemyReviewRunRepository:
         records = self._session.execute(stmt).scalars().all()
         return [_source_to_entity(r) for r in records]
 
-    # ---- 状态转换方法 ----
+    # ------------------------------------------------------------------ #
+    # 状态转换
+    # ------------------------------------------------------------------ #
 
     def claim_for_execution(
         self,
@@ -120,9 +123,9 @@ class SqlAlchemyReviewRunRepository:
             return _review_run_to_entity(record)
 
         if current is ReviewRunStatus.RUNNING and _is_stale(record, stale_before):
+            # stale takeover：替换 lease，保留 started_at，不写 error_code
             record.processing_token = token
             record.processing_started_at = datetime.now(UTC)
-            record.error_code = _STALE_LEASE_PREFIX
             self._session.flush()
             return _review_run_to_entity(record)
 
@@ -142,6 +145,9 @@ class SqlAlchemyReviewRunRepository:
             ReviewRunStatus(record.status), ReviewRunStatus.AWAITING_REVIEW
         )
         record.status = ReviewRunStatus.AWAITING_REVIEW.value
+        # 清除 lease
+        record.processing_token = None
+        record.processing_started_at = None
         self._session.flush()
         return _review_run_to_entity(record)
 
@@ -152,9 +158,10 @@ class SqlAlchemyReviewRunRepository:
         token: UUID,
     ) -> ReviewRun:
         record = self._get_for_update(project_id, review_run_id)
-        _assert_token(record, token)
         assert_review_run_transition(ReviewRunStatus(record.status), ReviewRunStatus.RUNNING)
+        # 设置新 lease，不比对旧 token（lease 已释放）
         record.status = ReviewRunStatus.RUNNING.value
+        record.processing_token = token
         record.processing_started_at = datetime.now(UTC)
         self._session.flush()
         return _review_run_to_entity(record)
@@ -170,12 +177,15 @@ class SqlAlchemyReviewRunRepository:
         assert_review_run_transition(ReviewRunStatus(record.status), ReviewRunStatus.COMPLETED)
         record.status = ReviewRunStatus.COMPLETED.value
         record.completed_at = datetime.now(UTC)
+        # 清 lease + 错误
         record.processing_token = None
         record.processing_started_at = None
+        record.error_code = None
+        record.error_message = None
         self._session.flush()
         return _review_run_to_entity(record)
 
-    def fail(
+    def fail_execution(
         self,
         project_id: UUID,
         review_run_id: UUID,
@@ -185,17 +195,36 @@ class SqlAlchemyReviewRunRepository:
     ) -> ReviewRun:
         record = self._get_for_update(project_id, review_run_id)
         _assert_token(record, token)
-        current = ReviewRunStatus(record.status)
-        assert_review_run_transition(current, ReviewRunStatus.FAILED)
+        assert_review_run_transition(ReviewRunStatus(record.status), ReviewRunStatus.FAILED)
         record.status = ReviewRunStatus.FAILED.value
-        record.error_code = _clean_error_code(error_code)
-        record.error_message = _clean_error_message(error_message)
+        record.error_code = validate_error_code(error_code)
+        record.error_message = validate_error_message(error_message)
         record.processing_token = None
         record.processing_started_at = None
         self._session.flush()
         return _review_run_to_entity(record)
 
-    # ---- 内部辅助 ----
+    def fail_awaiting_review(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        error_code: str,
+        error_message: str,
+    ) -> ReviewRun:
+        record = self._get_for_update(project_id, review_run_id)
+        assert_review_run_transition(ReviewRunStatus(record.status), ReviewRunStatus.FAILED)
+        record.status = ReviewRunStatus.FAILED.value
+        record.error_code = validate_error_code(error_code)
+        record.error_message = validate_error_message(error_message)
+        # lease 已在 mark_awaiting_review 时清除
+        record.processing_token = None
+        record.processing_started_at = None
+        self._session.flush()
+        return _review_run_to_entity(record)
+
+    # ------------------------------------------------------------------ #
+    # 内部辅助
+    # ------------------------------------------------------------------ #
 
     def _get_for_update(self, project_id: UUID, review_run_id: UUID) -> ReviewRunRecord:
         stmt = (
@@ -221,18 +250,6 @@ def _assert_token(record: ReviewRunRecord, expected: UUID) -> None:
     current = record.processing_token
     if current is None or current != expected:
         raise StaleProcessingConflictError("processing_token 不匹配，状态已被新任务覆盖")
-
-
-def _clean_error_code(value: str) -> str | None:
-    if not value or not value.strip():
-        return None
-    return value.strip()[:_ERROR_CODE_PATTERN_LEN]
-
-
-def _clean_error_message(value: str) -> str | None:
-    if not value or not value.strip():
-        return None
-    return value.strip()[:_ERROR_MESSAGE_MAX_LEN]
 
 
 def _review_run_to_entity(record: ReviewRunRecord) -> ReviewRun:

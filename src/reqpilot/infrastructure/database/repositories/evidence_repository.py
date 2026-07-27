@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from reqpilot.domain.enums import EvidenceRelation
@@ -24,22 +25,46 @@ class SqlAlchemyEvidenceRepository:
     def create_many(self, evidence_list: Sequence[Evidence]) -> list[Evidence]:
         result: list[Evidence] = []
         for ev in evidence_list:
-            # 检查幂等
-            existing = self._session.execute(
-                select(EvidenceRecord)
-                .where(
+            # INSERT ... ON CONFLICT DO NOTHING
+            stmt = (
+                pg_insert(EvidenceRecord)
+                .values(
+                    id=ev.id,
+                    project_id=ev.project_id,
+                    review_run_id=ev.review_run_id,
+                    document_id=ev.document_id,
+                    document_version_id=ev.document_version_id,
+                    chunk_id=ev.chunk_id,
+                    chunk_index=ev.chunk_index,
+                    text_snapshot=ev.text_snapshot,
+                    reference_snapshot=ev.reference_snapshot,
+                    source_type=ev.source_type,
+                    page_number=ev.page_number,
+                    slide_number=ev.slide_number,
+                    sheet_name=ev.sheet_name,
+                    cell_range=ev.cell_range,
+                    heading_path=list(ev.heading_path) if ev.heading_path else None,
+                )
+                .on_conflict_do_nothing(
+                    index_elements=["review_run_id", "chunk_id"],
+                )
+            )
+            self._session.execute(stmt)
+
+            # 读取正式记录（无论 insert 还是 conflict 都落库）
+            record = self._session.execute(
+                select(EvidenceRecord).where(
                     EvidenceRecord.review_run_id == ev.review_run_id,
                     EvidenceRecord.chunk_id == ev.chunk_id,
                 )
-                .with_for_update()
             ).scalar_one_or_none()
-            if existing is not None:
-                _validate_identical(existing, ev)
-                result.append(_to_entity(existing))
-                continue
-            record = _to_record(ev)
-            self._session.add(record)
-            self._session.flush()
+            if record is None:
+                raise RuntimeError(
+                    f"Evidence insert 后无法读取: run={ev.review_run_id}, chunk={ev.chunk_id}"
+                )
+
+            # 完整快照比较
+            _validate_identical(record, ev)
             result.append(_to_entity(record))
         return result
 
@@ -58,7 +83,7 @@ class SqlAlchemyEvidenceRepository:
                 EvidenceRecord.project_id == project_id,
                 EvidenceRecord.review_run_id == review_run_id,
             )
-            .order_by(EvidenceRecord.chunk_index.asc())
+            .order_by(EvidenceRecord.chunk_index.asc(), EvidenceRecord.id.asc())
         )
         records = self._session.execute(stmt).scalars().all()
         return [_to_entity(r) for r in records]
@@ -70,31 +95,53 @@ class SqlAlchemyEvidenceRepository:
         links: Sequence[RequirementVersionEvidence],
     ) -> None:
         for link in links:
+            # 参数一致性校验
+            if link.project_id != project_id:
+                raise ValueError(
+                    f"link.project_id ({link.project_id}) 与 project_id ({project_id}) 不一致"
+                )
+            if link.requirement_version_id != requirement_version_id:
+                raise ValueError(
+                    f"link.requirement_version_id ({link.requirement_version_id}) "
+                    f"与 requirement_version_id ({requirement_version_id}) 不一致"
+                )
+
+            # INSERT ... ON CONFLICT DO NOTHING
+            stmt = (
+                pg_insert(RequirementVersionEvidenceRecord)
+                .values(
+                    project_id=project_id,
+                    requirement_version_id=requirement_version_id,
+                    evidence_id=link.evidence_id,
+                    relation=link.relation.value,
+                )
+                .on_conflict_do_nothing(
+                    index_elements=["requirement_version_id", "evidence_id"],
+                )
+            )
+            self._session.execute(stmt)
+
+            # 读取正式记录并验证
             existing = self._session.execute(
-                select(RequirementVersionEvidenceRecord)
-                .where(
+                select(RequirementVersionEvidenceRecord).where(
                     RequirementVersionEvidenceRecord.requirement_version_id
                     == requirement_version_id,
                     RequirementVersionEvidenceRecord.evidence_id == link.evidence_id,
                 )
-                .with_for_update()
             ).scalar_one_or_none()
-            if existing is not None:
-                if existing.project_id != project_id:
-                    raise ConflictError("跨项目 Evidence link 冲突")
-                if existing.relation != link.relation.value:
-                    raise ConflictError(
-                        f"Evidence link relation 冲突: "
-                        f"existing={existing.relation}, new={link.relation.value}"
-                    )
-                continue
-            record = RequirementVersionEvidenceRecord(
-                project_id=project_id,
-                requirement_version_id=requirement_version_id,
-                evidence_id=link.evidence_id,
-                relation=link.relation.value,
-            )
-            self._session.add(record)
+            if existing is None:
+                raise RuntimeError(
+                    f"Evidence link insert 后无法读取: "
+                    f"rv={requirement_version_id}, ev={link.evidence_id}"
+                )
+
+            if existing.project_id != project_id:
+                raise ConflictError("跨项目 Evidence link 冲突")
+            if existing.relation != link.relation.value:
+                raise ConflictError(
+                    f"Evidence link relation 冲突: "
+                    f"existing={existing.relation}, new={link.relation.value}"
+                )
         self._session.flush()
 
     def list_for_requirement_version(
@@ -113,6 +160,7 @@ class SqlAlchemyEvidenceRepository:
                 RequirementVersionEvidenceRecord.requirement_version_id == requirement_version_id,
                 EvidenceRecord.project_id == project_id,
             )
+            .order_by(EvidenceRecord.chunk_index.asc(), EvidenceRecord.id.asc())
         )
         rows = self._session.execute(stmt).all()
         result: list[tuple[Evidence, EvidenceRelation]] = []
@@ -123,14 +171,30 @@ class SqlAlchemyEvidenceRepository:
 
 
 def _validate_identical(existing: EvidenceRecord, new: Evidence) -> None:
-    """校验新 Evidence 与已存在记录内容一致，否则抛 ConflictError。"""
+    """校验新 Evidence 与已存在记录全部业务字段一致，否则抛 ConflictError。"""
+
+    def _heading_path_equal(hp_db: list[str] | None, hp_new: tuple[str, ...]) -> bool:
+        if hp_db is None and not hp_new:
+            return True
+        if hp_db is None or not hp_new:
+            return False
+        return tuple(hp_db) == tuple(hp_new)
+
     if (
-        existing.text_snapshot != new.text_snapshot
-        or existing.reference_snapshot != new.reference_snapshot
-        or existing.project_id != new.project_id
+        existing.project_id != new.project_id
+        or existing.review_run_id != new.review_run_id
         or existing.document_id != new.document_id
         or existing.document_version_id != new.document_version_id
+        or existing.chunk_id != new.chunk_id
         or existing.chunk_index != new.chunk_index
+        or existing.text_snapshot != new.text_snapshot
+        or existing.reference_snapshot != new.reference_snapshot
+        or existing.source_type != new.source_type
+        or existing.page_number != new.page_number
+        or existing.slide_number != new.slide_number
+        or existing.sheet_name != new.sheet_name
+        or existing.cell_range != new.cell_range
+        or not _heading_path_equal(existing.heading_path, new.heading_path)
     ):
         raise ConflictError(
             f"Evidence 已存在但内容不一致: "
@@ -157,25 +221,4 @@ def _to_entity(record: EvidenceRecord) -> Evidence:
         cell_range=record.cell_range,
         heading_path=tuple(hp) if hp else (),
         created_at=record.created_at,
-    )
-
-
-def _to_record(ev: Evidence) -> EvidenceRecord:
-    hp = list(ev.heading_path) if ev.heading_path else None
-    return EvidenceRecord(
-        id=ev.id,
-        project_id=ev.project_id,
-        review_run_id=ev.review_run_id,
-        document_id=ev.document_id,
-        document_version_id=ev.document_version_id,
-        chunk_id=ev.chunk_id,
-        chunk_index=ev.chunk_index,
-        text_snapshot=ev.text_snapshot,
-        reference_snapshot=ev.reference_snapshot,
-        source_type=ev.source_type,
-        page_number=ev.page_number,
-        slide_number=ev.slide_number,
-        sheet_name=ev.sheet_name,
-        cell_range=ev.cell_range,
-        heading_path=hp,
     )
