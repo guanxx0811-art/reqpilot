@@ -47,12 +47,11 @@ def _normalize_optional_identity_text(value: str | None) -> str:
     return _normalize_identity_text(value)
 
 
-def _make_origin_key(candidate: HandledRequirementCandidate) -> str:
-    """从 HandledRequirementCandidate 生成 review-run-scoped origin_key。
-
-    不含 confidence、不含 resolved_evidence_ids、不含 citation_handles。
-    """
-    payload: dict[str, object] = {
+def _build_persistence_identity_payload(
+    candidate: HandledRequirementCandidate,
+) -> dict[str, object]:
+    """构建持久化 identity JSON payload——不含 confidence、Evidence IDs、citation handles。"""
+    return {
         "schema": _PERSISTENCE_IDENTITY_SCHEMA,
         "title": _normalize_identity_text(candidate.title),
         "requirement_type": candidate.requirement_type.value,
@@ -66,6 +65,14 @@ def _make_origin_key(candidate: HandledRequirementCandidate) -> str:
         ),
         "risk_level": candidate.risk_level.value,
     }
+
+
+def _make_origin_key(candidate: HandledRequirementCandidate) -> str:
+    """从 HandledRequirementCandidate 生成 review-run-scoped origin_key。
+
+    不含 confidence、不含 resolved_evidence_ids、不含 citation_handles。
+    """
+    payload = _build_persistence_identity_payload(candidate)
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
     return f"req:{digest}"
@@ -142,13 +149,7 @@ class PersistRequirementCandidatesService:
             # 处理每个 candidate
             bindings: list[PersistedCandidateBinding] = []
             for candidate in catalog.candidates:
-                binding = self._persist_one(
-                    uow,
-                    candidate,
-                    pid,
-                    rid,
-                    db_evidence_by_id,
-                )
+                binding = self._persist_one(uow, candidate, pid, rid)
                 bindings.append(binding)
 
             uow.commit()
@@ -279,7 +280,6 @@ class PersistRequirementCandidatesService:
         candidate: HandledRequirementCandidate,
         pid: UUID,
         rid: UUID,
-        db_evidence_by_id: dict[UUID, Evidence],
     ) -> PersistedCandidateBinding:
         origin_key = _make_origin_key(candidate)
         existing = uow.requirements.find_by_origin_key(pid, rid, origin_key)
@@ -287,7 +287,7 @@ class PersistRequirementCandidatesService:
         if existing is None:
             return self._create_new(uow, candidate, pid, rid, origin_key)
         else:
-            return self._reuse_existing(uow, candidate, pid, rid, existing, db_evidence_by_id)
+            return self._reuse_existing(uow, candidate, pid, rid, existing)
 
     def _create_new(
         self,
@@ -346,7 +346,6 @@ class PersistRequirementCandidatesService:
         pid: UUID,
         rid: UUID,
         existing_req: Requirement,
-        db_evidence_by_id: dict[UUID, Evidence],
     ) -> PersistedCandidateBinding:
         # version snapshot equality
         existing_rv = uow.requirements.get_current_version(pid, existing_req.id)
@@ -358,7 +357,7 @@ class PersistRequirementCandidatesService:
                 "expected=1"
             )
 
-        _assert_version_snapshot_equal(existing_rv, candidate, pid, rid)
+        _assert_version_snapshot_equal(existing_rv, candidate, pid, rid, existing_req.id)
 
         # link set equality
         existing_links = uow.evidence.list_for_requirement_version(pid, existing_rv.id)
@@ -417,6 +416,7 @@ def _assert_version_snapshot_equal(
     candidate: HandledRequirementCandidate,
     pid: UUID,
     rid: UUID,
+    expected_requirement_id: UUID,
 ) -> None:
     """比较数据库 RequirementVersion 与 candidate 的完整快照（含 confidence）。"""
     diffs: list[str] = []
@@ -426,10 +426,10 @@ def _assert_version_snapshot_equal(
             diffs.append(label)
 
     _chk("project_id", db_rv.project_id, pid)
-    _chk("requirement_id", db_rv.requirement_id, db_rv.requirement_id)  # identity
+    _chk("requirement_id", db_rv.requirement_id, expected_requirement_id)
     _chk("version_number", db_rv.version_number, 1)
     _chk("review_run_id", db_rv.review_run_id, rid)
-    _chk("title", db_rv.title, candidate.title.strip())
+    _chk("title", db_rv.title, candidate.title)
     _chk("requirement_type", db_rv.requirement_type, candidate.requirement_type)
     _chk("description", db_rv.description, candidate.description)
     _chk("user_role", db_rv.user_role, candidate.user_role)

@@ -25,6 +25,7 @@ from reqpilot.application.review.extract_requirement_candidates_service import (
 )
 from reqpilot.application.review.persist_requirement_candidates_service import (
     PersistRequirementCandidatesService,
+    _build_persistence_identity_payload,
     _make_origin_key,
     _normalize_optional_identity_text,
 )
@@ -279,10 +280,12 @@ class TestIdentityCanonicalization:
         assert _normalize_optional_identity_text(None) == ""
         assert _normalize_optional_identity_text("") == ""
 
-    def test_enum_uses_value(self) -> None:
-        c = _make_candidate(requirement_type=RequirementType.FUNCTIONAL)
-        key = _make_origin_key(c)
-        assert "functional" in key or True  # value is in the hash input
+    def test_enum_uses_value_in_payload(self) -> None:
+        payload = _build_persistence_identity_payload(
+            _make_candidate(requirement_type=RequirementType.FUNCTIONAL, risk_level=RiskLevel.LOW)
+        )
+        assert payload["requirement_type"] == "functional"
+        assert payload["risk_level"] == "low"
 
     def test_tuple_sorted_in_identity(self) -> None:
         c1 = _make_candidate(business_rules=("B", "A"))
@@ -310,10 +313,14 @@ class TestIdentityCanonicalization:
         assert _make_origin_key(c1) != _make_origin_key(c2)
 
     def test_schema_version_in_payload(self) -> None:
-        c = _make_candidate(title="T")
-        key = _make_origin_key(c)
-        # schema version participates in hash — different version yields different key
-        assert len(key) == 68
+        payload = _build_persistence_identity_payload(_make_candidate(title="T"))
+        assert payload["schema"] == "requirement_persistence_identity_v1"
+
+    def test_different_run_same_origin_key(self) -> None:
+        c = _make_candidate(title="Same Content")
+        k1 = _make_origin_key(c)
+        k2 = _make_origin_key(c)
+        assert k1 == k2
 
 
 class TestOriginKeyFormat:
@@ -915,25 +922,17 @@ class TestTransactions:
             service.execute(result)
         assert len(factory.req_repo.create_calls) == 0
 
-    def test_no_model_call(self) -> None:
-        pid = uuid4()
-        rid = uuid4()
-        ev = _make_evidence(project_id=pid, review_run_id=rid)
-        candidate = _make_candidate(evidence_ids=(ev.id,), handles=(CitationHandle("E1"),))
-        factory = _FakeUoWFactory()
-        factory.run_repo.run = ReviewRun(project_id=pid, id=rid)
-        factory.ev_repo.list_by_review_run_result = [ev]
-        service = PersistRequirementCandidatesService(uow_factory=factory)
-        result = ExtractionResult(
-            candidate_catalog=_make_candidate_catalog(candidate, pid=pid, rid=rid),
-            citation_catalog=_make_citation_catalog([ev], pid, rid),
-            canonical_evidence=(ev,),
-            degradations=(),
-            selected_document_version_ids=(),
-        )
-        service.execute(result)
-        # ModelGateway never injected or called
+    def test_no_model_gateway_dependency(self) -> None:
+        """Service constructor does not accept ModelGateway."""
+        import inspect
 
+        sig = inspect.signature(PersistRequirementCandidatesService.__init__)
+        params = list(sig.parameters.keys())
+        assert "model_gateway" not in params
+        assert "uow_factory" in params
+
+
+class TestReviewRun:
     def test_review_run_not_modified(self) -> None:
         pid = uuid4()
         rid = uuid4()
@@ -951,4 +950,5 @@ class TestTransactions:
             selected_document_version_ids=(),
         )
         service.execute(result)
-        # ReviewRun state unchanged (no complete/fail called)
+        # ReviewRun status unchanged — verify via Fake state
+        assert factory.run_repo.run.status.value == "pending"
