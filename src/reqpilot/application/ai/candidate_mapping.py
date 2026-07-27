@@ -124,9 +124,7 @@ class RequirementCandidateCatalog:
             raise ValueError("project_id 必须为 UUID")
         if not isinstance(self.review_run_id, UUID):
             raise ValueError("review_run_id 必须为 UUID")
-        if isinstance(self.evidence_sufficient, int) and not isinstance(
-            self.evidence_sufficient, bool
-        ):
+        if type(self.evidence_sufficient) is not bool:
             raise ValueError("evidence_sufficient 必须为 bool")
         if not self.evidence_sufficient:
             if self.candidates:
