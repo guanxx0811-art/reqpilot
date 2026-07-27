@@ -24,6 +24,9 @@ from reqpilot.infrastructure.database.repositories.project_repository import (
 from reqpilot.infrastructure.database.repositories.requirement_repository import (
     SqlAlchemyRequirementRepository,
 )
+from reqpilot.infrastructure.database.repositories.review_decision_repository import (
+    SqlAlchemyReviewDecisionRepository,
+)
 from reqpilot.infrastructure.database.repositories.review_run_repository import (
     SqlAlchemyReviewRunRepository,
 )
@@ -46,6 +49,7 @@ class SqlAlchemyUnitOfWork:
         self._requirements: SqlAlchemyRequirementRepository | None = None
         self._evidence: SqlAlchemyEvidenceRepository | None = None
         self._workflow_executions: SqlAlchemyWorkflowExecutionRepository | None = None
+        self._review_decisions: SqlAlchemyReviewDecisionRepository | None = None
 
     def __enter__(self) -> SqlAlchemyUnitOfWork:
         self._session = self._session_factory()
@@ -57,9 +61,8 @@ class SqlAlchemyUnitOfWork:
         self._review_runs = SqlAlchemyReviewRunRepository(self._session)
         self._requirements = SqlAlchemyRequirementRepository(self._session)
         self._evidence = SqlAlchemyEvidenceRepository(self._session)
-        self._workflow_executions = SqlAlchemyWorkflowExecutionRepository(
-            self._session
-        )
+        self._workflow_executions = SqlAlchemyWorkflowExecutionRepository(self._session)
+        self._review_decisions = SqlAlchemyReviewDecisionRepository(self._session)
         return self
 
     def __exit__(
@@ -80,6 +83,7 @@ class SqlAlchemyUnitOfWork:
             self._requirements = None
             self._evidence = None
             self._workflow_executions = None
+            self._review_decisions = None
 
     @property
     def document_versions(self) -> SqlAlchemyDocumentVersionRepository:
@@ -120,6 +124,11 @@ class SqlAlchemyUnitOfWork:
     def workflow_executions(self) -> SqlAlchemyWorkflowExecutionRepository:
         assert self._workflow_executions is not None
         return self._workflow_executions
+
+    @property
+    def review_decisions(self) -> SqlAlchemyReviewDecisionRepository:
+        assert self._review_decisions is not None
+        return self._review_decisions
 
     def commit(self) -> None:
         assert self._session is not None

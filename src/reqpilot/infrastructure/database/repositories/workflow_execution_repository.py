@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from reqpilot.domain.errors import ValidationError
+from reqpilot.domain.reviews.entity import _assert_timezone_aware
 from reqpilot.domain.reviews.workflow_execution import (
     ReviewWorkflowExecution,
     WorkflowExecutionStatus,
@@ -145,6 +146,60 @@ class SqlAlchemyWorkflowExecutionRepository:
         )
         records = self._session.execute(stmt).scalars().all()
         return [_record_to_execution(r) for r in records]
+
+    # -- human review finalization --
+
+    def select_awaiting_human_for_update(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+    ) -> ReviewWorkflowExecution | None:
+        stmt = (
+            select(ReviewWorkflowExecutionRecord)
+            .where(
+                ReviewWorkflowExecutionRecord.project_id == project_id,
+                ReviewWorkflowExecutionRecord.id == execution_id,
+                ReviewWorkflowExecutionRecord.status
+                == WorkflowExecutionStatus.AWAITING_HUMAN.value,
+            )
+            .with_for_update()
+        )
+        record = self._session.execute(stmt).scalar_one_or_none()
+        return _record_to_execution(record) if record else None
+
+    def complete_awaiting_human(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        decision_id: UUID,
+        completed_at: datetime,
+    ) -> ReviewWorkflowExecution:
+        _assert_timezone_aware(completed_at, "completed_at")
+        stmt = (
+            select(ReviewWorkflowExecutionRecord)
+            .where(
+                ReviewWorkflowExecutionRecord.project_id == project_id,
+                ReviewWorkflowExecutionRecord.id == execution_id,
+                ReviewWorkflowExecutionRecord.status
+                == WorkflowExecutionStatus.AWAITING_HUMAN.value,
+            )
+            .with_for_update()
+        )
+        record = self._session.execute(stmt).scalar_one_or_none()
+        if record is None:
+            raise ValueError(f"Execution {execution_id} not found or not AWAITING_HUMAN")
+        record.status = WorkflowExecutionStatus.COMPLETED.value
+        record.completed_at = completed_at
+        record.checkpoint_generation = ReviewWorkflowExecutionRecord.checkpoint_generation + 1
+        record.checkpoint_synchronized = False
+        record.checkpoint_synced_at = None
+        record.checkpoint_sync_error_code = None
+        record.checkpoint_sync_token = None
+        record.checkpoint_sync_started_at = None
+        record.checkpoint_sync_worker_id = None
+        record.updated_at = completed_at
+        self._session.flush()
+        return _record_to_execution(record)
 
     def list_checkpoint_sync_pending(
         self,

@@ -51,3 +51,19 @@ class WorkflowExecutionRepository(Protocol):
         self,
         limit: int,
     ) -> list[ReviewWorkflowExecution]: ...
+
+    # -- human review finalization --
+
+    def select_awaiting_human_for_update(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+    ) -> ReviewWorkflowExecution | None: ...
+
+    def complete_awaiting_human(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        decision_id: UUID,
+        completed_at: datetime,
+    ) -> ReviewWorkflowExecution: ...
