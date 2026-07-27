@@ -459,10 +459,40 @@ P5-B3a commits：
 
 ### 尚未实现
 
-- P5-B3b：PrepareReviewEvidenceService 与 Retrieval scope。
+- PrepareReviewEvidenceService 与 ReviewRunSource scope mapping。
 - P5-B3c：ExtractRequirementCandidatesService。
 - P5-B3d：PersistRequirementCandidatesService 与 coordinator。
-- 未调用 ModelGateway、Retrieval、数据库。
+- 未调用 ModelGateway。
+
+## Phase 5 P5-B3b 完成状态（Retrieval Document-Version Scope）
+
+P5-B3a 封板基线：`bd73154`。
+P5-B3b 完整提交链：
+- `4397998 feat: 实现 P5-B3b Retrieval Document-Version Scope`
+- `dda5097 test: 完成 P5-B3b 检索范围验收`
+- `50080c7 test: 封板 P5-B3b 检索范围`
+- `d69a80a test: 完成 P5-B3b 最终封板`
+- `75dc571 test: 正式封板 P5-B3b 检索范围`
+
+### 已实现
+
+- `RetrievalQuery.document_version_ids: tuple[UUID, ...] = ()`。空 = project-wide。
+- `RetrievalIndex` dense/sparse 统一 `document_version_ids=()` keyword。None 不允许。
+- Qdrant 服务端 `project_id` MatchValue + `document_version_id` MatchAny 过滤。
+  - Payload key: `"document_version_id"`, value: `str(UUID)`。
+- `RetrievalService` fusion 前第一层 guard（project + version scope），fail-closed。
+- `OrchestratedRetrievalService` 第二层 final guard。
+- Orchestrated rewrite/rerank success + fallback 均保留 scope。
+- QueryRewriter 不接收 document IDs。
+- Qdrant Filter 结构单元测试（空/单/多 scope，dense/sparse Filter 完整规范化比较）。
+- Qdrant dense/sparse integration 非空断言（project-wide + 单/多 version + unknown）。
+- Orchestrated final guard 隔离测试（Stub 绕过第一层）。
+- Retry input-limit fallback scope 测试。
+
+### 尚未实现
+
+- PrepareReviewEvidenceService + ReviewRunSource scope mapping。
+- 未调用真实模型。
 
 ## 不可变架构约束
 

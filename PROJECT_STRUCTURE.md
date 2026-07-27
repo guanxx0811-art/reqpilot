@@ -61,7 +61,11 @@ reqpilot/
 │       │   │   ├── gateway.py   # → application/ports/model_gateway.py
 │       │   │   ├── router.py    # 待 Phase 5+
 │       │   │   └── providers/   # 待多 provider 时
-│       │   ├── retrieval/
+│       │   ├── retrieval/        # Phase 3 + P5-B3b scope
+│       │   │   ├── retrieval_service.py  # fusion 前 guard
+│       │   │   ├── orchestrated_retrieval_service.py  # 最终 guard
+│       │   │   ├── fusion.py
+│       │   │   └── evidence_selector.py
 │       │   ├── prompts/
 │       │   ├── schemas/
 │       │   └── tools/

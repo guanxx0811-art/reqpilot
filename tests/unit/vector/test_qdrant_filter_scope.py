@@ -49,11 +49,26 @@ class TestFilterStructure:
     def _get_filter(self, client: _FakeQdrantClient) -> Filter:
         for c in client.calls:
             if c[0] == "query_points":
-                return c[2]  # query_filter
+                return c[2]
         raise AssertionError("no query_points call found")
 
     def _make_index(self, client: _FakeQdrantClient) -> QdrantChunkIndex:
         return QdrantChunkIndex(client=client, collection_name="test", vector_size=4)
+
+    @staticmethod
+    def _normalize(f: Filter) -> tuple[tuple[str, str, object], ...]:
+        """规范化 Filter 为可比较的不可变结构：(key, match_type, value)。"""
+        result: list[tuple[str, str, object]] = []
+        for cond in f.must:
+            if isinstance(cond, FieldCondition):
+                key = cond.key
+                match = cond.match
+                match_type = type(match).__name__
+                if isinstance(match, MatchValue):
+                    result.append((key, match_type, match.value))
+                elif isinstance(match, MatchAny):
+                    result.append((key, match_type, tuple(sorted(match.any))))
+        return tuple(sorted(result))
 
     def test_empty_scope_only_project(self) -> None:
         client = _FakeQdrantClient(exists=False)
@@ -125,7 +140,8 @@ class TestFilterStructure:
                 assert isinstance(cond.match, MatchAny)
                 assert set(cond.match.any) == {str(v1), str(v2), str(v3)}
 
-    def test_dense_sparse_same_filter(self) -> None:
+    def test_dense_sparse_scoped_filter_identical(self) -> None:
+        """dense/sparse scoped Filter 完整业务结构相等。"""
         from qdrant_client.http.models import Modifier, SparseIndexParams, SparseVectorParams
 
         client_d = _FakeQdrantClient(exists=False)
@@ -144,9 +160,35 @@ class TestFilterStructure:
         idx_s.sparse_search(
             project_id=pid, query_vector=_sparse([1]), limit=20, document_version_ids=(v1, v2)
         )
-        fd = self._get_filter(client_d)
-        fs = self._get_filter(client_s)
-        assert len(fd.must) == len(fs.must)
+        nd = self._normalize(self._get_filter(client_d))
+        ns = self._normalize(self._get_filter(client_s))
+        assert nd == ns
+        assert len(nd) == 2  # project + version
+
+    def test_dense_sparse_empty_scope_filter_identical(self) -> None:
+        """dense/sparse empty-scope Filter 完整业务结构相等。"""
+        from qdrant_client.http.models import Modifier, SparseIndexParams, SparseVectorParams
+
+        client_d = _FakeQdrantClient(exists=False)
+        client_s = _FakeQdrantClient(
+            exists=False,
+            sparse_vectors={
+                "text_sparse": SparseVectorParams(index=SparseIndexParams(), modifier=Modifier.IDF)
+            },
+        )
+        idx_d = self._make_index(client_d)
+        idx_s = self._make_index(client_s)
+        pid = uuid4()
+        idx_d.dense_search(
+            project_id=pid, query_vector=[0.1] * 4, limit=10, document_version_ids=()
+        )
+        idx_s.sparse_search(
+            project_id=pid, query_vector=_sparse([1]), limit=20, document_version_ids=()
+        )
+        nd = self._normalize(self._get_filter(client_d))
+        ns = self._normalize(self._get_filter(client_s))
+        assert nd == ns
+        assert len(nd) == 1  # project only
 
     def test_scope_does_not_change_limit(self) -> None:
         client = _FakeQdrantClient(exists=False)

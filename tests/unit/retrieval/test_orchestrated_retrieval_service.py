@@ -499,3 +499,96 @@ def test_query_rewriter_only_receives_text() -> None:
     q = RetrievalQuery(project_id=pid, text="query text only", document_version_ids=(v1,))
     svc.search(q)
     assert rw_gw.calls == ["query text only"]
+
+
+# ==================================================================
+# Orchestrated final guard — 绕过 RetrievalService 第一层防线
+# ==================================================================
+# RetrievalService guard: fusion 前第一道防线
+# Orchestrated guard: 针对错误/替代下游实现的第二道防线
+
+
+class _StubRetrievalService:
+    """绕过第一层 guard 的 Stub——直接返回配置的 ScoredChunk。"""
+
+    def __init__(self, results: list[ScoredChunk]) -> None:
+        self._results = results
+        self.last_query: RetrievalQuery | None = None
+
+    def search(self, query: RetrievalQuery) -> list[ScoredChunk]:
+        self.last_query = query
+        return list(self._results)
+
+
+def _stub_svc(results: list[ScoredChunk]) -> _StubRetrievalService:
+    return _StubRetrievalService(results)
+
+
+def test_orchestrated_final_guard_version_mismatch() -> None:
+    """Rogue chunk 到达 Orchestrated 自身 guard（Stub 绕过第一层）。"""
+    pid, v1 = uuid4(), uuid4()
+    rogue = _make_scored(uuid4(), pid, uuid4())
+    stub = _stub_svc([rogue])
+    rw_gw = FakeQueryRewriteGateway(result="rw")
+    rr_gw = FakeRerankGateway()
+    called_rerank = False
+
+    class _SpyRerank(RerankService):
+        def rerank(self, *args, **kwargs):  # noqa: ANN
+            nonlocal called_rerank
+            called_rerank = True
+            return []
+
+    svc = OrchestratedRetrievalService(
+        query_rewriter=QueryRewriter(rw_gw),
+        retrieval_service=stub,
+        rerank_service=_SpyRerank(rr_gw),
+        evidence_selector=EvidenceSelector(),
+    )
+    q = RetrievalQuery(project_id=pid, text="q", document_version_ids=(v1,))
+    with pytest.raises(ModelConfigurationError):
+        svc.search(q)
+    assert stub.last_query is not None
+    assert stub.last_query.document_version_ids == (v1,)
+    assert not called_rerank
+
+
+def test_orchestrated_final_guard_project_mismatch() -> None:
+    """跨 project rogue chunk 到达 Orchestrated 自身 guard。"""
+    pid = uuid4()
+    rogue = _make_scored(uuid4(), uuid4())
+    stub = _stub_svc([rogue])
+    svc = OrchestratedRetrievalService(
+        query_rewriter=QueryRewriter(FakeQueryRewriteGateway()),
+        retrieval_service=stub,
+        rerank_service=RerankService(FakeRerankGateway()),
+        evidence_selector=EvidenceSelector(),
+    )
+    q = RetrievalQuery(project_id=pid, text="q")
+    with pytest.raises(ModelConfigurationError):
+        svc.search(q)
+
+
+def test_orchestrated_rerank_input_limit_fallback_scope() -> None:
+    """rerank input-limit fallback 后 Evidence 仍在 scope。"""
+    pid, v1, v2 = uuid4(), uuid4(), uuid4()
+    sc1 = _make_scored(uuid4(), pid, v1)
+    sc2 = _make_scored(uuid4(), pid, v2)
+    rr_gw = FakeRerankGateway(fail_input_limit=True)
+    idx = _FakeRetrievalIndex(results=[sc1, sc2])
+    svc = OrchestratedRetrievalService(
+        query_rewriter=QueryRewriter(FakeQueryRewriteGateway()),
+        retrieval_service=RetrievalService(
+            embedding_gateway=_FakeEmbedding(),
+            sparse_encoder=_FakeSparseEncoder(),
+            retrieval_index=idx,
+        ),
+        rerank_service=RerankService(rr_gw),
+        evidence_selector=EvidenceSelector(),
+    )
+    q = RetrievalQuery(project_id=pid, text="q", document_version_ids=(v1, v2))
+    result = svc.search(q)
+    assert not result.rerank_applied
+    for ev in result.evidence:
+        assert ev.chunk.document_version_id in (v1, v2)
+    assert DegradationCode.RERANK_INPUT_LIMIT in result.degradations
