@@ -259,10 +259,21 @@ Phase 5 P5-B2 已建立 provider-neutral application AI contract（`src/reqpilot
 - R1..Rn handles 由系统连续分配，canonical JSON SHA-256 fingerprint 去重。
 - Candidate 不生成数据库 UUID、project_id 或 origin_key。
 
+### Prompt Builder（P5-B3a 已完成）
+
+- `Requirement Extraction Prompt Builder`（`src/reqpilot/application/ai/prompts/requirement_extraction.py`）。
+- 纯函数：输入 `review_goal` + `Sequence[PromptCitation]` → `tuple[ModelMessage, ModelMessage]`。
+- 模型看到 `[E1]` label + Evidence text + review goal。
+- `reference_snapshot` 不进入模型消息（当前可能包含 UUID）。
+- 字符预算按原始 `text_snapshot` 长度计算，最大 4000 字符，最多 10 项。
+- Prompt version：`"requirement_extraction_v1"`（稳定代码常量）。
+- 不复制 JSON Schema——Schema 由 `ModelGateway.output_schema` 提供。
+
 ### 尚未实现
 
-- Prompt builder 和真实 ModelGateway invocation（P5-B3）。
-- Retrieval/model/persistence pipeline（P5-B3）。
+- 真实 ModelGateway invocation（P5-B3c）。
+- Retrieval scope / Evidence preparation（P5-B3b）。
+- Persistence pipeline（P5-B3d）。
 - LangGraph workflow（P5-B4）。
 
 ## 10. 文档模态边界

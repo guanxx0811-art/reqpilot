@@ -158,6 +158,38 @@ class TestEvidenceInMessage:
         with pytest.raises(ValidationError, match="4000"):
             build_requirement_extraction_messages(review_goal="T", prompt_items=items)
 
+    def test_exactly_4000_with_leading_whitespace_rejected(self) -> None:
+        """前导空白计入原始字符预算——3999 空格 + 'A' = 4000 合法，
+        但 4000 空格 + 'A' = 4001 被拒绝。"""
+        items = [_make_item("E1", " " * 3999 + "A")]
+        build_requirement_extraction_messages(review_goal="T", prompt_items=items)
+        items2 = [_make_item("E1", " " * 4000 + "A")]
+        with pytest.raises(ValidationError, match="4000"):
+            build_requirement_extraction_messages(review_goal="T", prompt_items=items2)
+
+    def test_raw_text_preserved_in_message(self) -> None:
+        """原始 text_snapshot（含空白）按原样进入消息。"""
+        items = [_make_item("E1", "  leading")]
+        _, u = build_requirement_extraction_messages(review_goal="T", prompt_items=items)
+        assert "  leading" in u.content
+
+
+class TestErrorMessageSafety:
+    def test_char_budget_error_does_not_expose_text(self) -> None:
+        """超出字符预算的错误消息不含 Evidence 正文。"""
+        items = [_make_item("E1", "SECRET_CONTENT" + "x" * 3990)]
+        with pytest.raises(ValidationError) as exc_info:
+            build_requirement_extraction_messages(review_goal="T", prompt_items=items)
+        assert "SECRET_CONTENT" not in str(exc_info.value)
+
+    def test_handle_error_does_not_expose_text(self) -> None:
+        """handle 错误消息不泄露 text_snapshot。"""
+        items = [_make_item("E1", "SECRET"), _make_item("E3", "OTHER")]
+        with pytest.raises(ValidationError) as exc_info:
+            build_requirement_extraction_messages(review_goal="T", prompt_items=items)
+        assert "SECRET" not in str(exc_info.value)
+        assert "OTHER" not in str(exc_info.value)
+
 
 class TestReferenceSnapshotNotInMessage:
     """reference_snapshot 不进入任何 ModelMessage content。"""
@@ -185,6 +217,14 @@ class TestReferenceSnapshotNotInMessage:
 
 
 class TestUUIDLeakPrevention:
+    """Prompt Builder 的 UUID 防泄漏契约：
+
+    1. PromptCitation.text_snapshot 不含 UUID（由上游保证）。
+    2. PromptCitation.reference_snapshot 可能含 UUID，但不进入消息。
+    3. SYSTEM 模板不含 UUID。
+    4. 因此最终消息 content 中不应出现任何 UUID。
+    """
+
     def test_no_uuids_in_system(self) -> None:
         s, _ = build_requirement_extraction_messages(
             review_goal="T", prompt_items=[_make_item("E1")]

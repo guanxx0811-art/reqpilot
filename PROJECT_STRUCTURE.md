@@ -69,7 +69,9 @@ reqpilot/
 │       │   ├── schemas.py
 │       │   ├── citation_mapping.py
 │       │   ├── candidate_mapping.py
-│       │   └── errors.py
+│       │   ├── errors.py
+│       │   └── prompts/        # Phase 5 P5-B3a Prompt Builder
+│       │       └── requirement_extraction.py
 │       └── infrastructure/
 │           ├── database/
 │           ├── vector/
@@ -78,7 +80,8 @@ reqpilot/
 │           └── observability/
 ├── tests/
 │   ├── unit/
-│   │   └── ai/              # Phase 5 P5-B2 AI contract tests
+│   │   ├── ai/              # Phase 5 P5-B2 AI contract tests
+│   │   │   └── prompts/     # Phase 5 P5-B3a Prompt Builder tests
 │   ├── integration/
 │   ├── static_typing/
 │   │   └── test_ai_sequenced_gateway_stub.py

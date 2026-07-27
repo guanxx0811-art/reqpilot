@@ -438,6 +438,32 @@ P5-B2 commits：
 - 真实模型调用。
 - 未新增依赖或 uv.lock 变更。
 
+## Phase 5 P5-B3a 完成状态（Prompt Builder）
+
+P5-B2 最终基线：`c7c289b`。
+P5-B3a commits：
+- `bef2165 feat: 建立 P5-B3 需求提取 Prompt`
+- `db4ad06 fix: 强化 P5-B3a Prompt Builder`
+
+### 已实现
+
+- **Prompt Builder**：`src/reqpilot/application/ai/prompts/requirement_extraction.py`。
+- 纯函数 `build_requirement_extraction_messages(review_goal, prompt_items) → tuple[ModelMessage, ModelMessage]`。
+- SYSTEM + USER 两消息。模型看到 `[E1]` label + Evidence text + review goal。
+- `reference_snapshot` **不进入模型消息**（当前可能含 UUID）。
+- 字符预算按原始 `text_snapshot` 长度计算（非 strip 后），≤4000 字符，≤10 项。
+- `prompt_items` handle 连续性（E1..En）+ 重复检查。
+- `review_goal=None` 使用默认目标。
+- Prompt version：`"requirement_extraction_v1"`。
+- 不复制 JSON Schema（由 `ModelGateway.output_schema` 提供）。
+
+### 尚未实现
+
+- P5-B3b：PrepareReviewEvidenceService 与 Retrieval scope。
+- P5-B3c：ExtractRequirementCandidatesService。
+- P5-B3d：PersistRequirementCandidatesService 与 coordinator。
+- 未调用 ModelGateway、Retrieval、数据库。
+
 ## 不可变架构约束
 
 - `apps/web` 只负责界面与 API 调用，不直接调用模型、Qdrant 或数据库。
