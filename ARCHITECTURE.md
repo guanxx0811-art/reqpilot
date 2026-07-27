@@ -312,9 +312,24 @@ Phase 5 P5-B2 已建立 provider-neutral application AI contract（`src/reqpilot
   - 不修改 ReviewRun 状态。不调用 ModelGateway、retrieval、Prompt Builder。
   - 批量单元测试 38 tests + 真实 PG 集成测试 5 tests。
 
+### ExecuteReviewRunService（P5-B3e 已完成，`34db1cc`）
+
+- `ExecuteReviewRunService`（`src/reqpilot/application/review/execute_review_run_service.py`）：
+  - 两阶段执行租约：`claim(input) → ReviewExecutionLease`，`execute_claimed(lease) → ExecuteReviewRunResult`。
+  - `execute_claimed` 完整执行：入口 renew → P5-B3c → P5-B3d `execute_claimed`（同事务 fence）→ `ensure_awaiting_review` → AWAITING_REVIEW。
+  - `finalize_to_awaiting_review(lease)` 恢复 finalization 失败——仅调用 `ensure_awaiting_review`。
+  - 成功 result 不含 token/lease/error_code/error_message。
+  - 不实现后台 heartbeat。
+
+### 执行租约 Repository 方法（P5-B3e 已完成，`34db1cc`）
+
+- `renew_execution_lease`：独立 UoW lease 续期。SELECT FOR UPDATE → 校验 RUNNING + token → 刷新 processing_started_at。
+- `fence_execution_lease`：事务内 fence。语义同 renew，但用于 P5-B3d 持久化共享行锁。
+- `ensure_awaiting_review`：原子+幂等 AWAITING_REVIEW 转换。SELECT FOR UPDATE 内：RUNNING+token → AWAITING_REVIEW、已 AWAITING_REVIEW → 幂等返回、其他状态/token → 拒绝。
+- 已有 `claim_for_execution`/`mark_awaiting_review`/`complete`/`fail_execution` 全部保留。
+
 ### 尚未实现
 
-- P5-B3e：Integrated flow 与文档封板。
 - LangGraph workflow（P5-B4）。
 
 ## 10. 文档模态边界

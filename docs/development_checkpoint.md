@@ -574,11 +574,36 @@ P5-B3b 完整提交链：
 - 不修改 ReviewRun，不调 ModelGateway/retrieval。
 - Unit tests：38 passed。Integration tests：8 passed（真实 PG：create+reuse+confidence+forged+not-found+different-run+batch rollback+link-write rollback+concurrency winner/loser/retry）。
 
+## Phase 5 P5-B3e 完成状态（ExecuteReviewRunService）
+
+基线：`cf20af1`。
+提交链：
+- `34db1cc feat: 增加 ReviewRun 执行租约续期、fence 与原子终结能力`
+- `36de935 feat: 增加 P5-B3d 执行租约 fencing 入口`
+- `6081934 feat: 实现 P5-B3e ReviewRun 集成协调服务`
+- 当前 HEAD `test: 正式封板 P5-B3e 集成流`
+
+### 已实现
+
+- **ExecuteReviewRunService**：两阶段执行租约集成协调服务。
+  - `claim(input) → ReviewExecutionLease`：claim ReviewRun，生成 token，返回 lease。
+  - `execute_claimed(lease) → ExecuteReviewRunResult`：入口 renew → P5-B3c → P5-B3d.execute_claimed（同事务 fence）→ ensure_awaiting_review → AWAITING_REVIEW。
+  - `finalize_to_awaiting_review(lease)`：恢复 finalization 失败，仅调用 ensure。
+- **Repository 执行租约方法**：
+  - `renew_execution_lease`：SELECT FOR UPDATE + RUNNING check + token match + 刷新 started_at。
+  - `fence_execution_lease`：同 renew，语义上用于持久化事务内共享行锁。
+  - `ensure_awaiting_review`：原子+幂等 AWAITING_REVIEW 转换。已 AWAITING_REVIEW 直接返回成功（unknown-outcome recovery）。
+- **P5-B3d 执行租约 fencing**：新增 `execute_claimed(extraction_result, processing_token)`，fence 与 Requirement/Version/link 持久化同事务。旧 `execute` 向后兼容。
+- **并发安全**：fence_execution_lease 使用 SELECT FOR UPDATE 与 claim_for_execution 共享行锁，行锁串行化保证 stale worker 不写 Requirement。
+- **异常边界**：ownership loss（StaleProcessingConflictError）不调用 fail_execution。finalization failure 不调用 fail_execution。fail 成功重抛 primary_error，fail 失败 raise state_error from primary_error。
+- Unit tests：21 passed（coordinator 单元测试）。Integration tests：11 passed（P5-B3d execute_claimed fencing）+ 8 passed（coordinator PostgreSQL integration + concurrency）。
+- 全量普通测试：1565 passed，3 deselected。External：3 skipped。
+- Ruff、format、mypy 全部通过。
+
 ### 尚未实现
 
-- P5-B3e：Integrated flow 与文档封板。
 - P5-B4：LangGraph Workflow 与后台执行。
-- 全量 concurrency 集成测试。
+- P5-B5：API、E2E、Evaluation 与 Phase 5 验收。
 
 ## 不可变架构约束
 

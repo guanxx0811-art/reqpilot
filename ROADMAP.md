@@ -183,12 +183,12 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
   - [x] ModelGateway contract tests：_SequencedGatewayStub + _SecondaryOutput 多 Schema 验证、static typing contract（mypy 通过）。
   - [x] Issue schema 延后到 P5-B3/P5-B4。
   - [x] AI contract tests 49 + static typing 1 + 全量回归 1315 passed。
-- [-] P5-B3：确定性 Application Review Pipeline（无 LangGraph）。
+- [x] P5-B3：确定性 Application Review Pipeline（无 LangGraph）。
   - [x] P5-B3a：Prompt Builder（`bef2165`）。纯函数、E handle + text 展示、reference_snapshot 不进模型、UUID 防泄漏。
   - [x] P5-B3b：Retrieval Document-Version Scope（`4397998`）。RetrievalQuery 增加 `document_version_ids`、Qdrant 服务端 `MatchAny` 过滤、RetrievalService fusion 前防线、Orchestrated 最终防线。
-  - [x] P5-B3c：ExtractRequirementCandidatesService（`fdd1661`、当前 HEAD）。PrepareReviewEvidenceService + ReviewRunSource scope mapping + Evidence 持久化与规范化 + CitationCatalog + Prompt Builder + ModelGateway STANDARD 提取 + RequirementCandidateCatalog。两提交。
-  - [x] P5-B3d：PersistRequirementCandidatesService（`9a37e57`、`24cd1cf`、`1ee863a`、当前 HEAD）。review-run-scoped origin_key + 完整 snapshot + link set精确 equality + 批次原子性 + concurrent loser ConflictError。
-  - [ ] P5-B3e：Integrated flow 与文档封板。
+  - [x] P5-B3c：ExtractRequirementCandidatesService（`fdd1661`）。PrepareReviewEvidenceService + ReviewRunSource scope mapping + Evidence 持久化与规范化 + CitationCatalog + Prompt Builder + ModelGateway STANDARD 提取 + RequirementCandidateCatalog。
+  - [x] P5-B3d：PersistRequirementCandidatesService（`9a37e57`）。review-run-scoped origin_key + 完整 snapshot + link set精确 equality + 批次原子性 + concurrent loser ConflictError。
+  - [x] P5-B3e：ExecuteReviewRunService 集成协调服务（`34db1cc`、`36de935`、当前 HEAD）。两阶段执行租约（claim → execute_claimed → AWAITING_REVIEW）、renew/fence/ensure 三种 repository 执行租约方法、P5-B3d 事务内 token fencing、atomic ensure_awaiting_review 幂等终结。
 - [ ] P5-B4：LangGraph Workflow 与后台执行。
 - [ ] P5-B5：API、E2E、Evaluation 与 Phase 5 验收。
 

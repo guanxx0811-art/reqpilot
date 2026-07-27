@@ -17,18 +17,16 @@ from uuid import UUID, uuid4
 
 from reqpilot.application.ports.unit_of_work import UnitOfWork
 from reqpilot.application.review.extract_requirement_candidates_service import (
+    ExtractionResult,
     ExtractRequirementCandidatesInput,
     ExtractRequirementCandidatesService,
-    ExtractionResult,
 )
 from reqpilot.application.review.persist_requirement_candidates_service import (
-    PersistRequirementCandidatesService,
     PersistenceResult,
+    PersistRequirementCandidatesService,
 )
 from reqpilot.domain.enums import ReviewRunStatus
 from reqpilot.domain.errors import (
-    IllegalStateTransitionError,
-    NotFoundError,
     StaleProcessingConflictError,
 )
 
@@ -179,20 +177,28 @@ class ExecuteReviewRunService:
             )
         except Exception as primary_error:
             self._handle_execution_failure(
-                pid, rid, token, primary_error, ERROR_CODE_EXTRACTION_FAILED, _SAFE_MSG_EXTRACTION_FAILED
+                pid,
+                rid,
+                token,
+                primary_error,
+                ERROR_CODE_EXTRACTION_FAILED,
+                _SAFE_MSG_EXTRACTION_FAILED,
             )
             raise  # unreachable, _handle_execution_failure always re-raises
 
         # ── 步骤 4: B3d claimed（同事务 fence + persistence）──
         try:
-            persistence_result = self._persist_service.execute_claimed(
-                extraction_result, token
-            )
+            persistence_result = self._persist_service.execute_claimed(extraction_result, token)
         except StaleProcessingConflictError:
             raise
         except Exception as primary_error:
             self._handle_execution_failure(
-                pid, rid, token, primary_error, ERROR_CODE_PERSISTENCE_FAILED, _SAFE_MSG_PERSISTENCE_FAILED
+                pid,
+                rid,
+                token,
+                primary_error,
+                ERROR_CODE_PERSISTENCE_FAILED,
+                _SAFE_MSG_PERSISTENCE_FAILED,
             )
             raise  # unreachable
 
@@ -258,7 +264,8 @@ class ExecuteReviewRunService:
 
         - fail_execution 成功：重抛 primary_error（保留原 traceback）。
         - fail_execution 自身失败（非 stale）：raise state_error from primary_error。
-        - fail_execution 返回 StaleProcessingConflictError：传播 stale error，primary_error 在 __cause__。
+        - fail_execution 返回 StaleProcessingConflictError：
+          传播 stale error，primary_error 在 __cause__。
         """
         try:
             with self._uow_factory() as uow:

@@ -498,9 +498,7 @@ class TestEnsureAwaitingReview:
             with pytest.raises(StaleProcessingConflictError):
                 uow.review_runs.ensure_awaiting_review(p.id, run.id, uuid4())
 
-    def test_ensure_completed_raises(
-        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
-    ) -> None:
+    def test_ensure_completed_raises(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
         with uow_factory() as uow:
             p = _seed_project(uow)
             run = uow.review_runs.create(ReviewRun(project_id=p.id), [])
@@ -513,9 +511,7 @@ class TestEnsureAwaitingReview:
             with pytest.raises(IllegalStateTransitionError):
                 uow.review_runs.ensure_awaiting_review(p.id, run.id, uuid4())
 
-    def test_ensure_failed_raises(
-        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
-    ) -> None:
+    def test_ensure_failed_raises(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
         with uow_factory() as uow:
             p = _seed_project(uow)
             run = uow.review_runs.create(ReviewRun(project_id=p.id), [])
@@ -528,9 +524,7 @@ class TestEnsureAwaitingReview:
             with pytest.raises(IllegalStateTransitionError):
                 uow.review_runs.ensure_awaiting_review(p.id, run.id, uuid4())
 
-    def test_ensure_pending_raises(
-        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
-    ) -> None:
+    def test_ensure_pending_raises(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
         with uow_factory() as uow:
             p = _seed_project(uow)
             run = uow.review_runs.create(ReviewRun(project_id=p.id), [])

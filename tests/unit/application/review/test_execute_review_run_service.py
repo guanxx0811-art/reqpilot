@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -86,7 +85,13 @@ class _FakeReviewRunRepo:
 
     def fail_execution(self, project_id, review_run_id, token, error_code, error_message):
         self.events.append(f"fail:{review_run_id}")
-        self.fail_calls.append({"token": token, "error_code": error_code, "error_message": error_message})
+        self.fail_calls.append(
+            {
+                "token": token,
+                "error_code": error_code,
+                "error_message": error_message,
+            }
+        )
         if self._fail_error:
             raise self._fail_error
         return None

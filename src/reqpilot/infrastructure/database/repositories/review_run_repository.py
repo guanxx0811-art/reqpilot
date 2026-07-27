@@ -259,9 +259,7 @@ class SqlAlchemyReviewRunRepository:
         record = self._get_for_update(project_id, review_run_id)
         current = ReviewRunStatus(record.status)
         if current is not ReviewRunStatus.RUNNING:
-            raise IllegalStateTransitionError(
-                f"renew 仅允许 RUNNING，当前: {record.status}"
-            )
+            raise IllegalStateTransitionError(f"renew 仅允许 RUNNING，当前: {record.status}")
         _assert_token(record, processing_token)
         record.processing_started_at = datetime.now(UTC)
         self._session.flush()
@@ -277,9 +275,7 @@ class SqlAlchemyReviewRunRepository:
         record = self._get_for_update(project_id, review_run_id)
         current = ReviewRunStatus(record.status)
         if current is not ReviewRunStatus.RUNNING:
-            raise IllegalStateTransitionError(
-                f"fence 仅允许 RUNNING，当前: {record.status}"
-            )
+            raise IllegalStateTransitionError(f"fence 仅允许 RUNNING，当前: {record.status}")
         _assert_token(record, processing_token)
         record.processing_started_at = datetime.now(UTC)
         self._session.flush()
@@ -308,9 +304,7 @@ class SqlAlchemyReviewRunRepository:
             self._session.flush()
             return _review_run_to_entity(record)
 
-        raise IllegalStateTransitionError(
-            f"ensure_awaiting_review 不允许从 {record.status} 转换"
-        )
+        raise IllegalStateTransitionError(f"ensure_awaiting_review 不允许从 {record.status} 转换")
 
     # ------------------------------------------------------------------ #
     # 内部辅助

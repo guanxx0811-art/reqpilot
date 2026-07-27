@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -32,8 +33,6 @@ from reqpilot.application.review.persist_requirement_candidates_service import (
 from reqpilot.domain.document_versions.entity import DocumentVersion
 from reqpilot.domain.documents.entity import Document
 from reqpilot.domain.enums import DocumentType, EvidenceRelation, SourceKind
-from datetime import UTC, datetime, timedelta
-
 from reqpilot.domain.errors import ConflictError, NotFoundError, StaleProcessingConflictError
 from reqpilot.domain.evidence.entity import Evidence
 from reqpilot.domain.projects.entity import Project
@@ -983,9 +982,7 @@ class TestExecuteClaimed:
             reqs = uow.requirements.list_by_project(pid)
             assert len(reqs) == 0
 
-    def test_old_execute_still_works(
-        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
-    ) -> None:
+    def test_old_execute_still_works(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
         """旧 execute 向后兼容。"""
         rid = uuid4()
         with uow_factory() as uow:
