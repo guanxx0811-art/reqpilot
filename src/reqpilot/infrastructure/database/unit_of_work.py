@@ -27,6 +27,9 @@ from reqpilot.infrastructure.database.repositories.requirement_repository import
 from reqpilot.infrastructure.database.repositories.review_run_repository import (
     SqlAlchemyReviewRunRepository,
 )
+from reqpilot.infrastructure.database.repositories.workflow_execution_repository import (
+    SqlAlchemyWorkflowExecutionRepository,
+)
 
 
 class SqlAlchemyUnitOfWork:
@@ -42,6 +45,7 @@ class SqlAlchemyUnitOfWork:
         self._review_runs: SqlAlchemyReviewRunRepository | None = None
         self._requirements: SqlAlchemyRequirementRepository | None = None
         self._evidence: SqlAlchemyEvidenceRepository | None = None
+        self._workflow_executions: SqlAlchemyWorkflowExecutionRepository | None = None
 
     def __enter__(self) -> SqlAlchemyUnitOfWork:
         self._session = self._session_factory()
@@ -53,6 +57,9 @@ class SqlAlchemyUnitOfWork:
         self._review_runs = SqlAlchemyReviewRunRepository(self._session)
         self._requirements = SqlAlchemyRequirementRepository(self._session)
         self._evidence = SqlAlchemyEvidenceRepository(self._session)
+        self._workflow_executions = SqlAlchemyWorkflowExecutionRepository(
+            self._session
+        )
         return self
 
     def __exit__(
@@ -72,6 +79,7 @@ class SqlAlchemyUnitOfWork:
             self._review_runs = None
             self._requirements = None
             self._evidence = None
+            self._workflow_executions = None
 
     @property
     def document_versions(self) -> SqlAlchemyDocumentVersionRepository:
@@ -107,6 +115,11 @@ class SqlAlchemyUnitOfWork:
     def evidence(self) -> SqlAlchemyEvidenceRepository:
         assert self._evidence is not None
         return self._evidence
+
+    @property
+    def workflow_executions(self) -> SqlAlchemyWorkflowExecutionRepository:
+        assert self._workflow_executions is not None
+        return self._workflow_executions
 
     def commit(self) -> None:
         assert self._session is not None

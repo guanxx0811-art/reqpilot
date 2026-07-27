@@ -16,6 +16,9 @@ from reqpilot.domain.evidence.repository import EvidenceRepository
 from reqpilot.domain.projects.repository import ProjectRepository
 from reqpilot.domain.requirements.repository import RequirementRepository
 from reqpilot.domain.reviews.repository import ReviewRunRepository
+from reqpilot.domain.reviews.workflow_execution_repository import (
+    WorkflowExecutionRepository,
+)
 
 
 class UnitOfWork(Protocol):
@@ -41,6 +44,9 @@ class UnitOfWork(Protocol):
 
     @property
     def evidence(self) -> EvidenceRepository: ...
+
+    @property
+    def workflow_executions(self) -> WorkflowExecutionRepository: ...
 
     def __enter__(self) -> UnitOfWork: ...
 
