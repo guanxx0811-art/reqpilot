@@ -175,7 +175,12 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
   - [x] 真并发 5 次重复全部稳定通过。
   - [x] 全量回归：1269 passed，3 deselected（real_model），3 skipped（external）。
 
-- [ ] P5-B2：Structured Output Schemas 与 Citation Contract。
+- [x] P5-B2：Structured Output Schemas 与 Citation Contract。
+  - [x] Pydantic 输出 schema：RequirementExtractionOutput（含 insufficiency evidence 语义）、ReviewIssueAnalysisOutput。
+  - [x] CitationCatalog：E1..En handle 分配、确定性映射、prompt_view（不含 UUID）。
+  - [x] RequirementCandidateCatalog：R1..Rn handle 系统分配、candidate 自校验。
+  - [x] ModelGateway contract tests：同 gateway 两种 schema、类型验证、稳定 operation 码。
+  - [x] AI contract tests 53 passed + 全量回归 1322 passed。
 - [ ] P5-B3：确定性 Application Review Pipeline（无 LangGraph）。
 - [ ] P5-B4：LangGraph Workflow 与后台执行。
 - [ ] P5-B5：API、E2E、Evaluation 与 Phase 5 验收。
