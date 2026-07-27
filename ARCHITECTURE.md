@@ -298,9 +298,23 @@ Phase 5 P5-B2 已建立 provider-neutral application AI contract（`src/reqpilot
 - scope isolation 保证；source coverage/index readiness 不保证；`selected_document_version_ids` 提供可观察性。
 - 未进入 LangGraph（P5-B4）。
 
+### PersistRequirementCandidatesService（P5-B3d 已完成，`9a37e57`）
+
+- `PersistRequirementCandidatesService`（`src/reqpilot/application/review/persist_requirement_candidates_service.py`）：
+  - 接收 P5-B3c ExtractionResult，验证内部一致性后在一个短写 UoW 内原子持久化整个 candidate batch。
+  - review-run-scoped persistence identity：`origin_key = "req:{64-hex-sha256}"`（schema `requirement_persistence_identity_v1`）。
+  - 文本规范化：NFKC + strip + casefold。confidence 不参与 identity，参与完整 version snapshot。
+  - Evidence IDs 不参与 identity。business_rules/acceptance_criteria sorted 参与 identity，原始顺序参与 snapshot。
+  - 创建：create_with_initial_version(version_number=1) + link_to_requirement_version(relation=supports)。
+  - 复用：find_by_origin_key → 比较完整 version snapshot（含 confidence）→ 比较完整 link set（frozenset exact）。
+  - 任一不同 → ConflictError。不静默 union、补 link、创建 version 2。
+  - create conflict → 不内部 retry，ConflictError 原样传播。caller 新 UoW retry → find_by_origin_key 复用 winner。
+  - 不修改 ReviewRun 状态。不调用 ModelGateway、retrieval、Prompt Builder。
+  - 批量单元测试 38 tests + 真实 PG 集成测试 5 tests。
+
 ### 尚未实现
 
-- Persistence pipeline（P5-B3d）。
+- P5-B3e：Integrated flow 与文档封板。
 - LangGraph workflow（P5-B4）。
 
 ## 10. 文档模态边界

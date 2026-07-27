@@ -556,37 +556,28 @@ P5-B3b 完整提交链：
 ## Phase 5 P5-B3d 完成状态（PersistRequirementCandidatesService）
 
 基线：`1cdd7df`。
-提交：
+提交链：
 - `9a37e57 feat: 实现 P5-B3d Requirement 候选持久化服务`
-- 当前 HEAD `test: 完成 P5-B3d 验收闭环`
+- `24cd1cf test: 完成 P5-B3d 验收闭环`
+- `1ee863a fix: 强化 P5-B3d 快照与持久化不变量`
+- 当前 HEAD（封板）`test: 正式封板 P5-B3d`
 
 ### 已实现
 
-- **PersistRequirementCandidatesService**：
-  - 接收 P5-B3c ExtractionResult，验证内部一致性。
-  - 数据库重新加载 ReviewRun 和 Evidence。
-  - review-run-scoped persistence identity：`origin_key = "req:{64-hex-sha256}"`。
-  - Identity schema version：`"requirement_persistence_identity_v1"`。
-  - 文本规范化：NFKC + strip + casefold。
-  - confidence 不参与 identity，参与完整版本快照。
-  - Evidence IDs 不参与 identity。
-  - business_rules/acceptance_criteria sorted 参与 identity，原始顺序参与 snapshot。
-  - 创建 Requirement + 初始 RequirementVersion(version_number=1) + Evidence links(relation=supports)。
-  - 复用路径：find_by_origin_key → 比较完整 version snapshot → 比较完整 link set。
-  - 任一不同 → ConflictError，不静默 union/补 link/创建 version 2。
-  - create conflict → 不 catch 后查询，不内部 retry，ConflictError 原样传播。
-  - 整批原子处理（一个短写 UoW），任一失败全部 rollback。
-  - 不修改 ReviewRun 状态。
-  - 不调用 ModelGateway、retrieval 或 Prompt Builder。
-- **Unit tests**：37 passed（identity × 12 + validation × 12 + creation × 5 + reuse × 5 + tx × 5）。
-- **Integration tests**：3 passed（真实 PG：create + retry reuse + confidence conflict + different-run 隔离）。
-- **全量回归**：TBD。
-- **未调用真实模型**。
+- **PersistRequirementCandidatesService**：接收 ExtractionResult，数据库重载 ReviewRun/Evidence，review-run-scoped origin_key。
+- Identity schema v1：NFKC + strip + casefold，不含 confidence/Evidence IDs。
+- 创建：create_with_initial_version(v1) + relation=supports links。
+- 复用：find_by_origin_key → 完整 version snapshot(含 confidence) → 完整 link set(frozenset exact)。
+- 任一不同 → ConflictError，不静默 union/补 link/创建 v2。
+- 整批原子 UoW，create conflict 不内部 retry。
+- 不修改 ReviewRun，不调 ModelGateway/retrieval。
+- Unit tests：38 passed。Integration tests：5 passed（真实 PG：create+reuse+confidence+forged+not-found+different-run）。
 
 ### 尚未实现
 
 - P5-B3e：Integrated flow 与文档封板。
 - P5-B4：LangGraph Workflow 与后台执行。
+- 全量 concurrency 集成测试。
 
 ## 不可变架构约束
 

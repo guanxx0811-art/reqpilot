@@ -52,7 +52,8 @@ reqpilot/
 │       │   ├── dto/
 │       │   ├── review/            # Phase 5 评审流程（P5-B3c）
 │       │   │   ├── prepare_review_evidence_service.py
-│       │   │   └── extract_requirement_candidates_service.py
+│       │   │   ├── extract_requirement_candidates_service.py
+│       │   │   └── persist_requirement_candidates_service.py
 │       │   └── services/
 │       ├── ai/
 │       │   ├── graph/

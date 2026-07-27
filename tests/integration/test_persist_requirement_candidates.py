@@ -31,7 +31,7 @@ from reqpilot.application.review.persist_requirement_candidates_service import (
 from reqpilot.domain.document_versions.entity import DocumentVersion
 from reqpilot.domain.documents.entity import Document
 from reqpilot.domain.enums import DocumentType, EvidenceRelation, SourceKind
-from reqpilot.domain.errors import ConflictError
+from reqpilot.domain.errors import ConflictError, NotFoundError
 from reqpilot.domain.evidence.entity import Evidence
 from reqpilot.domain.projects.entity import Project
 from reqpilot.domain.reviews.entity import ReviewRun, ReviewRunSource
@@ -336,3 +336,95 @@ class TestPersist:
 
         assert r1.bindings[0].requirement_id != r2.bindings[0].requirement_id
         assert _make_origin_key(c1) == _make_origin_key(c2)
+
+    def test_forged_text_snapshot_conflict(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        """传入的 canonical Evidence text_snapshot 与数据库不一致 → ConflictError。"""
+        rid = uuid4()
+        with uow_factory() as uow:
+            p = Project(name="p-forge")
+            uow.projects.create(p)
+            doc = Document(project_id=p.id, title="d")
+            uow.documents.create(doc)
+            dv = DocumentVersion(
+                project_id=p.id,
+                document_id=doc.id,
+                document_type=DocumentType.TXT,
+                source_kind=SourceKind.FILE,
+                version_number=1,
+                filename="f.txt",
+            )
+            uow.document_versions.create(dv)
+            src = ReviewRunSource(
+                project_id=p.id,
+                review_run_id=rid,
+                document_id=doc.id,
+                document_version_id=dv.id,
+                ordinal=0,
+            )
+            uow.review_runs.create(ReviewRun(project_id=p.id, id=rid), [src])
+            ev = Evidence(
+                project_id=p.id,
+                review_run_id=rid,
+                document_id=doc.id,
+                document_version_id=dv.id,
+                chunk_id=uuid4(),
+                chunk_index=0,
+                text_snapshot="real",
+                reference_snapshot="ref",
+                source_type="pdf",
+            )
+            uow.evidence.create_many([ev])
+            uow.commit()
+            pid = p.id
+
+        forged = Evidence(
+            id=ev.id,
+            project_id=pid,
+            review_run_id=rid,
+            document_id=ev.document_id,
+            document_version_id=ev.document_version_id,
+            chunk_id=ev.chunk_id,
+            chunk_index=ev.chunk_index,
+            text_snapshot="forged",
+            reference_snapshot=ev.reference_snapshot,
+            source_type=ev.source_type,
+        )
+        c = _make_candidate(evidence_ids=(ev.id,))
+        catalog = RequirementCandidateCatalog(
+            candidates=(c,), project_id=pid, review_run_id=rid, evidence_sufficient=True
+        )
+        citation = CitationCatalog.from_evidence_list([ev], pid, rid)
+        svc = PersistRequirementCandidatesService(uow_factory=uow_factory)
+        with pytest.raises(ConflictError):
+            svc.execute(
+                ExtractionResult(
+                    candidate_catalog=catalog,
+                    citation_catalog=citation,
+                    canonical_evidence=(forged,),
+                    degradations=(),
+                    selected_document_version_ids=(),
+                )
+            )
+
+    def test_review_run_not_found(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        """ReviewRun 不存在 → NotFoundError。"""
+        pid, rid = uuid4(), uuid4()
+        ev = _make_evidence(pid, rid)
+        c = _make_candidate(evidence_ids=(ev.id,))
+        catalog = RequirementCandidateCatalog(
+            candidates=(c,), project_id=pid, review_run_id=rid, evidence_sufficient=True
+        )
+        citation = CitationCatalog.from_evidence_list([ev], pid, rid)
+        svc = PersistRequirementCandidatesService(uow_factory=uow_factory)
+        with pytest.raises(NotFoundError):
+            svc.execute(
+                ExtractionResult(
+                    candidate_catalog=catalog,
+                    citation_catalog=citation,
+                    canonical_evidence=(ev,),
+                    degradations=(),
+                    selected_document_version_ids=(),
+                )
+            )
