@@ -168,14 +168,15 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 
 批次计划：
 
-- [x] P5-B1：核心评审领域模型、ReviewRun 状态机、Requirement/Evidence 不可变快照与 PostgreSQL 持久化。
-  - [x] 领域枚举：ReviewRunStatus、RequirementType、RequirementStatus、RiskLevel、EvidenceRelation。
-  - [x] Domain Entity：ReviewRun（lease 仅 RUNNING 持有）、ReviewRunSource、Requirement、RequirementVersion、Evidence、RequirementVersionEvidence。
-  - [x] ReviewRun 状态机：PENDING→RUNNING→COMPLETED/FAILED/AWAITING_REVIEW、FAILED→RUNNING retry、AWAITING_REVIEW→RUNNING resume（新 lease）、stale takeover（不写 error_code）。
-  - [x] Repository Protocol + ORM Model + Migration 0003（六张新表、ReviewRun 7 CHECK、nullable origin_key 部分唯一索引）+ PostgreSQL 实现。
-  - [x] Evidence INSERT ON CONFLICT 并发幂等 + link 参数一致性校验。
-  - [x] UnitOfWork 扩展（review_runs / requirements / evidence 属性）。
-  - [x] Domain tests + Integration tests（含双 Session 并发、跨项目 FK、完整快照比较、nullable origin_key 双索引、stale takeover 语义）+ 全量回归（1257 passed）。
+- [x] P5-B1：核心评审领域模型、ReviewRun 状态机、Requirement/Evidence 不可变快照与 PostgreSQL 持久化（含三轮验收加固）。
+  - [x] 领域枚举 + Domain Entity：ReviewRun（仅 PENDING 可 create、FAILED 必须有 error_code/message、datetime timezone-aware）、ReviewRunSource、Requirement、RequirementVersion、Evidence、RequirementVersionEvidence。
+  - [x] ReviewRun 状态机 + lease 语义：AWAITING_REVIEW 释放 lease、resume 新 token、stale takeover 不写 error_code。
+  - [x] Repository create 契约：仅 PENDING + source 一致性预验证。
+  - [x] ORM + Migration 0003 完全一致（7 CHECK、nullable origin_key 双部分唯一索引、复合 FK + project_id UNIQUE）。
+  - [x] Evidence INSERT ON CONFLICT 并发安全 + link 参数校验。
+  - [x] 真并发测试：isolated_database_url + ThreadPoolExecutor + threading.Barrier（claim/append/evidence/link）。
+  - [x] ORM metadata create_all/drop_all + migration 一致性测试。
+  - [x] 全量回归：1267 passed，3 deselected（real_model），3 skipped（external）。
 
 - [ ] P5-B2：Structured Output Schemas 与 Citation Contract。
 - [ ] P5-B3：确定性 Application Review Pipeline（无 LangGraph）。

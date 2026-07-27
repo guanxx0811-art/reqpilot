@@ -297,8 +297,8 @@ class TestReviewRunClaim:
 
 
 class TestConcurrentClaim:
-    def test_two_sessions_claim_pending_only_one_succeeds(self, db_connection, db_session) -> None:
-        """两个独立 Session 竞争 PENDING claim——只有一个成功。"""
+    def test_second_claim_after_commit_raises(self, db_connection, db_session) -> None:
+        """第二个 claim 在 commit 后被拒绝（顺序测试，非并发）。"""
         uow_factory = _make_uow_factory(db_connection, db_session)
 
         with uow_factory() as uow:

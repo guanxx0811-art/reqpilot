@@ -31,6 +31,29 @@ class SqlAlchemyReviewRunRepository:
         self._session = session
 
     def create(self, run: ReviewRun, sources: Sequence[ReviewRunSource]) -> ReviewRun:
+        # 仅允许 PENDING
+        if run.status is not ReviewRunStatus.PENDING:
+            raise ValueError(f"create 只允许 PENDING 状态，实际: {run.status.value}")
+
+        # 预验证 sources
+        seen_doc_versions: set[UUID] = set()
+        seen_ordinals: set[int] = set()
+        for src in sources:
+            if src.project_id != run.project_id:
+                raise ValueError(
+                    f"source project_id ({src.project_id}) 与 run ({run.project_id}) 不一致"
+                )
+            if src.review_run_id != run.id:
+                raise ValueError(
+                    f"source review_run_id ({src.review_run_id}) 与 run ({run.id}) 不一致"
+                )
+            if src.document_version_id in seen_doc_versions:
+                raise ValueError(f"source document_version_id 重复: {src.document_version_id}")
+            seen_doc_versions.add(src.document_version_id)
+            if src.ordinal in seen_ordinals:
+                raise ValueError(f"source ordinal 重复: {src.ordinal}")
+            seen_ordinals.add(src.ordinal)
+
         record = ReviewRunRecord(
             id=run.id,
             project_id=run.project_id,

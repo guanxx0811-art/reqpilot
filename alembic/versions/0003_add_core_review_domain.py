@@ -68,7 +68,7 @@ def upgrade() -> None:
             name="review_runs_completed_at_check",
         ),
         sa.CheckConstraint(
-            "(status = 'failed' AND error_code IS NOT NULL) "
+            "(status = 'failed' AND error_code IS NOT NULL AND error_message IS NOT NULL) "
             "OR (status <> 'failed' AND error_code IS NULL AND error_message IS NULL)",
             name="review_runs_error_status_check",
         ),

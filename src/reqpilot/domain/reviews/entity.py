@@ -53,15 +53,22 @@ def validate_error_message(value: str | None) -> str | None:
     return msg
 
 
+def _assert_timezone_aware(value: datetime | None, field_name: str) -> None:
+    """如存在则必须 timezone-aware。"""
+    if value is not None and value.tzinfo is None:
+        raise ValueError(f"{field_name} 必须为 timezone-aware datetime")
+
+
 @dataclass(slots=True)
 class ReviewRun:
     """一次需求评审执行记录。
 
-    Lease 规则：
-    - 只有 RUNNING 持有 processing_token + processing_started_at。
-    - PENDING / AWAITING_REVIEW / COMPLETED / FAILED 不得持有 lease。
-    - COMPLETED 有 completed_at，无错误字段。
-    - FAILED 有 error_code/error_message，无 completed_at。
+    规则：
+    - 仅 PENDING 可创建。
+    - 仅 RUNNING 持有 processing_token + processing_started_at。
+    - COMPLETED 必须有 completed_at，无错误字段。
+    - FAILED 必须同时有 error_code 和 error_message。
+    - 非 FAILED 不得有 error code/message。
     """
 
     project_id: UUID
@@ -113,52 +120,55 @@ class ReviewRun:
                     f"{self.status.value} 状态不得持有 processing_token 或 processing_started_at"
                 )
 
-        if has_started and (
-            not isinstance(self.processing_started_at, datetime)
-            or self.processing_started_at.tzinfo is None
-        ):
-            raise ValueError("processing_started_at 必须为 timezone-aware datetime")
+        if has_started:
+            _assert_timezone_aware(self.processing_started_at, "processing_started_at")
 
         # completed_at
         if is_completed:
             if self.completed_at is None:
                 raise ValueError("COMPLETED 状态必须有 completed_at")
-            if not isinstance(self.completed_at, datetime) or self.completed_at.tzinfo is None:
-                raise ValueError("completed_at 必须为 timezone-aware datetime")
+            _assert_timezone_aware(self.completed_at, "completed_at")
         else:
             if self.completed_at is not None:
                 raise ValueError(
                     f"只有 COMPLETED 状态可以有 completed_at，当前: {self.status.value}"
                 )
 
-        if self.completed_at is not None and (
-            not isinstance(self.completed_at, datetime) or self.completed_at.tzinfo is None
-        ):
-            raise ValueError("completed_at 必须为 timezone-aware datetime")
-
         # started_at
-        if self.started_at is not None and (
-            not isinstance(self.started_at, datetime) or self.started_at.tzinfo is None
-        ):
-            raise ValueError("started_at 必须为 timezone-aware datetime")
+        _assert_timezone_aware(self.started_at, "started_at")
 
         # error fields
         if is_failed:
-            if self.error_code is not None:
-                object.__setattr__(self, "error_code", validate_error_code(self.error_code))
-            if self.error_message is not None:
-                object.__setattr__(
-                    self, "error_message", validate_error_message(self.error_message)
-                )
+            if self.error_code is None:
+                raise ValueError("FAILED 状态必须有 error_code")
+            if self.error_message is None:
+                raise ValueError("FAILED 状态必须有 error_message")
+            object.__setattr__(self, "error_code", validate_error_code(self.error_code))
+            object.__setattr__(self, "error_message", validate_error_message(self.error_message))
         else:
             if self.error_code is not None:
                 raise ValueError(f"只有 FAILED 状态可以有 error_code，当前: {self.status.value}")
             if self.error_message is not None:
                 raise ValueError(f"只有 FAILED 状态可以有 error_message，当前: {self.status.value}")
-            # COMPLETED 时确保错误字段为空
-            if is_completed:
-                object.__setattr__(self, "error_code", None)
-                object.__setattr__(self, "error_message", None)
+
+        # timezone checks
+        _assert_timezone_aware(self.created_at, "created_at")
+        _assert_timezone_aware(self.updated_at, "updated_at")
+
+    @classmethod
+    def for_create(cls, *, project_id: UUID, review_goal: str | None = None) -> ReviewRun:
+        """创建 PENDING ReviewRun 的工厂方法——仅允许 PENDING 且无 lease/错误。"""
+        return cls(
+            project_id=project_id,
+            status=ReviewRunStatus.PENDING,
+            review_goal=review_goal,
+            processing_token=None,
+            processing_started_at=None,
+            started_at=None,
+            completed_at=None,
+            error_code=None,
+            error_message=None,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,3 +200,4 @@ class ReviewRunSource:
             raise ValueError("ordinal 必须 >= 0")
         if not isinstance(self.id, UUID):
             raise ValueError("id 必须为 UUID")
+        _assert_timezone_aware(self.created_at, "created_at")

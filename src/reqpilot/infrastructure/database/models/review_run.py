@@ -69,9 +69,9 @@ class ReviewRunRecord(Base):
             "OR (status <> 'completed' AND completed_at IS NULL)",
             name="review_runs_completed_at_check",
         ),
-        # 只有 FAILED 有 error_code/error_message
+        # FAILED 必须同时有 error_code + error_message，非 FAILED 两者都 NULL
         CheckConstraint(
-            "(status = 'failed' AND error_code IS NOT NULL) "
+            "(status = 'failed' AND error_code IS NOT NULL AND error_message IS NOT NULL) "
             "OR (status <> 'failed' AND error_code IS NULL AND error_message IS NULL)",
             name="review_runs_error_status_check",
         ),
