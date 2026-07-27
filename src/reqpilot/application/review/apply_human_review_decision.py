@@ -124,10 +124,8 @@ class ApplyHumanReviewDecisionService:
                 inp.project_id, inp.workflow_execution_id
             )
             if execution is None:
-                raise NotFoundError(
-                    f"WorkflowExecution {inp.workflow_execution_id} "
-                    f"不存在或不在 AWAITING_HUMAN 状态"
-                )
+                # 行锁 miss —— 可能已有并发 winner。收敛查询已有 Decision。
+                return self._resolve_race(inp)
 
             # 5) 确认 execution.review_run_id 匹配
             if execution.review_run_id != inp.review_run_id:
@@ -178,6 +176,39 @@ class ApplyHumanReviewDecisionService:
             submission_id=inp.submission_id,
             decision=inp.decision,
             idempotent=False,
+        )
+
+    # ------------------------------------------------------------------ #
+    # 竞态收敛
+    # ------------------------------------------------------------------ #
+
+    def _resolve_race(self, inp: ApplyHumanReviewDecisionInput) -> ApplyHumanReviewDecisionResult:
+        """行锁 miss → 使用 fresh UoW 查询是否已有并发 winner。
+
+        不再次修改 ReviewRun / Execution。
+        """
+        uow = self._uow_factory()
+        with uow:
+            # A. 相同 submission_id → 幂等检查
+            existing = uow.review_decisions.get_by_submission(
+                inp.project_id, inp.review_run_id, inp.submission_id
+            )
+            if existing is not None:
+                return self._idempotent_check(inp, existing, uow)
+
+            # B. 不同 submission，但 ReviewRun 已有 Decision → 冲突
+            existing_run = uow.review_decisions.get_for_review_run(
+                inp.project_id, inp.review_run_id
+            )
+            if existing_run is not None:
+                raise ConflictError(
+                    f"ReviewRun {inp.review_run_id} 已有 Decision，"
+                    f"不允许新 submission {inp.submission_id}"
+                )
+
+        # C. 没有 Decision → 资源确实不存在
+        raise NotFoundError(
+            f"WorkflowExecution {inp.workflow_execution_id} 不存在或不在 AWAITING_HUMAN 状态"
         )
 
     # ------------------------------------------------------------------ #
