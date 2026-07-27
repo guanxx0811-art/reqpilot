@@ -14,6 +14,8 @@ from reqpilot.domain.modeling import ModelMessage, ModelMessageRole
 
 REQUIREMENT_EXTRACTION_PROMPT_VERSION = "requirement_extraction_v1"
 
+DEFAULT_REQUIREMENT_EXTRACTION_GOAL = "从所给证据中提取所有明确、可验证的需求。"
+
 _MAX_PROMPT_ITEMS = 10
 _MAX_TOTAL_CHARS = 4000
 _MAX_GOAL_CHARS = 2000
@@ -56,8 +58,6 @@ _SYSTEM_TEMPLATE = (
 # USER message
 # ------------------------------------------------------------------ #
 
-_DEFAULT_GOAL = "从所给证据中提取所有明确、可验证的需求。"
-
 
 def _build_evidence_section(items: Sequence[PromptCitation]) -> str:
     """构造 Evidence 部分：每项仅 [E{n}] + text_snapshot。"""
@@ -72,7 +72,7 @@ def _build_user_content(
     review_goal: str | None,
     prompt_items: Sequence[PromptCitation],
 ) -> str:
-    goal = _DEFAULT_GOAL if review_goal is None else review_goal.strip()
+    goal = DEFAULT_REQUIREMENT_EXTRACTION_GOAL if review_goal is None else review_goal.strip()
     parts: list[str] = [f"评审目标：{goal}", "", _build_evidence_section(prompt_items)]
     return "\n".join(parts)
 
