@@ -80,3 +80,47 @@ class ReviewRunRepository(Protocol):
     ) -> ReviewRun:
         """AWAITING_REVIEW → FAILED，不接收 worker token（lease 已释放）。"""
         ...
+
+    def renew_execution_lease(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        processing_token: UUID,
+    ) -> ReviewRun:
+        """更新 processing_started_at，延长执行租约。
+
+        仅 RUNNING + token 匹配时允许。
+        stale token → StaleProcessingConflictError。
+        非 RUNNING → IllegalStateTransitionError。
+        不改变 status/error_code/error_message。
+        """
+        ...
+
+    def fence_execution_lease(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        processing_token: UUID,
+    ) -> ReviewRun:
+        """事务内执行租约 fence——与 Requirement 持久化共享同一行锁。
+
+        语义同 renew_execution_lease：SELECT FOR UPDATE → 校验 RUNNING → 校验 token
+        → 刷新 processing_started_at。调用方负责在同一 UoW 内执行持久化。
+        """
+        ...
+
+    def ensure_awaiting_review(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        processing_token: UUID,
+    ) -> ReviewRun:
+        """原子确保 AWAITING_REVIEW 状态（application 层幂等语义）。
+
+        SELECT FOR UPDATE 内：
+        - RUNNING + token 匹配 → 转为 AWAITING_REVIEW，清除 lease。
+        - RUNNING + token 不匹配 → StaleProcessingConflictError。
+        - 已是 AWAITING_REVIEW → 直接返回（目标已达成，不要求 token 仍有效）。
+        - 其他状态 → IllegalStateTransitionError。
+        """
+        ...

@@ -346,3 +346,194 @@ class TestConcurrentClaim:
             assert final is not None
             assert final.status is ReviewRunStatus.RUNNING
             assert final.processing_token in (token1, token2)
+
+
+# ------------------------------------------------------------------ #
+# P5-B3e: 执行租约管理
+# ------------------------------------------------------------------ #
+
+
+class TestRenewExecutionLease:
+    def test_renew_running_matching_token(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        with uow_factory() as uow:
+            p = _seed_project(uow)
+            run = uow.review_runs.create(ReviewRun(project_id=p.id), [])
+            uow.commit()
+            token = uuid4()
+            claimed = uow.review_runs.claim_for_execution(p.id, run.id, token, _stale_before())
+            uow.commit()
+            old_started = claimed.processing_started_at
+            renewed = uow.review_runs.renew_execution_lease(p.id, run.id, token)
+            uow.commit()
+            assert renewed.status is ReviewRunStatus.RUNNING
+            assert renewed.processing_token == token
+            assert renewed.processing_started_at is not None
+            assert renewed.processing_started_at >= old_started
+
+    def test_renew_not_running_raises(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        with uow_factory() as uow:
+            p = _seed_project(uow)
+            run = uow.review_runs.create(ReviewRun(project_id=p.id), [])
+            uow.commit()
+            with pytest.raises(IllegalStateTransitionError):
+                uow.review_runs.renew_execution_lease(p.id, run.id, uuid4())
+
+    def test_renew_stale_token_raises(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        with uow_factory() as uow:
+            p = _seed_project(uow)
+            run = uow.review_runs.create(ReviewRun(project_id=p.id), [])
+            uow.commit()
+            token = uuid4()
+            uow.review_runs.claim_for_execution(p.id, run.id, token, _stale_before())
+            uow.commit()
+            with pytest.raises(StaleProcessingConflictError):
+                uow.review_runs.renew_execution_lease(p.id, run.id, uuid4())
+
+    def test_renew_updates_started_at_not_status_or_error(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        with uow_factory() as uow:
+            p = _seed_project(uow)
+            run = uow.review_runs.create(ReviewRun(project_id=p.id), [])
+            uow.commit()
+            token = uuid4()
+            uow.review_runs.claim_for_execution(p.id, run.id, token, _stale_before())
+            uow.commit()
+            renewed = uow.review_runs.renew_execution_lease(p.id, run.id, token)
+            uow.commit()
+            assert renewed.error_code is None
+            assert renewed.error_message is None
+
+
+class TestFenceExecutionLease:
+    def test_fence_running_matching_token(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        with uow_factory() as uow:
+            p = _seed_project(uow)
+            run = uow.review_runs.create(ReviewRun(project_id=p.id), [])
+            uow.commit()
+            token = uuid4()
+            uow.review_runs.claim_for_execution(p.id, run.id, token, _stale_before())
+            uow.commit()
+            fenced = uow.review_runs.fence_execution_lease(p.id, run.id, token)
+            uow.commit()
+            assert fenced.status is ReviewRunStatus.RUNNING
+            assert fenced.processing_token == token
+
+    def test_fence_stale_token_raises(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        with uow_factory() as uow:
+            p = _seed_project(uow)
+            run = uow.review_runs.create(ReviewRun(project_id=p.id), [])
+            uow.commit()
+            token = uuid4()
+            uow.review_runs.claim_for_execution(p.id, run.id, token, _stale_before())
+            uow.commit()
+            with pytest.raises(StaleProcessingConflictError):
+                uow.review_runs.fence_execution_lease(p.id, run.id, uuid4())
+
+    def test_fence_not_running_raises(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        with uow_factory() as uow:
+            p = _seed_project(uow)
+            run = uow.review_runs.create(ReviewRun(project_id=p.id), [])
+            uow.commit()
+            with pytest.raises(IllegalStateTransitionError):
+                uow.review_runs.fence_execution_lease(p.id, run.id, uuid4())
+
+
+class TestEnsureAwaitingReview:
+    def test_ensure_running_matching_token(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        with uow_factory() as uow:
+            p = _seed_project(uow)
+            run = uow.review_runs.create(ReviewRun(project_id=p.id), [])
+            uow.commit()
+            token = uuid4()
+            uow.review_runs.claim_for_execution(p.id, run.id, token, _stale_before())
+            uow.commit()
+            result = uow.review_runs.ensure_awaiting_review(p.id, run.id, token)
+            uow.commit()
+            assert result.status is ReviewRunStatus.AWAITING_REVIEW
+            assert result.processing_token is None
+            assert result.processing_started_at is None
+
+    def test_ensure_already_awaiting_idempotent(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        with uow_factory() as uow:
+            p = _seed_project(uow)
+            run = uow.review_runs.create(ReviewRun(project_id=p.id), [])
+            uow.commit()
+            token = uuid4()
+            uow.review_runs.claim_for_execution(p.id, run.id, token, _stale_before())
+            uow.commit()
+            uow.review_runs.mark_awaiting_review(p.id, run.id, token)
+            uow.commit()
+            # token 已清除，但 ensure 应对 AWAITING_REVIEW 幂等
+            result = uow.review_runs.ensure_awaiting_review(p.id, run.id, token)
+            uow.commit()
+            assert result.status is ReviewRunStatus.AWAITING_REVIEW
+
+    def test_ensure_running_mismatch_token_raises(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        with uow_factory() as uow:
+            p = _seed_project(uow)
+            run = uow.review_runs.create(ReviewRun(project_id=p.id), [])
+            uow.commit()
+            token = uuid4()
+            uow.review_runs.claim_for_execution(p.id, run.id, token, _stale_before())
+            uow.commit()
+            with pytest.raises(StaleProcessingConflictError):
+                uow.review_runs.ensure_awaiting_review(p.id, run.id, uuid4())
+
+    def test_ensure_completed_raises(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        with uow_factory() as uow:
+            p = _seed_project(uow)
+            run = uow.review_runs.create(ReviewRun(project_id=p.id), [])
+            uow.commit()
+            token = uuid4()
+            uow.review_runs.claim_for_execution(p.id, run.id, token, _stale_before())
+            uow.commit()
+            uow.review_runs.complete(p.id, run.id, token)
+            uow.commit()
+            with pytest.raises(IllegalStateTransitionError):
+                uow.review_runs.ensure_awaiting_review(p.id, run.id, uuid4())
+
+    def test_ensure_failed_raises(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        with uow_factory() as uow:
+            p = _seed_project(uow)
+            run = uow.review_runs.create(ReviewRun(project_id=p.id), [])
+            uow.commit()
+            token = uuid4()
+            uow.review_runs.claim_for_execution(p.id, run.id, token, _stale_before())
+            uow.commit()
+            uow.review_runs.fail_execution(p.id, run.id, token, "test_err", "test")
+            uow.commit()
+            with pytest.raises(IllegalStateTransitionError):
+                uow.review_runs.ensure_awaiting_review(p.id, run.id, uuid4())
+
+    def test_ensure_pending_raises(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        with uow_factory() as uow:
+            p = _seed_project(uow)
+            run = uow.review_runs.create(ReviewRun(project_id=p.id), [])
+            uow.commit()
+            with pytest.raises(IllegalStateTransitionError):
+                uow.review_runs.ensure_awaiting_review(p.id, run.id, uuid4())

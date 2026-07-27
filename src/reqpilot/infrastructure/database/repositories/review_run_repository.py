@@ -246,6 +246,73 @@ class SqlAlchemyReviewRunRepository:
         return _review_run_to_entity(record)
 
     # ------------------------------------------------------------------ #
+    # 执行租约管理
+    # ------------------------------------------------------------------ #
+
+    def renew_execution_lease(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        processing_token: UUID,
+    ) -> ReviewRun:
+        """更新 processing_started_at，延长执行租约。"""
+        record = self._get_for_update(project_id, review_run_id)
+        current = ReviewRunStatus(record.status)
+        if current is not ReviewRunStatus.RUNNING:
+            raise IllegalStateTransitionError(
+                f"renew 仅允许 RUNNING，当前: {record.status}"
+            )
+        _assert_token(record, processing_token)
+        record.processing_started_at = datetime.now(UTC)
+        self._session.flush()
+        return _review_run_to_entity(record)
+
+    def fence_execution_lease(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        processing_token: UUID,
+    ) -> ReviewRun:
+        """事务内执行租约 fence。同 renew，但语义上用于与持久化共享行锁。"""
+        record = self._get_for_update(project_id, review_run_id)
+        current = ReviewRunStatus(record.status)
+        if current is not ReviewRunStatus.RUNNING:
+            raise IllegalStateTransitionError(
+                f"fence 仅允许 RUNNING，当前: {record.status}"
+            )
+        _assert_token(record, processing_token)
+        record.processing_started_at = datetime.now(UTC)
+        self._session.flush()
+        return _review_run_to_entity(record)
+
+    def ensure_awaiting_review(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        processing_token: UUID,
+    ) -> ReviewRun:
+        """原子确保 AWAITING_REVIEW 状态——application 层幂等。"""
+        record = self._get_for_update(project_id, review_run_id)
+        current = ReviewRunStatus(record.status)
+
+        if current is ReviewRunStatus.AWAITING_REVIEW:
+            # 目标状态已达成，幂等返回
+            return _review_run_to_entity(record)
+
+        if current is ReviewRunStatus.RUNNING:
+            _assert_token(record, processing_token)
+            assert_review_run_transition(current, ReviewRunStatus.AWAITING_REVIEW)
+            record.status = ReviewRunStatus.AWAITING_REVIEW.value
+            record.processing_token = None
+            record.processing_started_at = None
+            self._session.flush()
+            return _review_run_to_entity(record)
+
+        raise IllegalStateTransitionError(
+            f"ensure_awaiting_review 不允许从 {record.status} 转换"
+        )
+
+    # ------------------------------------------------------------------ #
     # 内部辅助
     # ------------------------------------------------------------------ #
 
