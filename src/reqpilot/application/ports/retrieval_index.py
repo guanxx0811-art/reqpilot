@@ -21,11 +21,11 @@ class RetrievalIndex(Protocol):
         query_vector: list[float],
         limit: int,
         *,
-        document_version_ids: tuple[UUID, ...] | None = None,
+        document_version_ids: tuple[UUID, ...] = (),
     ) -> list[ScoredChunk]:
         """按 project_id 过滤的稠密向量检索。
 
-        document_version_ids 为 None 或空时不做版本限制（project-wide）。
+        document_version_ids 为空时不做版本限制（project-wide）。
         """
         ...
 
@@ -35,10 +35,10 @@ class RetrievalIndex(Protocol):
         query_vector: SparseVector,
         limit: int,
         *,
-        document_version_ids: tuple[UUID, ...] | None = None,
+        document_version_ids: tuple[UUID, ...] = (),
     ) -> list[ScoredChunk]:
         """按 project_id 过滤的稀疏向量（BM25）检索。
 
-        document_version_ids 为 None 或空时不做版本限制（project-wide）。
+        document_version_ids 为空时不做版本限制（project-wide）。
         """
         ...

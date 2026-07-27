@@ -224,7 +224,7 @@ class QdrantChunkIndex:
         query_vector: list[float],
         limit: int,
         *,
-        document_version_ids: tuple[UUID, ...] | None = None,
+        document_version_ids: tuple[UUID, ...] = (),
     ) -> list[ScoredChunk]:
         """按 project_id 过滤的稠密向量检索。
 
@@ -250,7 +250,7 @@ class QdrantChunkIndex:
         query_vector: SparseVector,
         limit: int,
         *,
-        document_version_ids: tuple[UUID, ...] | None = None,
+        document_version_ids: tuple[UUID, ...] = (),
     ) -> list[ScoredChunk]:
         """按 project_id 过滤的稀疏向量（BM25）检索。
 
@@ -277,7 +277,7 @@ class QdrantChunkIndex:
     def _build_search_filter(
         self,
         project_id: UUID,
-        document_version_ids: tuple[UUID, ...] | None,
+        document_version_ids: tuple[UUID, ...],
     ) -> Filter:
         """构造检索 filter：始终按 project_id 过滤。
 

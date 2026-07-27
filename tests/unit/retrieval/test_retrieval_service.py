@@ -84,7 +84,7 @@ class _FakeRetrievalIndex:
         query_vector: list[float],
         limit: int,
         *,
-        document_version_ids: tuple[UUID, ...] | None = None,
+        document_version_ids: tuple[UUID, ...] = (),
     ) -> list[ScoredChunk]:
         self.dense_calls.append((project_id, query_vector, limit, document_version_ids))
         if self._dense_fail:
@@ -97,7 +97,7 @@ class _FakeRetrievalIndex:
         query_vector: SparseVector,
         limit: int,
         *,
-        document_version_ids: tuple[UUID, ...] | None = None,
+        document_version_ids: tuple[UUID, ...] = (),
     ) -> list[ScoredChunk]:
         self.sparse_calls.append((project_id, query_vector, limit, document_version_ids))
         if self._sparse_fail:

@@ -6,12 +6,13 @@
 from __future__ import annotations
 
 import math
+from uuid import UUID
 
 from reqpilot.application.ports.embedding_gateway import EmbeddingGateway
 from reqpilot.application.ports.retrieval_index import RetrievalIndex
 from reqpilot.application.ports.sparse_encoder import SparseEncoder
 from reqpilot.application.retrieval.fusion import reciprocal_rank_fusion
-from reqpilot.domain.errors import EmbeddingError
+from reqpilot.domain.errors import EmbeddingError, RetrievalSchemaError
 from reqpilot.domain.retrieval import RetrievalQuery, ScoredChunk
 
 DEFAULT_CANDIDATE_MULTIPLIER = 3
@@ -73,12 +74,15 @@ class RetrievalService:
         )
 
         # 4. dense search
-        doc_ids = query.document_version_ids if query.document_version_ids else None
         dense_results = self._retrieval_index.dense_search(
             query.project_id,
             dense_vecs[0],
             candidate_limit,
-            document_version_ids=doc_ids,
+            document_version_ids=query.document_version_ids,
+        )
+        # fusion 前校验——dense 返回的每个 chunk 必须在 scope 内
+        _validate_scope_compliance(
+            dense_results, query.project_id, query.document_version_ids, "dense"
         )
 
         # 5. sparse search（空 sparse vector 时跳过）
@@ -88,7 +92,11 @@ class RetrievalService:
                 query.project_id,
                 sparse_qv,
                 candidate_limit,
-                document_version_ids=doc_ids,
+                document_version_ids=query.document_version_ids,
+            )
+            # fusion 前校验——sparse 返回的每个 chunk 必须在 scope 内
+            _validate_scope_compliance(
+                sparse_results, query.project_id, query.document_version_ids, "sparse"
             )
 
         # 6. RRF 融合
@@ -98,3 +106,22 @@ class RetrievalService:
             rrf_k=self._rrf_k,
             limit=query.limit,
         )
+
+
+def _validate_scope_compliance(
+    results: list[ScoredChunk],
+    project_id: UUID,
+    document_version_ids: tuple[UUID, ...],
+    source: str,
+) -> None:
+    """fusion 前防线——验证每个 chunk 的 project_id 和 scope。
+
+    失败时 fail-closed：不静默删除、不返回部分结果。
+    错误消息不包含 text 或 source_metadata。
+    """
+    version_set = set(document_version_ids) if document_version_ids else None
+    for sc in results:
+        if sc.project_id != project_id:
+            raise RetrievalSchemaError(f"{source} 检索返回跨项目 chunk: chunk_id={sc.chunk_id}")
+        if version_set is not None and sc.document_version_id not in version_set:
+            raise RetrievalSchemaError(f"{source} 检索返回 scope 外 chunk: chunk_id={sc.chunk_id}")

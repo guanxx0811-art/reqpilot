@@ -185,7 +185,7 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
   - [x] AI contract tests 49 + static typing 1 + 全量回归 1315 passed。
 - [-] P5-B3：确定性 Application Review Pipeline（无 LangGraph）。
   - [x] P5-B3a：Prompt Builder（`bef2165`）。纯函数、E handle + text 展示、reference_snapshot 不进模型、UUID 防泄漏。
-  - [ ] P5-B3b：PrepareReviewEvidenceService 与 Retrieval scope。
+  - [x] P5-B3b：Retrieval Document-Version Scope（`4397998`）。RetrievalQuery 增加 `document_version_ids`、Qdrant 服务端 `MatchAny` 过滤、RetrievalService fusion 前防线、Orchestrated 最终防线。
   - [ ] P5-B3c：ExtractRequirementCandidatesService。
   - [ ] P5-B3d：PersistRequirementCandidatesService。
   - [ ] P5-B3e：Integrated flow 与文档封板。
