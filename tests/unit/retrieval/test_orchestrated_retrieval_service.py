@@ -314,3 +314,188 @@ def test_degradations_preserve_occurrence_order() -> None:
     result = svc.search(query)
     assert result.degradations[0] == DegradationCode.QUERY_REWRITE_TRANSIENT_FAILURE
     assert result.degradations[1] == DegradationCode.RERANK_TRANSIENT_FAILURE
+
+
+# ==================================================================
+# Scope propagation tests
+# ==================================================================
+
+
+def _build_with_index(
+    *,
+    rewrite_result: str | None = None,
+    rerank_scores: list[float] | None = None,
+    retrieval_results: list[ScoredChunk] | None = None,
+) -> tuple[OrchestratedRetrievalService, _FakeRetrievalIndex]:
+    rw_gw = FakeQueryRewriteGateway(result=rewrite_result)
+    rr_gw = FakeRerankGateway(scores=rerank_scores)
+    idx = _FakeRetrievalIndex(results=retrieval_results)
+    retrieval_svc = RetrievalService(
+        embedding_gateway=_FakeEmbedding(),
+        sparse_encoder=_FakeSparseEncoder(),
+        retrieval_index=idx,
+    )
+    svc = OrchestratedRetrievalService(
+        query_rewriter=QueryRewriter(rw_gw),
+        retrieval_service=retrieval_svc,
+        rerank_service=RerankService(rr_gw),
+        evidence_selector=EvidenceSelector(),
+    )
+    return svc, idx
+
+
+def _make_scored(cid, pid, vid=None, text="hello") -> ScoredChunk:
+    vid = vid or uuid4()
+    return ScoredChunk(
+        project_id=pid,
+        document_id=uuid4(),
+        document_version_id=vid,
+        chunk_id=cid,
+        chunk_index=0,
+        text=text,
+        source_type="pdf",
+        char_count=len(text),
+        score=0.9,
+    )
+
+
+def test_scope_rewrite_success_preserved() -> None:
+    pid, v1, v2 = uuid4(), uuid4(), uuid4()
+    sc = _make_scored(uuid4(), pid, v1)
+    svc, idx = _build_with_index(rewrite_result="rewritten", retrieval_results=[sc])
+    q = RetrievalQuery(project_id=pid, text="original", document_version_ids=(v1, v2))
+    svc.search(q)
+    doc_ids = idx.dense_calls[0][3]
+    assert doc_ids == (v1, v2)
+
+
+def test_scope_rewrite_transient_fallback_preserved() -> None:
+    pid, v1 = uuid4(), uuid4()
+    sc = _make_scored(uuid4(), pid, v1)
+    rw_gw = FakeQueryRewriteGateway(fail_transient=True)
+    rr_gw = FakeRerankGateway()
+    idx = _FakeRetrievalIndex(results=[sc])
+    svc = OrchestratedRetrievalService(
+        query_rewriter=QueryRewriter(rw_gw),
+        retrieval_service=RetrievalService(
+            embedding_gateway=_FakeEmbedding(),
+            sparse_encoder=_FakeSparseEncoder(),
+            retrieval_index=idx,
+        ),
+        rerank_service=RerankService(rr_gw),
+        evidence_selector=EvidenceSelector(),
+    )
+    q = RetrievalQuery(project_id=pid, text="orig", document_version_ids=(v1,))
+    svc.search(q)
+    assert idx.dense_calls[0][3] == (v1,)
+
+
+def test_scope_rewrite_invalid_output_fallback_preserved() -> None:
+    pid, v1 = uuid4(), uuid4()
+    sc = _make_scored(uuid4(), pid, v1)
+    rw_gw = FakeQueryRewriteGateway(fail_invalid_output=True)
+    rr_gw = FakeRerankGateway()
+    idx = _FakeRetrievalIndex(results=[sc])
+    svc = OrchestratedRetrievalService(
+        query_rewriter=QueryRewriter(rw_gw),
+        retrieval_service=RetrievalService(
+            embedding_gateway=_FakeEmbedding(),
+            sparse_encoder=_FakeSparseEncoder(),
+            retrieval_index=idx,
+        ),
+        rerank_service=RerankService(rr_gw),
+        evidence_selector=EvidenceSelector(),
+    )
+    q = RetrievalQuery(project_id=pid, text="orig", document_version_ids=(v1,))
+    svc.search(q)
+    assert idx.dense_calls[0][3] == (v1,)
+
+
+def test_scope_empty_retrieval_no_rerank_called() -> None:
+    pid, v1 = uuid4(), uuid4()
+    svc, idx = _build_with_index(retrieval_results=[])
+    q = RetrievalQuery(project_id=pid, text="q", document_version_ids=(v1,))
+    result = svc.search(q)
+    assert result.evidence == ()
+    assert idx.dense_calls[0][3] == (v1,)
+
+
+def test_scope_rerank_success_chunks_in_scope() -> None:
+    pid, v1, v2 = uuid4(), uuid4(), uuid4()
+    sc1 = _make_scored(uuid4(), pid, v1)
+    sc2 = _make_scored(uuid4(), pid, v2)
+    svc, idx = _build_with_index(
+        rewrite_result="rw", rerank_scores=[1.0, 0.5], retrieval_results=[sc1, sc2]
+    )
+    q = RetrievalQuery(project_id=pid, text="q", document_version_ids=(v1, v2))
+    result = svc.search(q)
+    assert idx.dense_calls[0][3] == (v1, v2)
+    for ev in result.evidence:
+        assert ev.chunk.document_version_id in (v1, v2)
+
+
+def test_scope_rerank_transient_fallback_chunks_in_scope() -> None:
+    pid, v1 = uuid4(), uuid4()
+    sc = _make_scored(uuid4(), pid, v1)
+    rw_gw = FakeQueryRewriteGateway(result="rw")
+    rr_gw = FakeRerankGateway(fail_transient=True)
+    idx = _FakeRetrievalIndex(results=[sc])
+    svc = OrchestratedRetrievalService(
+        query_rewriter=QueryRewriter(rw_gw),
+        retrieval_service=RetrievalService(
+            embedding_gateway=_FakeEmbedding(),
+            sparse_encoder=_FakeSparseEncoder(),
+            retrieval_index=idx,
+        ),
+        rerank_service=RerankService(rr_gw),
+        evidence_selector=EvidenceSelector(),
+    )
+    q = RetrievalQuery(project_id=pid, text="q", document_version_ids=(v1,))
+    result = svc.search(q)
+    for ev in result.evidence:
+        assert ev.chunk.document_version_id == v1
+
+
+def test_scope_final_guard_out_of_version_fail_closed() -> None:
+    """scope 外 chunk 在 RetrievalService fusion 前防线被拒绝（双层防线第一层）。"""
+    pid, v_allowed = uuid4(), uuid4()
+    rogue = _make_scored(uuid4(), pid, uuid4())
+    svc, _ = _build_with_index(retrieval_results=[rogue])
+    q = RetrievalQuery(project_id=pid, text="q", document_version_ids=(v_allowed,))
+    from reqpilot.domain.errors import RetrievalSchemaError
+
+    with pytest.raises(RetrievalSchemaError):
+        svc.search(q)
+
+
+def test_scope_final_guard_cross_project_fail_closed() -> None:
+    """跨 project chunk 在 RetrievalService fusion 前防线被拒绝。"""
+    pid = uuid4()
+    rogue = _make_scored(uuid4(), uuid4())
+    svc, _ = _build_with_index(retrieval_results=[rogue])
+    q = RetrievalQuery(project_id=pid, text="q")
+    from reqpilot.domain.errors import RetrievalSchemaError
+
+    with pytest.raises(RetrievalSchemaError):
+        svc.search(q)
+
+
+def test_query_rewriter_only_receives_text() -> None:
+    pid, v1 = uuid4(), uuid4()
+    sc = _make_scored(uuid4(), pid, v1)
+    rw_gw = FakeQueryRewriteGateway(result="rw")
+    rr_gw = FakeRerankGateway()
+    idx = _FakeRetrievalIndex(results=[sc])
+    svc = OrchestratedRetrievalService(
+        query_rewriter=QueryRewriter(rw_gw),
+        retrieval_service=RetrievalService(
+            embedding_gateway=_FakeEmbedding(),
+            sparse_encoder=_FakeSparseEncoder(),
+            retrieval_index=idx,
+        ),
+        rerank_service=RerankService(rr_gw),
+        evidence_selector=EvidenceSelector(),
+    )
+    q = RetrievalQuery(project_id=pid, text="query text only", document_version_ids=(v1,))
+    svc.search(q)
+    assert rw_gw.calls == ["query text only"]

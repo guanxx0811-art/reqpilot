@@ -269,10 +269,21 @@ Phase 5 P5-B2 已建立 provider-neutral application AI contract（`src/reqpilot
 - Prompt version：`"requirement_extraction_v1"`（稳定代码常量）。
 - 不复制 JSON Schema——Schema 由 `ModelGateway.output_schema` 提供。
 
+### Retrieval Document-Version Scope（P5-B3b 已完成）
+
+- `RetrievalQuery` 新增 `document_version_ids: tuple[UUID, ...] = ()`。空 tuple = project-wide。
+- `RetrievalIndex.dense_search/sparse_search` 统一接收 `document_version_ids` keyword。
+- Qdrant 使用服务端 `project_id`（MatchValue）+ `document_version_id`（MatchAny）过滤。
+  - Payload key: `"project_id"` / `"document_version_id"`，值类型: `str(UUID)`。
+- `RetrievalService` 在 RRF fusion 前分别校验 dense/sparse 返回结果（project + version scope），fail-closed。
+- `OrchestratedRetrievalService` 保留最终 project/version guard。rewrite/rerank success 与 fallback 均保留 scope。
+- QueryRewriter 不接收 document IDs。Rerank/EvidenceSelector 只消费已过滤 chunks。
+- ReviewRunSource 到 document_version_ids 的映射尚未实现（待 P5-B3c PrepareReviewEvidenceService）。
+
 ### 尚未实现
 
-- 真实 ModelGateway invocation（P5-B3c）。
-- Retrieval scope / Evidence preparation（P5-B3b）。
+- PrepareReviewEvidenceService + ReviewRunSource scope mapping（P5-B3c）。
+- ModelGateway extraction service（P5-B3c）。
 - Persistence pipeline（P5-B3d）。
 - LangGraph workflow（P5-B4）。
 
