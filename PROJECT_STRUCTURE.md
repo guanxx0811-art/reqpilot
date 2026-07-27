@@ -65,6 +65,11 @@ reqpilot/
 │       │   ├── prompts/
 │       │   ├── schemas/
 │       │   └── tools/
+│       ├── ai/                 # Phase 5 P5-B2 AI 输出契约
+│       │   ├── schemas.py
+│       │   ├── citation_mapping.py
+│       │   ├── candidate_mapping.py
+│       │   └── errors.py
 │       └── infrastructure/
 │           ├── database/
 │           ├── vector/
@@ -73,7 +78,10 @@ reqpilot/
 │           └── observability/
 ├── tests/
 │   ├── unit/
+│   │   └── ai/              # Phase 5 P5-B2 AI contract tests
 │   ├── integration/
+│   ├── static_typing/
+│   │   └── test_ai_sequenced_gateway_stub.py
 │   └── e2e/
 ├── evals/
 │   ├── datasets/

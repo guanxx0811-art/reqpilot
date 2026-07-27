@@ -34,6 +34,66 @@ def _make_evidence(project_id, review_run_id, chunk_id=None, text="ev") -> Evide
     )
 
 
+class TestDirectConstructorStrictBool:
+    pid = uuid4()
+    rid = uuid4()
+
+    @pytest.mark.parametrize(
+        "bad_value",
+        ["true", "false", 1, 0, 1.0, 0.0, None, object()],
+    )
+    def test_non_bool_evidence_sufficient_rejected(self, bad_value: object) -> None:
+        with pytest.raises(ValueError, match="必须为 bool"):
+            RequirementCandidateCatalog(
+                candidates=(),
+                project_id=self.pid,
+                review_run_id=self.rid,
+                evidence_sufficient=bad_value,  # type: ignore[arg-type]
+            )
+
+    def test_true_with_empty_candidates_legal(self) -> None:
+        catalog = RequirementCandidateCatalog(
+            candidates=(),
+            project_id=self.pid,
+            review_run_id=self.rid,
+            evidence_sufficient=True,
+        )
+        assert len(catalog) == 0
+        assert catalog.evidence_sufficient is True
+        assert catalog.insufficient_evidence_reason is None
+
+    def test_false_legal(self) -> None:
+        catalog = RequirementCandidateCatalog(
+            candidates=(),
+            project_id=self.pid,
+            review_run_id=self.rid,
+            evidence_sufficient=False,
+            insufficient_evidence_reason="原文模糊",
+        )
+        assert len(catalog) == 0
+        assert catalog.evidence_sufficient is False
+
+    def test_false_blank_reason_rejected(self) -> None:
+        with pytest.raises(ValueError):
+            RequirementCandidateCatalog(
+                candidates=(),
+                project_id=self.pid,
+                review_run_id=self.rid,
+                evidence_sufficient=False,
+                insufficient_evidence_reason="   ",
+            )
+
+    def test_true_with_reason_rejected(self) -> None:
+        with pytest.raises(ValueError):
+            RequirementCandidateCatalog(
+                candidates=(),
+                project_id=self.pid,
+                review_run_id=self.rid,
+                evidence_sufficient=True,
+                insufficient_evidence_reason="should not be here",
+            )
+
+
 class TestCandidateMapper:
     def test_from_output_sufficient(self) -> None:
         pid = uuid4()

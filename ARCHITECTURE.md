@@ -235,9 +235,39 @@ LangGraph Node (Phase 5)
 
 其中 `fast`、`standard` 和 `reasoning` 全部映射到 `glm-5.2`，通过 Thinking、reasoning effort、超时和输出预算区分。`embedding` 使用 `embedding-3`，`rerank` 使用 `rerank-pro`。
 
-## 9. 文档模态边界
+## 9. AI 输出契约
 
-GLM-5.2 是文本模型。文件解析流程负责从 PDF、DOCX、PPTX 和 XLSX 中提取文本、表格和定位信息。
+Phase 5 P5-B2 已建立 provider-neutral application AI contract（`src/reqpilot/application/ai/`）。
+
+### 模型输出 Schema
+
+- `RequirementExtractionOutput`：需求提取的模型输出，evidence sufficiency 位于顶层（`StrictBool`）。
+  - `evidence_sufficient=true`：每个 candidate 必须至少引用一个 E handle。
+  - `evidence_sufficient=false`：candidates 必须为空，reason 非空。这是合法业务结果，不是错误。
+- Issue taxonomy（`ReviewIssueItem`）延后到 P5-B3/P5-B4。
+
+### Citation Mapping
+
+- `CitationCatalog`：按 Evidence 输入顺序分配 E1..En handle。
+- `CitationBinding`：仅含 handle + evidence_id/project_id/review_run_id（不含文本）。
+- `PromptCitation`：含 text_snapshot/reference_snapshot 但 `repr=False`。
+- Citation 全部解析成功后才分配 R handles。
+
+### Candidate Mapping
+
+- `RequirementCandidateCatalog`：project_id/review_run_id 从 CitationCatalog 派生，不可覆盖。
+- R1..Rn handles 由系统连续分配，canonical JSON SHA-256 fingerprint 去重。
+- Candidate 不生成数据库 UUID、project_id 或 origin_key。
+
+### 尚未实现
+
+- Prompt builder 和真实 ModelGateway invocation（P5-B3）。
+- Retrieval/model/persistence pipeline（P5-B3）。
+- LangGraph workflow（P5-B4）。
+
+## 10. 文档模态边界
+
+（原 §9）GLM-5.2 是文本模型。文件解析流程负责从 PDF、DOCX、PPTX 和 XLSX 中提取文本、表格和定位信息。
 
 - 可提取文本的文档进入正常流程。
 - 扫描 PDF 和纯图片页面标记为 `needs_ocr`。
@@ -245,7 +275,7 @@ GLM-5.2 是文本模型。文件解析流程负责从 PDF、DOCX、PPTX 和 XLSX
 - 没有可靠文本的页面不得生成正式业务结论。
 - MVP 不承诺图表、流程图和截图的视觉语义理解。
 
-## 10. 持久化和恢复
+## 11. 持久化和恢复
 
 - LangGraph 使用 PostgreSQL Checkpointer。
 - 每个 ReviewRun 使用独立 `thread_id`。
@@ -254,7 +284,7 @@ GLM-5.2 是文本模型。文件解析流程负责从 PDF、DOCX、PPTX 和 XLSX
 - 节点重试必须幂等。
 - 已保存的正式 Requirement 不得重复创建。
 
-## 11. 可观测性
+## 12. 可观测性
 
 每次节点执行记录：
 
@@ -275,7 +305,7 @@ GLM-5.2 是文本模型。文件解析流程负责从 PDF、DOCX、PPTX 和 XLSX
 
 MVP Phase 4 已实现脱敏结构化日志（event/status 分离，不含消息/content/key）。ModelCall 数据库表待 Phase 5。
 
-## 12. 本地部署
+## 13. 本地部署
 
 Docker Compose 服务：
 
@@ -286,7 +316,7 @@ Docker Compose 服务：
 
 开发阶段可以只用 Docker 启动基础设施，API 和 Web 分别本地启动。
 
-## 13. 明确不采用
+## 14. 明确不采用
 
 MVP 不采用微服务、消息队列、Celery、Kubernetes、Multi-Agent、Fine-tuning、独立 API Gateway、事件溯源和 CQRS。
 

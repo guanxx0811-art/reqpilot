@@ -406,6 +406,38 @@ B6 已完成，Phase 2 收尾完毕：
 - 尚未实现：Issue/Decision/ActionItem 实体表、ModelCall 持久化、LangGraph/checkpointer 依赖、structured output schema、prompt、API route、background task、真实模型调用。
 - 未新增依赖或 uv.lock 变更。
 
+## Phase 5 P5-B2 完成状态（结构化评审契约）
+
+P5-B1 最终基线：`0031e35`。
+P5-B2 commits：
+- `c727ad7 feat: 建立 Phase 5 结构化评审契约`
+- `cd66063 fix: 强化 Phase 5 结构化评审契约`
+- `7f1ff68 fix: 完成 P5-B2 最终验收`
+- `0ef6c32 chore: P5-B2 封板收尾`
+
+### 已实现
+
+- **Pydantic 输出 Schema**：`RequirementExtractionOutput`（顶层 `evidence_sufficient` StrictBool、sufficient candidate 必填 citation、insufficient reason 空白拒绝）。`RequirementCandidateSchema`（严格 `RequirementType`/`RiskLevel` enum、confidence 拒绝 bool/NaN/inf）。
+- **CitationCatalog**：E1..En handle 分配、`CitationBinding`（仅 ID）/`PromptCitation`（`repr=False`）、handle 对齐 + 连续性 + handle 一一对应验证。从 `Evidence` 列表直接构建。
+- **RequirementCandidateCatalog**：`from_output()` 唯一入口——project_id/review_run_id 从 `CitationCatalog` 派生。R1..Rn handle 系统分配。canonical JSON SHA-256 fingerprint 完全相同重复拒绝。直接构造 full invariant（strict bool、handle 连续性、citations/evidence 非空）。
+- **HandledRequirementCandidate**：不含 UUID、project_id、origin_key。
+- **ModelGateway contract**：`_SequencedGatewayStub` 多 Schema 测试（`RequirementExtractionOutput` + `_SecondaryOutput`）。Static typing contract（`tests/static_typing/test_ai_sequenced_gateway_stub.py`）。
+- **测试**：AI schemas + citation mapping + candidate mapping + ModelGateway contract + strict bool direct constructor 参数化测试。
+
+### 明确延后
+
+- `ReviewIssueItem` / `ReviewIssueAnalysisOutput`（Issue taxonomy 待 P5-B3/P5-B4 节点设计）。
+- Prompt builder（P5-B3）。
+- Production ModelGateway invocation（P5-B3）。
+- Retrieval/model/persistence pipeline（P5-B3）。
+- LangGraph workflow（P5-B4）。
+- API route / background task / 新 migration（P5-B4/B5）。
+
+### 未运行
+
+- 真实模型调用。
+- 未新增依赖或 uv.lock 变更。
+
 ## 不可变架构约束
 
 - `apps/web` 只负责界面与 API 调用，不直接调用模型、Qdrant 或数据库。
