@@ -117,7 +117,7 @@ class TestPromptItems:
             )
 
     def test_duplicate_handle_rejected(self) -> None:
-        with pytest.raises(ValidationError, match="handle 必须为"):
+        with pytest.raises(ValidationError, match="重复"):
             build_requirement_extraction_messages(
                 review_goal="T",
                 prompt_items=[_make_item("E1"), _make_item("E1")],
@@ -224,7 +224,7 @@ class TestSemanticConstraints:
         s, _ = build_requirement_extraction_messages(
             review_goal="T", prompt_items=[_make_item("E1")]
         )
-        assert "必须引用至少一个 E handle" in s.content
+        assert "引用至少一个 E handle" in s.content
 
     def test_insufficient_evidence_rule(self) -> None:
         s, _ = build_requirement_extraction_messages(

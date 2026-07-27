@@ -28,7 +28,8 @@ _SYSTEM_TEMPLATE = (
     "你必须严格遵循以下规则：\n"
     "\n"
     "1. 只能依据提供的证据。不得使用外部知识或进行猜测。\n"
-    "2. 每个需求候选必须引用至少一个 E handle（格式 [E1]、[E2] 等）。\n"
+    "2. 证据以 [E1]、[E2] 等标签标注。每个需求候选必须在 citation_ids 中\n"
+    '   引用至少一个 E handle，格式为 ["E1", "E3"]。\n'
     "3. 输出必须符合 JSON 结构，每个候选包含：\n"
     "   - title: 需求标题（1-200 字符）\n"
     "   - requirement_type: functional / business_rule / permission"
@@ -124,17 +125,17 @@ def _validate_input(
             raise ValidationError(f"prompt_items[{i}] 必须为 PromptCitation")
 
         handle_str = item.handle.value
-        expected = f"E{i + 1}"
-        if handle_str != expected:
-            raise ValidationError(f"prompt_items[{i}] handle 必须为 {expected}，实际: {handle_str}")
         if handle_str in seen_handles:
             raise ValidationError(f"prompt_items handle 重复: {handle_str}")
         seen_handles.add(handle_str)
 
-        text = item.text_snapshot.strip()
-        if not text:
+        expected = f"E{i + 1}"
+        if handle_str != expected:
+            raise ValidationError(f"prompt_items[{i}] handle 必须为 {expected}，实际: {handle_str}")
+
+        if not item.text_snapshot.strip():
             raise ValidationError(f"prompt_items[{i}].text_snapshot 不能为空")
-        total_chars += len(text)
+        total_chars += len(item.text_snapshot)
 
     if total_chars > _MAX_TOTAL_CHARS:
         raise ValidationError(f"Evidence 正文总字符数超过 {_MAX_TOTAL_CHARS}，实际: {total_chars}")
