@@ -16,23 +16,29 @@ class RetrievalIndex(Protocol):
     """项目隔离的检索索引。"""
 
     def dense_search(
-        self, project_id: UUID, query_vector: list[float], limit: int
+        self,
+        project_id: UUID,
+        query_vector: list[float],
+        limit: int,
+        *,
+        document_version_ids: tuple[UUID, ...] | None = None,
     ) -> list[ScoredChunk]:
-        """按 project_id 过滤的稠密向量检索，返回带分数的 Chunk 命中。
+        """按 project_id 过滤的稠密向量检索。
 
-        - query_vector 维度必须与索引一致。
-        - limit 必须 > 0。
-        - 返回结果按 score 降序，数量不超过 limit。
+        document_version_ids 为 None 或空时不做版本限制（project-wide）。
         """
         ...
 
     def sparse_search(
-        self, project_id: UUID, query_vector: SparseVector, limit: int
+        self,
+        project_id: UUID,
+        query_vector: SparseVector,
+        limit: int,
+        *,
+        document_version_ids: tuple[UUID, ...] | None = None,
     ) -> list[ScoredChunk]:
-        """按 project_id 过滤的稀疏向量（BM25）检索，返回带分数的 Chunk 命中。
+        """按 project_id 过滤的稀疏向量（BM25）检索。
 
-        - query_vector 可为零向量，具体行为由实现决定。
-        - limit 必须 > 0。
-        - 返回结果按 score 降序，数量不超过 limit。
+        document_version_ids 为 None 或空时不做版本限制（project-wide）。
         """
         ...

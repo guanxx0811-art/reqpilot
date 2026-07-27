@@ -73,15 +73,22 @@ class RetrievalService:
         )
 
         # 4. dense search
+        doc_ids = query.document_version_ids if query.document_version_ids else None
         dense_results = self._retrieval_index.dense_search(
-            query.project_id, dense_vecs[0], candidate_limit
+            query.project_id,
+            dense_vecs[0],
+            candidate_limit,
+            document_version_ids=doc_ids,
         )
 
         # 5. sparse search（空 sparse vector 时跳过）
         sparse_results: list[ScoredChunk] = []
         if not sparse_qv.is_empty:
             sparse_results = self._retrieval_index.sparse_search(
-                query.project_id, sparse_qv, candidate_limit
+                query.project_id,
+                sparse_qv,
+                candidate_limit,
+                document_version_ids=doc_ids,
             )
 
         # 6. RRF 融合

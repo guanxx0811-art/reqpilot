@@ -75,6 +75,7 @@ class OrchestratedRetrievalService:
             project_id=query.project_id,
             text=effective_query,
             limit=query.limit,
+            document_version_ids=query.document_version_ids,
         )
         rrf_chunks: list[ScoredChunk] = self._retrieval_service.search(effective_rq)
 
@@ -90,12 +91,18 @@ class OrchestratedRetrievalService:
                 reranked_chunks=(),
             )
 
-        # --- 4. verify project_id ---
+        # --- 4. verify project_id + optional version scope ---
+        version_set = set(query.document_version_ids) if query.document_version_ids else None
         for sc in rrf_chunks:
             if sc.project_id != query.project_id:
                 raise ModelConfigurationError(
                     f"RRF 结果跨 project: chunk {sc.chunk_id} "
                     f"project_id={sc.project_id}，期望 {query.project_id}"
+                )
+            if version_set is not None and sc.document_version_id not in version_set:
+                raise ModelConfigurationError(
+                    f"RRF 结果跨 version scope: chunk {sc.chunk_id} "
+                    f"document_version_id={sc.document_version_id}"
                 )
 
         # --- 5. Rerank ---

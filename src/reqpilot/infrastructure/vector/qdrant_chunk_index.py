@@ -26,6 +26,7 @@ from qdrant_client.http.models import (
     Distance,
     FieldCondition,
     Filter,
+    MatchAny,
     MatchValue,
     Modifier,
     PointStruct,
@@ -218,13 +219,21 @@ class QdrantChunkIndex:
         return chunks
 
     def dense_search(
-        self, project_id: UUID, query_vector: list[float], limit: int
+        self,
+        project_id: UUID,
+        query_vector: list[float],
+        limit: int,
+        *,
+        document_version_ids: tuple[UUID, ...] | None = None,
     ) -> list[ScoredChunk]:
-        """按 project_id 过滤的稠密向量检索，返回带分数的 ScoredChunk。"""
+        """按 project_id 过滤的稠密向量检索。
+
+        document_version_ids 非空时附加版本过滤。
+        """
         if limit <= 0:
             raise ChunkIndexError("limit 必须 > 0")
         validated = self._validate_vector(query_vector)
-        flt = self._filter(("project_id", str(project_id)))
+        flt = self._build_search_filter(project_id, document_version_ids)
         resp = self._call(
             lambda: self._client.query_points(
                 self._collection,
@@ -236,12 +245,16 @@ class QdrantChunkIndex:
         return [self._point_to_scored_chunk(p) for p in resp.points]
 
     def sparse_search(
-        self, project_id: UUID, query_vector: SparseVector, limit: int
+        self,
+        project_id: UUID,
+        query_vector: SparseVector,
+        limit: int,
+        *,
+        document_version_ids: tuple[UUID, ...] | None = None,
     ) -> list[ScoredChunk]:
-        """按 project_id 过滤的稀疏向量（BM25）检索，返回带分数的 ScoredChunk。
+        """按 project_id 过滤的稀疏向量（BM25）检索。
 
-        空 sparse vector 是 B1 定义的合法零向量，此处返回空列表（无词项不命中）。
-        缺少 text_sparse schema 时抛 RetrievalSchemaError。
+        document_version_ids 非空时附加版本过滤。
         """
         if limit <= 0:
             raise ChunkIndexError("limit 必须 > 0")
@@ -249,7 +262,7 @@ class QdrantChunkIndex:
             return []
         self._require_sparse_schema()
         qv = self._to_qdrant_sparse(query_vector)
-        flt = self._filter(("project_id", str(project_id)))
+        flt = self._build_search_filter(project_id, document_version_ids)
         resp = self._call(
             lambda: self._client.query_points(
                 self._collection,
@@ -260,6 +273,26 @@ class QdrantChunkIndex:
             )
         )
         return [self._point_to_scored_chunk(p) for p in resp.points]
+
+    def _build_search_filter(
+        self,
+        project_id: UUID,
+        document_version_ids: tuple[UUID, ...] | None,
+    ) -> Filter:
+        """构造检索 filter：始终按 project_id 过滤。
+
+        若 document_version_ids 非空，附加版本 IN 过滤。
+        """
+        if document_version_ids:
+            version_condition = FieldCondition(
+                key="document_version_id",
+                match=MatchAny(any=[str(vid) for vid in document_version_ids]),
+            )
+            proj_condition = FieldCondition(
+                key="project_id", match=MatchValue(value=str(project_id))
+            )
+            return Filter(must=cast("list[Condition]", [proj_condition, version_condition]))
+        return self._filter(("project_id", str(project_id)))
 
     # ------------------------------------------------------------------ #
     # sparse 写入（Phase 3 B2）

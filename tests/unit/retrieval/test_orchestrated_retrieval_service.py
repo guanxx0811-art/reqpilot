@@ -44,17 +44,27 @@ class _FakeRetrievalIndex:
         self.sparse_calls: list[tuple] = []
 
     def dense_search(
-        self, project_id: UUID, query_vector: list[float], limit: int
+        self,
+        project_id: UUID,
+        query_vector: list[float],
+        limit: int,
+        *,
+        document_version_ids: tuple[UUID, ...] | None = None,
     ) -> list[ScoredChunk]:
-        self.dense_calls.append((project_id, query_vector, limit))
+        self.dense_calls.append((project_id, query_vector, limit, document_version_ids))
         if self._fail:
             raise ChunkIndexError("fail")
         return list(self._results)
 
     def sparse_search(
-        self, project_id: UUID, query_vector: SparseVector, limit: int
+        self,
+        project_id: UUID,
+        query_vector: SparseVector,
+        limit: int,
+        *,
+        document_version_ids: tuple[UUID, ...] | None = None,
     ) -> list[ScoredChunk]:
-        self.sparse_calls.append((project_id, query_vector, limit))
+        self.sparse_calls.append((project_id, query_vector, limit, document_version_ids))
         if self._fail:
             raise ChunkIndexError("fail")
         return []

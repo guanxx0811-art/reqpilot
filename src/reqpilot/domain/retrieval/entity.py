@@ -54,12 +54,15 @@ def _validate_heading_path(heading_path: object) -> tuple[str, ...]:
 class RetrievalQuery:
     """项目隔离边界内的检索查询。
 
-    text 去除首尾空白后存储；limit 为正整数。非法值直接抛错，不静默修正。
+    text 去除首尾空白后存储；limit 为正整数。
+    document_version_ids 为空元组表示不限文档版本（project-wide 检索）。
+    非法值直接抛错，不静默修正。
     """
 
     project_id: UUID
     text: str
     limit: int = DEFAULT_LIMIT
+    document_version_ids: tuple[UUID, ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.project_id, UUID):
@@ -72,8 +75,20 @@ class RetrievalQuery:
         limit = _coerce_int(self.limit)
         if limit < 1:
             raise ValueError("limit 必须 >= 1")
+
+        doc_ids = self.document_version_ids
+        if not isinstance(doc_ids, tuple):
+            raise ValueError("document_version_ids 必须为 tuple")
+        for did in doc_ids:
+            if not isinstance(did, UUID):
+                raise ValueError(
+                    f"document_version_ids 每项必须为 UUID，实际: {type(did).__name__}"
+                )
+        if len(doc_ids) != len(set(doc_ids)):
+            raise ValueError("document_version_ids 不允许重复")
         object.__setattr__(self, "text", stripped)
         object.__setattr__(self, "limit", limit)
+        object.__setattr__(self, "document_version_ids", doc_ids)
 
 
 @dataclass(frozen=True, slots=True)
