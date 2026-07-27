@@ -227,3 +227,67 @@ def test_evidence_immutable() -> None:
     ev = EvidenceCandidate(chunk=_scored(), reference="ref")
     with pytest.raises(dataclasses.FrozenInstanceError):
         ev.reference = "x"  # type: ignore[misc]
+
+
+# --- RetrievalQuery scope ---
+
+
+def test_query_default_scope_empty() -> None:
+    q = RetrievalQuery(project_id=uuid4(), text="test")
+    assert q.document_version_ids == ()
+
+
+def test_query_single_version_ok() -> None:
+    vid = uuid4()
+    q = RetrievalQuery(project_id=uuid4(), text="test", document_version_ids=(vid,))
+    assert q.document_version_ids == (vid,)
+
+
+def test_query_multi_version_ok() -> None:
+    v1, v2 = uuid4(), uuid4()
+    q = RetrievalQuery(project_id=uuid4(), text="test", document_version_ids=(v1, v2))
+    assert q.document_version_ids == (v1, v2)
+
+
+def test_query_scope_order_preserved() -> None:
+    v1, v2, v3 = uuid4(), uuid4(), uuid4()
+    q = RetrievalQuery(project_id=uuid4(), text="test", document_version_ids=(v1, v2, v3))
+    assert q.document_version_ids == (v1, v2, v3)
+
+
+def test_query_scope_duplicate_rejected() -> None:
+    vid = uuid4()
+    with pytest.raises(ValueError, match="重复"):
+        RetrievalQuery(project_id=uuid4(), text="test", document_version_ids=(vid, vid))
+
+
+def test_query_scope_str_element_rejected() -> None:
+    with pytest.raises(ValueError, match="UUID"):
+        RetrievalQuery(project_id=uuid4(), text="test", document_version_ids=("not-uuid",))  # type: ignore[arg-type]
+
+
+def test_query_scope_int_element_rejected() -> None:
+    with pytest.raises(ValueError, match="UUID"):
+        RetrievalQuery(project_id=uuid4(), text="test", document_version_ids=(1,))  # type: ignore[arg-type]
+
+
+def test_query_scope_none_element_rejected() -> None:
+    with pytest.raises(ValueError, match="UUID"):
+        RetrievalQuery(project_id=uuid4(), text="test", document_version_ids=(None,))  # type: ignore[arg-type]
+
+
+def test_query_scope_whole_none_rejected() -> None:
+    with pytest.raises(ValueError, match="tuple"):
+        RetrievalQuery(project_id=uuid4(), text="test", document_version_ids=None)  # type: ignore[arg-type]
+
+
+def test_query_three_field_backward_compat() -> None:
+    q = RetrievalQuery(project_id=uuid4(), text="test", limit=5)
+    assert q.limit == 5
+    assert q.document_version_ids == ()
+
+
+def test_query_scope_frozen() -> None:
+    q = RetrievalQuery(project_id=uuid4(), text="test")
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        q.document_version_ids = (uuid4(),)  # type: ignore[misc]

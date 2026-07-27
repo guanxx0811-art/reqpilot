@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 import pytest
 
 from reqpilot.application.retrieval.retrieval_service import RetrievalService
-from reqpilot.domain.errors import ChunkIndexError, EmbeddingError
+from reqpilot.domain.errors import ChunkIndexError, EmbeddingError, RetrievalSchemaError
 from reqpilot.domain.retrieval import RetrievalQuery, ScoredChunk, SparseVector
 
 
@@ -16,11 +16,12 @@ def _scored(
     project_id: UUID,
     text: str = "hello",
     score: float = 0.9,
+    document_version_id: UUID | None = None,
 ) -> ScoredChunk:
     return ScoredChunk(
         project_id=project_id,
         document_id=uuid4(),
-        document_version_id=uuid4(),
+        document_version_id=document_version_id or uuid4(),
         chunk_id=chunk_id,
         chunk_index=0,
         text=text,
@@ -279,3 +280,83 @@ def test_invalid_rrf_k_zero() -> None:
             retrieval_index=_FakeRetrievalIndex(),
             rrf_k=0,
         )
+
+
+# --- Scope propagation ---
+
+
+def test_empty_scope_passed_to_dense() -> None:
+    pid = uuid4()
+    sc = _scored(uuid4(), pid)
+    idx = _FakeRetrievalIndex(dense_results=[sc])
+    svc = RetrievalService(
+        embedding_gateway=_FakeEmbedding(), sparse_encoder=_FakeSparseEncoder(), retrieval_index=idx
+    )
+    q = RetrievalQuery(project_id=pid, text="test")
+    svc.search(q)
+    assert idx.dense_calls[0][3] == ()
+
+
+def test_single_scope_passed_to_dense() -> None:
+    pid = uuid4()
+    vid = uuid4()
+    sc = _scored(uuid4(), pid, document_version_id=vid)
+    idx = _FakeRetrievalIndex(dense_results=[sc])
+    svc = RetrievalService(
+        embedding_gateway=_FakeEmbedding(), sparse_encoder=_FakeSparseEncoder(), retrieval_index=idx
+    )
+    q = RetrievalQuery(project_id=pid, text="test", document_version_ids=(vid,))
+    svc.search(q)
+    assert idx.dense_calls[0][3] == (vid,)
+
+
+def test_dense_cross_project_rejected() -> None:
+    pid = uuid4()
+    sc = _scored(uuid4(), uuid4())  # different project
+    idx = _FakeRetrievalIndex(dense_results=[sc])
+    svc = RetrievalService(
+        embedding_gateway=_FakeEmbedding(), sparse_encoder=_FakeSparseEncoder(), retrieval_index=idx
+    )
+    q = RetrievalQuery(project_id=pid, text="test")
+    with pytest.raises(RetrievalSchemaError, match="跨项目"):
+        svc.search(q)
+
+
+def test_dense_out_of_scope_rejected() -> None:
+    pid = uuid4()
+    vid_a = uuid4()
+    vid_b = uuid4()
+    sc = _scored(uuid4(), pid, document_version_id=vid_b)
+    idx = _FakeRetrievalIndex(dense_results=[sc])
+    svc = RetrievalService(
+        embedding_gateway=_FakeEmbedding(), sparse_encoder=_FakeSparseEncoder(), retrieval_index=idx
+    )
+    q = RetrievalQuery(project_id=pid, text="test", document_version_ids=(vid_a,))
+    with pytest.raises(RetrievalSchemaError, match="scope"):
+        svc.search(q)
+
+
+def test_dense_scope_error_no_chunk_text() -> None:
+    pid = uuid4()
+    sc = _scored(uuid4(), uuid4(), text="SECRET")
+    idx = _FakeRetrievalIndex(dense_results=[sc])
+    svc = RetrievalService(
+        embedding_gateway=_FakeEmbedding(), sparse_encoder=_FakeSparseEncoder(), retrieval_index=idx
+    )
+    q = RetrievalQuery(project_id=pid, text="test")
+    with pytest.raises(RetrievalSchemaError) as exc_info:
+        svc.search(q)
+    assert "SECRET" not in str(exc_info.value)
+
+
+def test_empty_scope_allows_any_version() -> None:
+    pid = uuid4()
+    sc1 = _scored(uuid4(), pid, document_version_id=uuid4())
+    sc2 = _scored(uuid4(), pid, document_version_id=uuid4())
+    idx = _FakeRetrievalIndex(dense_results=[sc1, sc2])
+    svc = RetrievalService(
+        embedding_gateway=_FakeEmbedding(), sparse_encoder=_FakeSparseEncoder(), retrieval_index=idx
+    )
+    q = RetrievalQuery(project_id=pid, text="test")
+    result = svc.search(q)
+    assert len(result) == 2
