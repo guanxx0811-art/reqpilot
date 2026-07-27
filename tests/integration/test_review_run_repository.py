@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
@@ -531,3 +532,149 @@ class TestEnsureAwaitingReview:
             uow.commit()
             with pytest.raises(IllegalStateTransitionError):
                 uow.review_runs.ensure_awaiting_review(p.id, run.id, uuid4())
+
+
+# ------------------------------------------------------------------ #
+# P5-B3e 补证：concurrent ensure
+# ------------------------------------------------------------------ #
+
+
+class TestConcurrentEnsure:
+    def test_two_concurrent_ensure_both_succeed(self, db_connection) -> None:
+        """两个独立 UoW/Session 并发 ensure_awaiting_review——两者成功，最终 AWAITING_REVIEW。"""
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        rid = uuid4()
+        token = uuid4()
+        uow_f = _make_uow_factory(db_connection, None)  # use savepoint factory for setup
+        with uow_f() as uow:
+            p = _seed_project(uow)
+            uow.review_runs.create(ReviewRun(project_id=p.id, id=rid), [])
+            uow.commit()
+            uow.review_runs.claim_for_execution(p.id, rid, token, _stale_before())
+            uow.commit()
+            pid = p.id
+
+        # 独立 Session factory per worker——不用 savepoint
+        factory1 = sessionmaker(bind=db_connection, class_=Session, future=True)
+        factory2 = sessionmaker(bind=db_connection, class_=Session, future=True)
+
+        results: list[object] = []
+        barrier = Barrier(2)
+
+        def _worker(factory):
+            uow = SqlAlchemyUnitOfWork(factory)
+            with uow:
+                try:
+                    barrier.wait(timeout=10)
+                    result = uow.review_runs.ensure_awaiting_review(pid, rid, token)
+                    uow.commit()
+                    results.append(result)
+                except Exception as exc:
+                    uow.rollback()
+                    results.append(exc)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            f1 = executor.submit(_worker, factory1)
+            f2 = executor.submit(_worker, factory2)
+            f1.result(timeout=30)
+            f2.result(timeout=30)
+
+        assert len(results) == 2
+        successes = [r for r in results if isinstance(r, ReviewRun)]
+        assert len(successes) == 2
+        for s in successes:
+            assert s.status == ReviewRunStatus.AWAITING_REVIEW
+
+        with uow_f() as uow:
+            run = uow.review_runs.get_by_id(pid, rid)
+            assert run.status == ReviewRunStatus.AWAITING_REVIEW
+            assert run.processing_token is None
+            assert run.processing_started_at is None
+
+
+# ------------------------------------------------------------------ #
+# P5-B3e 补证：fence vs stale takeover 行锁串行化
+# ------------------------------------------------------------------ #
+
+
+class TestFenceVsTakeoverSerialization:
+    def test_fence_holds_lock_blocks_stale_takeover(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        """Session A fence 持有行锁；Session B stale claim 被阻塞；
+        Session A commit 后 Session B 因 started_at 刷新被拒绝为 non-stale。
+        """
+        rid = uuid4()
+        token_a = uuid4()
+        with uow_factory() as uow:
+            p = _seed_project(uow)
+            uow.review_runs.create(ReviewRun(project_id=p.id, id=rid), [])
+            uow.commit()
+            uow.review_runs.claim_for_execution(p.id, rid, token_a, _stale_before())
+            uow.commit()
+            pid = p.id
+
+        # 让 started_at 变 stale
+        from sqlalchemy import update
+
+        from reqpilot.infrastructure.database.models.review_run import ReviewRunRecord
+
+        with uow_factory() as uow:
+            uow._session.execute(
+                update(ReviewRunRecord)
+                .where(ReviewRunRecord.id == rid)
+                .values(processing_started_at=datetime.now(UTC) - timedelta(minutes=10))
+            )
+            uow._session.flush()
+            uow.commit()
+
+        # Session A: fence 获取行锁并刷新 started_at
+        fence_done = threading.Event()
+        b_attempted = threading.Event()
+        b_result: list[object] = []
+
+        def _session_b_claim():
+            token_b = uuid4()
+            b_attempted.set()
+            with uow_factory() as uow:
+                try:
+                    result = uow.review_runs.claim_for_execution(pid, rid, token_b, _stale_before())
+                    uow.commit()
+                    b_result.append(result)
+                except Exception as exc:
+                    uow.rollback()
+                    b_result.append(exc)
+
+        with uow_factory() as uow_a:
+            # 获取行锁
+            fenced = uow_a.review_runs.fence_execution_lease(pid, rid, token_a)
+            assert fenced is not None
+
+            # 启动 Session B claim（它将被行锁阻塞）
+            t_b = threading.Thread(target=_session_b_claim)
+            t_b.start()
+
+            # 等待 B 尝试 claim
+            assert b_attempted.wait(timeout=10)
+
+            # 短暂等待确保 B 在等锁
+            import time
+
+            time.sleep(0.5)
+
+            # A commit 释放行锁——此时 started_at 已被刷新
+            uow_a.commit()
+            fence_done.set()
+
+        t_b.join(timeout=15)
+
+        # B 应该失败——因为 fence 刷新了 started_at，claim 判定为 non-stale
+        assert len(b_result) == 1
+        assert isinstance(b_result[0], IllegalStateTransitionError)
+
+        # token 仍为 A
+        with uow_factory() as uow:
+            run = uow.review_runs.get_by_id(pid, rid)
+            assert run.processing_token == token_a

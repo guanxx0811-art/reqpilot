@@ -602,6 +602,16 @@ P5-B3b 完整提交链：
 
 ### 尚未实现
 
+### P5-B3e 补证验收
+
+- **stale takeover after entry renew fence**：`TestStaleWorkerFenceAtPersistence`——Worker A 通过入口 renew 后在 B3c 阻塞；Worker B stale takeover 后不先完成；Worker A 释放后在 P5-B3d transaction fence 处抛 `StaleProcessingConflictError`；Worker A 零 Requirement/Version/link 写入；Worker B 完成后最终 AWAITING_REVIEW，只有 Worker B 的 aggregate。
+- **unknown commit outcome recovery**：`TestUnknownCommitOutcome`——finalization commit 成功但客户端收到 RuntimeError；`finalize_to_awaiting_review(lease)` 幂等恢复；extraction 和 persistence 未重新调用；Requirement/Version/link 数不变，无 version 2。
+- **concurrent ensure**：`TestConcurrentEnsure`——两个独立 Session 并发 `ensure_awaiting_review`，两者返回成功，最终 AWAITING_REVIEW，token 和 started_at 已清除。
+- **fence vs takeover row lock**：`TestFenceVsTakeoverSerialization`——`fence_execution_lease` 持有 SELECT FOR UPDATE 行锁，stale claim 被阻塞；fence commit 刷新 started_at 后 claim 被拒绝为 non-stale；token 保留为 fence Session 的 token。
+- 全量普通测试：1569 passed，3 deselected。External：3 skipped。
+- Qdrant/PostgreSQL residual：无。
+- Ruff、format、mypy 全部通过。
+
 - P5-B4：LangGraph Workflow 与后台执行。
 - P5-B5：API、E2E、Evaluation 与 Phase 5 验收。
 
