@@ -120,6 +120,31 @@ class PersistRequirementCandidatesService:
         self._uow_factory = uow_factory
 
     def execute(self, extraction_result: ExtractionResult) -> PersistenceResult:
+        """向后兼容入口——不执行 token fence。"""
+        return self._execute(extraction_result, processing_token=None)
+
+    def execute_claimed(
+        self,
+        extraction_result: ExtractionResult,
+        processing_token: UUID,
+    ) -> PersistenceResult:
+        """带执行租约 fencing 的持久化入口。
+
+        fence 与 Requirement/Version/link 持久化共享同一 UoW 事务和行锁。
+        fence 失败时不得写入任何 Requirement、Version 或 link。
+        """
+        return self._execute(extraction_result, processing_token=processing_token)
+
+    # ------------------------------------------------------------------ #
+    # 共享私有实现
+    # ------------------------------------------------------------------ #
+
+    def _execute(
+        self,
+        extraction_result: ExtractionResult,
+        *,
+        processing_token: UUID | None,
+    ) -> PersistenceResult:
         catalog = extraction_result.candidate_catalog
         citation = extraction_result.citation_catalog
         canonical = extraction_result.canonical_evidence
@@ -136,6 +161,10 @@ class PersistRequirementCandidatesService:
 
         # ── 写 UoW ──
         with self._uow_factory() as uow:
+            # ── 事务内 fence ──
+            if processing_token is not None:
+                uow.review_runs.fence_execution_lease(pid, rid, processing_token)
+
             # 数据库验证：ReviewRun
             run = uow.review_runs.get_by_id(pid, rid)
             if run is None:

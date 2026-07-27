@@ -32,11 +32,19 @@ from reqpilot.application.review.persist_requirement_candidates_service import (
 from reqpilot.domain.document_versions.entity import DocumentVersion
 from reqpilot.domain.documents.entity import Document
 from reqpilot.domain.enums import DocumentType, EvidenceRelation, SourceKind
-from reqpilot.domain.errors import ConflictError, NotFoundError
+from datetime import UTC, datetime, timedelta
+
+from reqpilot.domain.errors import ConflictError, NotFoundError, StaleProcessingConflictError
 from reqpilot.domain.evidence.entity import Evidence
 from reqpilot.domain.projects.entity import Project
 from reqpilot.domain.reviews.entity import ReviewRun, ReviewRunSource
 from reqpilot.infrastructure.database.unit_of_work import SqlAlchemyUnitOfWork
+
+_STALE = timedelta(minutes=5)
+
+
+def _stale_before() -> datetime:
+    return datetime.now(UTC) - _STALE
 
 
 @pytest.fixture
@@ -808,3 +816,230 @@ class TestPersist:
             run = uow.review_runs.get_by_id(pid, rid)
             assert run is not None
             assert run.status.value == "pending"
+
+
+# ------------------------------------------------------------------ #
+# P5-B3e: execute_claimed fencing
+# ------------------------------------------------------------------ #
+
+
+class TestExecuteClaimed:
+    def test_execute_claimed_fence_called_in_same_uow(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        """fence 与 persistence 使用同一 UoW 事务。"""
+        rid = uuid4()
+        with uow_factory() as uow:
+            p = Project(name="p-fence-tx")
+            uow.projects.create(p)
+            doc = Document(project_id=p.id, title="d")
+            uow.documents.create(doc)
+            dv = DocumentVersion(
+                project_id=p.id,
+                document_id=doc.id,
+                document_type=DocumentType.TXT,
+                source_kind=SourceKind.FILE,
+                version_number=1,
+                filename="f.txt",
+            )
+            uow.document_versions.create(dv)
+            src = ReviewRunSource(
+                project_id=p.id,
+                review_run_id=rid,
+                document_id=doc.id,
+                document_version_id=dv.id,
+                ordinal=0,
+            )
+            run = ReviewRun(project_id=p.id, id=rid)
+            uow.review_runs.create(run, [src])
+            ev = Evidence(
+                project_id=p.id,
+                review_run_id=rid,
+                document_id=doc.id,
+                document_version_id=dv.id,
+                chunk_id=uuid4(),
+                chunk_index=0,
+                text_snapshot="evidence",
+                reference_snapshot="ref",
+                source_type="pdf",
+            )
+            uow.evidence.create_many([ev])
+            uow.commit()
+            pid = p.id
+
+        token = uuid4()
+        with uow_factory() as uow:
+            uow.review_runs.claim_for_execution(pid, rid, token, _stale_before())
+            uow.commit()
+
+        candidate = _make_candidate(evidence_ids=(ev.id,))
+        catalog = RequirementCandidateCatalog(
+            candidates=(candidate,),
+            project_id=pid,
+            review_run_id=rid,
+            evidence_sufficient=True,
+        )
+        citation = CitationCatalog.from_evidence_list([ev], pid, rid)
+        extraction = ExtractionResult(
+            candidate_catalog=catalog,
+            citation_catalog=citation,
+            canonical_evidence=(ev,),
+            degradations=(),
+            selected_document_version_ids=(),
+        )
+        svc = PersistRequirementCandidatesService(uow_factory=uow_factory)
+        result = svc.execute_claimed(extraction, token)
+        assert len(result.bindings) == 1
+        assert result.bindings[0].created is True
+
+    def test_execute_claimed_stale_token_no_requirement_written(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        """fence 失败时零 Requirement/Version/link 写入。"""
+        rid = uuid4()
+        with uow_factory() as uow:
+            p = Project(name="p-fence-stale")
+            uow.projects.create(p)
+            doc = Document(project_id=p.id, title="d")
+            uow.documents.create(doc)
+            dv = DocumentVersion(
+                project_id=p.id,
+                document_id=doc.id,
+                document_type=DocumentType.TXT,
+                source_kind=SourceKind.FILE,
+                version_number=1,
+                filename="f.txt",
+            )
+            uow.document_versions.create(dv)
+            src = ReviewRunSource(
+                project_id=p.id,
+                review_run_id=rid,
+                document_id=doc.id,
+                document_version_id=dv.id,
+                ordinal=0,
+            )
+            uow.review_runs.create(ReviewRun(project_id=p.id, id=rid), [src])
+            ev = Evidence(
+                project_id=p.id,
+                review_run_id=rid,
+                document_id=doc.id,
+                document_version_id=dv.id,
+                chunk_id=uuid4(),
+                chunk_index=0,
+                text_snapshot="evidence",
+                reference_snapshot="ref",
+                source_type="pdf",
+            )
+            uow.evidence.create_many([ev])
+            uow.commit()
+            pid = p.id
+
+        token = uuid4()
+        with uow_factory() as uow:
+            uow.review_runs.claim_for_execution(pid, rid, token, _stale_before())
+            uow.commit()
+
+        # 手动让 processing_started_at 变成 stale
+        from sqlalchemy import update
+
+        from reqpilot.infrastructure.database.models.review_run import ReviewRunRecord
+
+        with uow_factory() as uow:
+            uow._session.execute(
+                update(ReviewRunRecord)
+                .where(ReviewRunRecord.id == rid)
+                .values(processing_started_at=datetime.now(UTC) - timedelta(minutes=10))
+            )
+            uow._session.flush()
+            uow.commit()
+
+        # stale takeover
+        new_token = uuid4()
+        with uow_factory() as uow:
+            uow.review_runs.claim_for_execution(pid, rid, new_token, _stale_before())
+            uow.commit()
+
+        candidate = _make_candidate(evidence_ids=(ev.id,))
+        catalog = RequirementCandidateCatalog(
+            candidates=(candidate,),
+            project_id=pid,
+            review_run_id=rid,
+            evidence_sufficient=True,
+        )
+        citation = CitationCatalog.from_evidence_list([ev], pid, rid)
+        extraction = ExtractionResult(
+            candidate_catalog=catalog,
+            citation_catalog=citation,
+            canonical_evidence=(ev,),
+            degradations=(),
+            selected_document_version_ids=(),
+        )
+        svc = PersistRequirementCandidatesService(uow_factory=uow_factory)
+        with pytest.raises(StaleProcessingConflictError):
+            svc.execute_claimed(extraction, token)
+
+        # 无 Requirement/Version/link 写入
+        with uow_factory() as uow:
+            reqs = uow.requirements.list_by_project(pid)
+            assert len(reqs) == 0
+
+    def test_old_execute_still_works(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        """旧 execute 向后兼容。"""
+        rid = uuid4()
+        with uow_factory() as uow:
+            p = Project(name="p-old-exec")
+            uow.projects.create(p)
+            doc = Document(project_id=p.id, title="d")
+            uow.documents.create(doc)
+            dv = DocumentVersion(
+                project_id=p.id,
+                document_id=doc.id,
+                document_type=DocumentType.TXT,
+                source_kind=SourceKind.FILE,
+                version_number=1,
+                filename="f.txt",
+            )
+            uow.document_versions.create(dv)
+            src = ReviewRunSource(
+                project_id=p.id,
+                review_run_id=rid,
+                document_id=doc.id,
+                document_version_id=dv.id,
+                ordinal=0,
+            )
+            uow.review_runs.create(ReviewRun(project_id=p.id, id=rid), [src])
+            ev = Evidence(
+                project_id=p.id,
+                review_run_id=rid,
+                document_id=doc.id,
+                document_version_id=dv.id,
+                chunk_id=uuid4(),
+                chunk_index=0,
+                text_snapshot="evidence",
+                reference_snapshot="ref",
+                source_type="pdf",
+            )
+            uow.evidence.create_many([ev])
+            uow.commit()
+            pid = p.id
+
+        candidate = _make_candidate(evidence_ids=(ev.id,))
+        catalog = RequirementCandidateCatalog(
+            candidates=(candidate,),
+            project_id=pid,
+            review_run_id=rid,
+            evidence_sufficient=True,
+        )
+        citation = CitationCatalog.from_evidence_list([ev], pid, rid)
+        extraction = ExtractionResult(
+            candidate_catalog=catalog,
+            citation_catalog=citation,
+            canonical_evidence=(ev,),
+            degradations=(),
+            selected_document_version_ids=(),
+        )
+        svc = PersistRequirementCandidatesService(uow_factory=uow_factory)
+        result = svc.execute(extraction)
+        assert len(result.bindings) == 1
