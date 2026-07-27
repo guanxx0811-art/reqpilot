@@ -560,7 +560,8 @@ P5-B3b 完整提交链：
 - `9a37e57 feat: 实现 P5-B3d Requirement 候选持久化服务`
 - `24cd1cf test: 完成 P5-B3d 验收闭环`
 - `1ee863a fix: 强化 P5-B3d 快照与持久化不变量`
-- 当前 HEAD（封板）`test: 正式封板 P5-B3d`
+- `4e11c42 test: 正式封板 P5-B3d`
+- 当前 HEAD（补证）`test: 补齐 P5-B3d 事务与并发验收`
 
 ### 已实现
 
@@ -571,7 +572,7 @@ P5-B3b 完整提交链：
 - 任一不同 → ConflictError，不静默 union/补 link/创建 v2。
 - 整批原子 UoW，create conflict 不内部 retry。
 - 不修改 ReviewRun，不调 ModelGateway/retrieval。
-- Unit tests：38 passed。Integration tests：5 passed（真实 PG：create+reuse+confidence+forged+not-found+different-run）。
+- Unit tests：38 passed。Integration tests：8 passed（真实 PG：create+reuse+confidence+forged+not-found+different-run+batch rollback+link-write rollback+concurrency winner/loser/retry）。
 
 ### 尚未实现
 

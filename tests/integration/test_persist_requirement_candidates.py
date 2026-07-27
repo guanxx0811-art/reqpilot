@@ -25,6 +25,7 @@ from reqpilot.application.review.extract_requirement_candidates_service import (
     ExtractionResult,
 )
 from reqpilot.application.review.persist_requirement_candidates_service import (
+    PersistenceResult,
     PersistRequirementCandidatesService,
     _make_origin_key,
 )
@@ -428,3 +429,382 @@ class TestPersist:
                     selected_document_version_ids=(),
                 )
             )
+
+    def test_batch_conflict_rolls_back_new_aggregate(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        """R2 与已有 aggregate snapshot 冲突 → R1 的新 aggregate 也回滚。"""
+        rid = uuid4()
+        with uow_factory() as uow:
+            p = Project(name="p-batch")
+            uow.projects.create(p)
+            doc = Document(project_id=p.id, title="d")
+            uow.documents.create(doc)
+            dv = DocumentVersion(
+                project_id=p.id,
+                document_id=doc.id,
+                document_type=DocumentType.TXT,
+                source_kind=SourceKind.FILE,
+                version_number=1,
+                filename="f.txt",
+            )
+            uow.document_versions.create(dv)
+            src = ReviewRunSource(
+                project_id=p.id,
+                review_run_id=rid,
+                document_id=doc.id,
+                document_version_id=dv.id,
+                ordinal=0,
+            )
+            uow.review_runs.create(ReviewRun(project_id=p.id, id=rid), [src])
+            ev = Evidence(
+                project_id=p.id,
+                review_run_id=rid,
+                document_id=doc.id,
+                document_version_id=dv.id,
+                chunk_id=uuid4(),
+                chunk_index=0,
+                text_snapshot="evidence",
+                reference_snapshot="ref",
+                source_type="pdf",
+            )
+            uow.evidence.create_many([ev])
+            uow.commit()
+            pid = p.id
+
+        # Pre-persist R2 with confidence=0.9 (single catalog needs R1)
+        c2_existing = _make_candidate(
+            handle_str="R1",
+            title="需求B",
+            confidence=0.9,
+            evidence_ids=(ev.id,),
+        )
+        s = PersistRequirementCandidatesService(uow_factory=uow_factory)
+        cat_existing = RequirementCandidateCatalog(
+            candidates=(c2_existing,),
+            project_id=pid,
+            review_run_id=rid,
+            evidence_sufficient=True,
+        )
+        cit = CitationCatalog.from_evidence_list([ev], pid, rid)
+        r_existing = s.execute(
+            ExtractionResult(
+                candidate_catalog=cat_existing,
+                citation_catalog=cit,
+                canonical_evidence=(ev,),
+                degradations=(),
+                selected_document_version_ids=(),
+            )
+        )
+        existing_req_id = r_existing.bindings[0].requirement_id
+        existing_ver_id = r_existing.bindings[0].requirement_version_id
+
+        with uow_factory() as uow:
+            existing_links_before = len(
+                uow.evidence.list_for_requirement_version(pid, existing_ver_id)
+            )
+
+        # Batch: R1 (new) first, R2 (conflict) second
+        c1_new = _make_candidate(
+            handle_str="R1",
+            title="需求A",
+            confidence=0.8,
+            evidence_ids=(ev.id,),
+        )
+        c2_conflict = _make_candidate(
+            handle_str="R2",
+            title="需求B",
+            confidence=0.5,
+            evidence_ids=(ev.id,),
+        )
+        cat_batch = RequirementCandidateCatalog(
+            candidates=(c1_new, c2_conflict),
+            project_id=pid,
+            review_run_id=rid,
+            evidence_sufficient=True,
+        )
+        with pytest.raises(ConflictError):
+            s.execute(
+                ExtractionResult(
+                    candidate_catalog=cat_batch,
+                    citation_catalog=cit,
+                    canonical_evidence=(ev,),
+                    degradations=(),
+                    selected_document_version_ids=(),
+                )
+            )
+
+        # R1 has no residual
+        r1_origin_key = _make_origin_key(c1_new)
+        with uow_factory() as uow:
+            r1_req = uow.requirements.find_by_origin_key(pid, rid, r1_origin_key)
+            assert r1_req is None
+
+        # R2 intact
+        with uow_factory() as uow:
+            r2_req = uow.requirements.get_by_id(pid, existing_req_id)
+            assert r2_req is not None
+            assert r2_req.current_version == 1
+            r2_ver = uow.requirements.get_current_version(pid, existing_req_id)
+            assert r2_ver is not None
+            assert r2_ver.version_number == 1
+            r2_links = uow.evidence.list_for_requirement_version(pid, existing_ver_id)
+            assert len(r2_links) == existing_links_before
+
+        with uow_factory() as uow:
+            run = uow.review_runs.get_by_id(pid, rid)
+            assert run is not None
+            assert run.status.value == "pending"
+
+    def test_link_write_failure_rolls_back_requirement_and_version(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        """真实 link_to_requirement_version 调用后抛异常 → 整个 aggregate 回滚。"""
+        rid = uuid4()
+        with uow_factory() as uow:
+            p = Project(name="p-linkfail")
+            uow.projects.create(p)
+            doc = Document(project_id=p.id, title="d")
+            uow.documents.create(doc)
+            dv = DocumentVersion(
+                project_id=p.id,
+                document_id=doc.id,
+                document_type=DocumentType.TXT,
+                source_kind=SourceKind.FILE,
+                version_number=1,
+                filename="f.txt",
+            )
+            uow.document_versions.create(dv)
+            src = ReviewRunSource(
+                project_id=p.id,
+                review_run_id=rid,
+                document_id=doc.id,
+                document_version_id=dv.id,
+                ordinal=0,
+            )
+            uow.review_runs.create(ReviewRun(project_id=p.id, id=rid), [src])
+            ev = Evidence(
+                project_id=p.id,
+                review_run_id=rid,
+                document_id=doc.id,
+                document_version_id=dv.id,
+                chunk_id=uuid4(),
+                chunk_index=0,
+                text_snapshot="evidence",
+                reference_snapshot="ref",
+                source_type="pdf",
+            )
+            uow.evidence.create_many([ev])
+            uow.commit()
+            pid = p.id
+
+        candidate = _make_candidate(evidence_ids=(ev.id,))
+        catalog = RequirementCandidateCatalog(
+            candidates=(candidate,),
+            project_id=pid,
+            review_run_id=rid,
+            evidence_sufficient=True,
+        )
+        citation = CitationCatalog.from_evidence_list([ev], pid, rid)
+
+        class _LinkFailWrapper:
+            """Wraps real EV repo: real link, then raises. Delegates other methods."""
+
+            def __init__(self):
+                self._real = None
+                self.real_link_called = False
+                self.linked_batch_size = 0
+                self.raised_after_real_link = False
+
+            def _wire(self, real):
+                self._real = real
+
+            def create_many(self, *a, **kw):
+                return self._real.create_many(*a, **kw)
+
+            def get_by_id(self, *a, **kw):
+                return self._real.get_by_id(*a, **kw)
+
+            def list_by_review_run(self, *a, **kw):
+                return self._real.list_by_review_run(*a, **kw)
+
+            def list_for_requirement_version(self, *a, **kw):
+                return self._real.list_for_requirement_version(*a, **kw)
+
+            def link_to_requirement_version(self, pid, rvid, links):
+                self._real.link_to_requirement_version(pid, rvid, links)
+                self.real_link_called = True
+                self.linked_batch_size = len(list(links))
+                self.raised_after_real_link = True
+                raise RuntimeError("simulated link-write failure")
+
+        base_factory = uow_factory
+        _orig_enter = SqlAlchemyUnitOfWork.__enter__
+        wrapper = _LinkFailWrapper()
+
+        def _patched_enter(self_):
+            result = _orig_enter(self_)
+            wrapper._wire(self_.evidence)
+            object.__setattr__(self_, "_evidence", wrapper)
+            return result
+
+        SqlAlchemyUnitOfWork.__enter__ = _patched_enter
+        try:
+            svc = PersistRequirementCandidatesService(uow_factory=base_factory)
+            extraction = ExtractionResult(
+                candidate_catalog=catalog,
+                citation_catalog=citation,
+                canonical_evidence=(ev,),
+                degradations=(),
+                selected_document_version_ids=(),
+            )
+            with pytest.raises(RuntimeError, match="simulated link-write failure"):
+                svc.execute(extraction)
+        finally:
+            SqlAlchemyUnitOfWork.__enter__ = _orig_enter
+
+        assert wrapper.real_link_called is True
+        assert wrapper.linked_batch_size >= 1
+        assert wrapper.raised_after_real_link is True
+
+        origin_key = _make_origin_key(candidate)
+        with uow_factory() as uow:
+            req = uow.requirements.find_by_origin_key(pid, rid, origin_key)
+            assert req is None
+
+        with uow_factory() as uow:
+            run = uow.review_runs.get_by_id(pid, rid)
+            assert run is not None
+            assert run.status.value == "pending"
+
+    def test_concurrent_same_batch_loser_retries_winner(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        """两个独立 Session 并发执行同一 batch：winner 成功，loser retry 复用。"""
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        from reqpilot.infrastructure.database.repositories.requirement_repository import (
+            SqlAlchemyRequirementRepository,
+        )
+
+        rid = uuid4()
+        with uow_factory() as uow:
+            p = Project(name="p-concur")
+            uow.projects.create(p)
+            doc = Document(project_id=p.id, title="d")
+            uow.documents.create(doc)
+            dv = DocumentVersion(
+                project_id=p.id,
+                document_id=doc.id,
+                document_type=DocumentType.TXT,
+                source_kind=SourceKind.FILE,
+                version_number=1,
+                filename="f.txt",
+            )
+            uow.document_versions.create(dv)
+            src = ReviewRunSource(
+                project_id=p.id,
+                review_run_id=rid,
+                document_id=doc.id,
+                document_version_id=dv.id,
+                ordinal=0,
+            )
+            uow.review_runs.create(ReviewRun(project_id=p.id, id=rid), [src])
+            ev = Evidence(
+                project_id=p.id,
+                review_run_id=rid,
+                document_id=doc.id,
+                document_version_id=dv.id,
+                chunk_id=uuid4(),
+                chunk_index=0,
+                text_snapshot="evidence",
+                reference_snapshot="ref",
+                source_type="pdf",
+            )
+            uow.evidence.create_many([ev])
+            uow.commit()
+            pid = p.id
+
+        candidate = _make_candidate(evidence_ids=(ev.id,))
+        catalog = RequirementCandidateCatalog(
+            candidates=(candidate,),
+            project_id=pid,
+            review_run_id=rid,
+            evidence_sufficient=True,
+        )
+        citation = CitationCatalog.from_evidence_list([ev], pid, rid)
+        extraction = ExtractionResult(
+            candidate_catalog=catalog,
+            citation_catalog=citation,
+            canonical_evidence=(ev,),
+            degradations=(),
+            selected_document_version_ids=(),
+        )
+
+        barrier = Barrier(2, timeout=10)
+        results: list[object] = []
+
+        def _worker():
+            svc = PersistRequirementCandidatesService(uow_factory=uow_factory)
+            try:
+                r = svc.execute(extraction)
+                results.append(r)
+            except ConflictError:
+                results.append(ConflictError("conflict"))
+            except Exception as exc:
+                results.append(exc)
+
+        _orig_create = SqlAlchemyRequirementRepository.create_with_initial_version
+
+        def _synced_create(self_, req, rv):
+            barrier.wait()
+            return _orig_create(self_, req, rv)
+
+        SqlAlchemyRequirementRepository.create_with_initial_version = _synced_create
+        try:
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                f1 = executor.submit(_worker)
+                f2 = executor.submit(_worker)
+                f1.result(timeout=30)
+                f2.result(timeout=30)
+        finally:
+            SqlAlchemyRequirementRepository.create_with_initial_version = _orig_create
+
+        assert len(results) == 2
+        winners = [r for r in results if isinstance(r, PersistenceResult)]
+        losers = [r for r in results if isinstance(r, ConflictError)]
+        t0 = type(results[0]).__name__
+        t1 = type(results[1]).__name__
+        assert len(winners) == 1, f"Expected 1 winner, got {len(winners)}: {t0}, {t1}"
+        assert len(losers) == 1
+
+        winner = winners[0]
+        assert len(winner.bindings) == 1
+        assert winner.bindings[0].created is True
+        winner_req_id = winner.bindings[0].requirement_id
+        winner_ver_id = winner.bindings[0].requirement_version_id
+
+        # loser retry
+        svc_retry = PersistRequirementCandidatesService(uow_factory=uow_factory)
+        retry_result = svc_retry.execute(extraction)
+        assert len(retry_result.bindings) == 1
+        assert retry_result.bindings[0].created is False
+        assert retry_result.bindings[0].requirement_id == winner_req_id
+        assert retry_result.bindings[0].requirement_version_id == winner_ver_id
+
+        # Final state: exactly 1 aggregate
+        with uow_factory() as uow:
+            req = uow.requirements.get_by_id(pid, winner_req_id)
+            assert req is not None
+            assert req.current_version == 1
+            versions = uow.requirements.list_versions(pid, winner_req_id)
+            assert len(versions) == 1
+            assert versions[0].version_number == 1
+            links = uow.evidence.list_for_requirement_version(pid, winner_ver_id)
+            assert len(links) == 1
+
+        with uow_factory() as uow:
+            run = uow.review_runs.get_by_id(pid, rid)
+            assert run is not None
+            assert run.status.value == "pending"
