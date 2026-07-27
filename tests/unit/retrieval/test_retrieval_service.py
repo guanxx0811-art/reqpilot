@@ -360,3 +360,81 @@ def test_empty_scope_allows_any_version() -> None:
     q = RetrievalQuery(project_id=pid, text="test")
     result = svc.search(q)
     assert len(result) == 2
+
+
+# --- Sparse scope propagation ---
+
+
+def test_sparse_single_scope_passed() -> None:
+    pid = uuid4()
+    vid = uuid4()
+    sc = _scored(uuid4(), pid, document_version_id=vid)
+    idx = _FakeRetrievalIndex(sparse_results=[sc])
+    svc = RetrievalService(
+        embedding_gateway=_FakeEmbedding(), sparse_encoder=_FakeSparseEncoder(), retrieval_index=idx
+    )
+    q = RetrievalQuery(project_id=pid, text="test", document_version_ids=(vid,))
+    svc.search(q)
+    assert idx.sparse_calls[0][3] == (vid,)
+
+
+def test_sparse_cross_project_rejected() -> None:
+    pid = uuid4()
+    sc = _scored(uuid4(), uuid4())
+    idx = _FakeRetrievalIndex(sparse_results=[sc])
+    svc = RetrievalService(
+        embedding_gateway=_FakeEmbedding(), sparse_encoder=_FakeSparseEncoder(), retrieval_index=idx
+    )
+    q = RetrievalQuery(project_id=pid, text="test")
+    with pytest.raises(RetrievalSchemaError, match="跨项目"):
+        svc.search(q)
+
+
+def test_sparse_out_of_scope_rejected() -> None:
+    pid = uuid4()
+    vid_a = uuid4()
+    sc = _scored(uuid4(), pid, document_version_id=uuid4())
+    idx = _FakeRetrievalIndex(sparse_results=[sc])
+    svc = RetrievalService(
+        embedding_gateway=_FakeEmbedding(), sparse_encoder=_FakeSparseEncoder(), retrieval_index=idx
+    )
+    q = RetrievalQuery(project_id=pid, text="test", document_version_ids=(vid_a,))
+    with pytest.raises(RetrievalSchemaError, match="scope"):
+        svc.search(q)
+
+
+# --- Fusion not called on illegal scope ---
+
+
+def test_dense_illegal_scope_fusion_not_called(monkeypatch) -> None:  # noqa: ANN001
+    pid = uuid4()
+    sc = _scored(uuid4(), uuid4())
+    idx = _FakeRetrievalIndex(dense_results=[sc])
+    svc = RetrievalService(
+        embedding_gateway=_FakeEmbedding(), sparse_encoder=_FakeSparseEncoder(), retrieval_index=idx
+    )
+    from reqpilot.application.retrieval import retrieval_service as rs
+
+    monkeypatch.setattr(
+        rs, "reciprocal_rank_fusion", lambda *a, **kw: pytest.fail("fusion 不应被调用")
+    )
+    q = RetrievalQuery(project_id=pid, text="test")
+    with pytest.raises(RetrievalSchemaError):
+        svc.search(q)
+
+
+def test_sparse_illegal_scope_fusion_not_called(monkeypatch) -> None:  # noqa: ANN001
+    pid = uuid4()
+    sc = _scored(uuid4(), uuid4())
+    idx = _FakeRetrievalIndex(sparse_results=[sc])
+    svc = RetrievalService(
+        embedding_gateway=_FakeEmbedding(), sparse_encoder=_FakeSparseEncoder(), retrieval_index=idx
+    )
+    from reqpilot.application.retrieval import retrieval_service as rs
+
+    monkeypatch.setattr(
+        rs, "reciprocal_rank_fusion", lambda *a, **kw: pytest.fail("fusion 不应被调用")
+    )
+    q = RetrievalQuery(project_id=pid, text="test")
+    with pytest.raises(RetrievalSchemaError):
+        svc.search(q)

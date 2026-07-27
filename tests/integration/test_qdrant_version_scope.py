@@ -1,4 +1,4 @@
-"""Qdrant document-version scope 集成测试——直接在服务端验证 project + version 过滤。"""
+"""Qdrant document-version scope 集成测试——服务端验证 project + version 过滤。"""
 
 from __future__ import annotations
 
@@ -15,13 +15,18 @@ from reqpilot.infrastructure.vector.qdrant_chunk_index import QdrantChunkIndex
 QDRANT_URL = "http://localhost:6333"
 VECTOR_SIZE = 4
 
+# 所有 chunks 用相同 dense 向量——保证 query _vec(15) 命中全部
+_DENSE = [1.0, 0.0, 1.0, 0.0]
+# 共享 sparse token——保证 query _sparse([99]) 命中全部
+_SHARED_TOKEN = 99
 
-def _vec(seed: int) -> list[float]:
-    return [float((seed >> i) & 1) for i in range(VECTOR_SIZE)]
+
+def _vec_15() -> list[float]:
+    return [1.0, 1.0, 1.0, 1.0]
 
 
-def _sparse(tokens: list[int]) -> SparseVector:
-    return SparseVector(indices=list(tokens), values=[1.0] * len(tokens))
+def _sparse_99() -> SparseVector:
+    return SparseVector(indices=[_SHARED_TOKEN], values=[1.0])
 
 
 def _chunk(project_id, document_id, version_id, index, text="t") -> Chunk:
@@ -65,126 +70,99 @@ def index(qdrant_client: QdrantClient, collection_name: str) -> QdrantChunkIndex
     return idx
 
 
+def _seed(index, pid, did_a1, did_a2, did_b1, pid_b):
+    """ingest: A(vA1 2ch, vA2 2ch), B(vB1 1ch)。所有 chunks 共享 dense+sparse。"""
+    chunks = [
+        _chunk(pid, did_a1, did_a1, 0, "A1-0"),
+        _chunk(pid, did_a1, did_a1, 1, "A1-1"),
+        _chunk(pid, did_a2, did_a2, 0, "A2-0"),
+        _chunk(pid, did_a2, did_a2, 1, "A2-1"),
+    ]
+    chunks_b = [_chunk(pid_b, did_b1, did_b1, 0, "B1-0")]
+    all_chunks = chunks + chunks_b
+    vectors = [_DENSE] * len(all_chunks)
+    index.upsert_chunks(all_chunks, vectors)
+    sp_vec = SparseVector(indices=[_SHARED_TOKEN], values=[1.0])
+    index.upsert_sparse_vectors([c.id for c in all_chunks], [sp_vec] * len(all_chunks))
+
+
 class TestDenseVersionScope:
-    def _seed(self, index, pid, did_a1, did_a2, did_b1, pid_b):
-        """ingest: project A(vA1 2 chunks, vA2 2 chunks), project B(vB1 1 chunk)"""
-        chunks = [
-            _chunk(pid, did_a1, did_a1, 0, "A1-0"),
-            _chunk(pid, did_a1, did_a1, 1, "A1-1"),
-            _chunk(pid, did_a2, did_a2, 0, "A2-0"),
-            _chunk(pid, did_a2, did_a2, 1, "A2-1"),
-        ]
-        chunks_b = [_chunk(pid_b, did_b1, did_b1, 0, "B1-0")]
-        all_chunks = chunks + chunks_b
-        index.upsert_chunks(all_chunks, [_vec(i + 1) for i in range(len(all_chunks))])
-        index.upsert_sparse_vectors(
-            [c.id for c in all_chunks],
-            [_sparse([i + 1]) for i in range(len(all_chunks))],
-        )
-        return chunks, chunks_b
-
-    def test_empty_scope_returns_a1_a2_not_b(self, index):
-        pid, did_a1, did_a2, did_b1, pid_b = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
-        self._seed(index, pid, did_a1, did_a2, did_b1, pid_b)
-        results = index.dense_search(project_id=pid, query_vector=_vec(1), limit=50)
+    def test_empty_scope_has_a1_a2_not_b(self, index):
+        pid, a1, a2, b1, p_b = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+        _seed(index, pid, a1, a2, b1, p_b)
+        results = index.dense_search(pid, _vec_15(), 50)
+        assert results
         versions = {r.document_version_id for r in results}
-        assert did_a1 in versions or did_a2 in versions
-        for r in results:
-            assert r.project_id == pid
+        assert a1 in versions
+        assert a2 in versions
+        assert all(r.project_id == pid for r in results)
 
-    def test_scope_a1_returns_only_a1(self, index):
-        pid, did_a1, did_a2, did_b1, pid_b = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
-        self._seed(index, pid, did_a1, did_a2, did_b1, pid_b)
-        results = index.dense_search(
-            project_id=pid, query_vector=_vec(1), limit=50, document_version_ids=(did_a1,)
-        )
-        for r in results:
-            assert r.document_version_id == did_a1
+    def test_scope_a1_nonempty_only_a1(self, index):
+        pid, a1, a2, b1, p_b = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+        _seed(index, pid, a1, a2, b1, p_b)
+        results = index.dense_search(pid, _vec_15(), 50, document_version_ids=(a1,))
+        assert results
+        assert all(r.document_version_id == a1 for r in results)
 
-    def test_scope_a2_returns_only_a2(self, index):
-        pid, did_a1, did_a2, did_b1, pid_b = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
-        self._seed(index, pid, did_a1, did_a2, did_b1, pid_b)
-        results = index.dense_search(
-            project_id=pid, query_vector=_vec(1), limit=50, document_version_ids=(did_a2,)
-        )
-        for r in results:
-            assert r.document_version_id == did_a2
+    def test_scope_a2_nonempty_only_a2(self, index):
+        pid, a1, a2, b1, p_b = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+        _seed(index, pid, a1, a2, b1, p_b)
+        results = index.dense_search(pid, _vec_15(), 50, document_version_ids=(a2,))
+        assert results
+        assert all(r.document_version_id == a2 for r in results)
 
-    def test_scope_a1_a2_returns_both(self, index):
-        pid, did_a1, did_a2, did_b1, pid_b = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
-        self._seed(index, pid, did_a1, did_a2, did_b1, pid_b)
-        results = index.dense_search(
-            project_id=pid, query_vector=_vec(1), limit=50, document_version_ids=(did_a1, did_a2)
-        )
+    def test_scope_a1_a2_nonempty_both_present(self, index):
+        pid, a1, a2, b1, p_b = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+        _seed(index, pid, a1, a2, b1, p_b)
+        results = index.dense_search(pid, _vec_15(), 50, document_version_ids=(a1, a2))
+        assert results
         versions = {r.document_version_id for r in results}
-        assert versions <= {did_a1, did_a2}
+        assert a1 in versions
+        assert a2 in versions
 
-    def test_nonexistent_version_returns_empty(self, index):
-        pid, did_a1, did_a2, did_b1, pid_b = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
-        self._seed(index, pid, did_a1, did_a2, did_b1, pid_b)
-        results = index.dense_search(
-            project_id=pid, query_vector=_vec(1), limit=50, document_version_ids=(uuid4(),)
-        )
+    def test_scope_unknown_returns_empty(self, index):
+        pid, a1, a2, b1, p_b = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+        _seed(index, pid, a1, a2, b1, p_b)
+        results = index.dense_search(pid, _vec_15(), 50, document_version_ids=(uuid4(),))
         assert results == []
 
 
 class TestSparseVersionScope:
-    def _seed(self, index, pid, did_a1, did_a2, did_b1):
-        chunks_a = [
-            _chunk(pid, did_a1, did_a1, 0, "A1-0"),
-            _chunk(pid, did_a1, did_a1, 1, "A1-1"),
-            _chunk(pid, did_a2, did_a2, 0, "A2-0"),
-            _chunk(pid, did_a2, did_a2, 1, "A2-1"),
-        ]
-        chunks_b = [_chunk(uuid4(), did_b1, did_b1, 0, "B1-0")]
-        all_chunks = chunks_a + chunks_b
-        index.upsert_chunks(all_chunks, [_vec(i + 1) for i in range(len(all_chunks))])
-        index.upsert_sparse_vectors(
-            [c.id for c in all_chunks],
-            [_sparse([i + 1]) for i in range(len(all_chunks))],
-        )
-
-    def test_empty_scope_can_return_a(self, index):
-        pid, did_a1, did_a2, did_b1 = uuid4(), uuid4(), uuid4(), uuid4()
-        self._seed(index, pid, did_a1, did_a2, did_b1)
-        results = index.sparse_search(project_id=pid, query_vector=_sparse([1]), limit=50)
-        for r in results:
-            assert r.project_id == pid
-
-    def test_scope_a1_returns_only_a1(self, index):
-        pid, did_a1, did_a2, did_b1 = uuid4(), uuid4(), uuid4(), uuid4()
-        self._seed(index, pid, did_a1, did_a2, did_b1)
-        results = index.sparse_search(
-            project_id=pid, query_vector=_sparse([1]), limit=50, document_version_ids=(did_a1,)
-        )
-        for r in results:
-            assert r.document_version_id == did_a1
-
-    def test_scope_a2_returns_only_a2(self, index):
-        pid, did_a1, did_a2, did_b1 = uuid4(), uuid4(), uuid4(), uuid4()
-        self._seed(index, pid, did_a1, did_a2, did_b1)
-        results = index.sparse_search(
-            project_id=pid, query_vector=_sparse([1]), limit=50, document_version_ids=(did_a2,)
-        )
-        for r in results:
-            assert r.document_version_id == did_a2
-
-    def test_scope_a1_a2_returns_both(self, index):
-        pid, did_a1, did_a2, did_b1 = uuid4(), uuid4(), uuid4(), uuid4()
-        self._seed(index, pid, did_a1, did_a2, did_b1)
-        results = index.sparse_search(
-            project_id=pid,
-            query_vector=_sparse([1]),
-            limit=50,
-            document_version_ids=(did_a1, did_a2),
-        )
+    def test_empty_scope_has_a1_a2_not_b(self, index):
+        pid, a1, a2, b1, p_b = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+        _seed(index, pid, a1, a2, b1, p_b)
+        results = index.sparse_search(pid, _sparse_99(), 50)
+        assert results
         versions = {r.document_version_id for r in results}
-        assert versions <= {did_a1, did_a2}
+        assert a1 in versions
+        assert a2 in versions
+        assert all(r.project_id == pid for r in results)
 
-    def test_nonexistent_version_returns_empty(self, index):
-        pid, did_a1, did_a2, did_b1 = uuid4(), uuid4(), uuid4(), uuid4()
-        self._seed(index, pid, did_a1, did_a2, did_b1)
-        results = index.sparse_search(
-            project_id=pid, query_vector=_sparse([1]), limit=50, document_version_ids=(uuid4(),)
-        )
+    def test_scope_a1_nonempty_only_a1(self, index):
+        pid, a1, a2, b1, p_b = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+        _seed(index, pid, a1, a2, b1, p_b)
+        results = index.sparse_search(pid, _sparse_99(), 50, document_version_ids=(a1,))
+        assert results
+        assert all(r.document_version_id == a1 for r in results)
+
+    def test_scope_a2_nonempty_only_a2(self, index):
+        pid, a1, a2, b1, p_b = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+        _seed(index, pid, a1, a2, b1, p_b)
+        results = index.sparse_search(pid, _sparse_99(), 50, document_version_ids=(a2,))
+        assert results
+        assert all(r.document_version_id == a2 for r in results)
+
+    def test_scope_a1_a2_nonempty_both_present(self, index):
+        pid, a1, a2, b1, p_b = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+        _seed(index, pid, a1, a2, b1, p_b)
+        results = index.sparse_search(pid, _sparse_99(), 50, document_version_ids=(a1, a2))
+        assert results
+        versions = {r.document_version_id for r in results}
+        assert a1 in versions
+        assert a2 in versions
+
+    def test_scope_unknown_returns_empty(self, index):
+        pid, a1, a2, b1, p_b = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+        _seed(index, pid, a1, a2, b1, p_b)
+        results = index.sparse_search(pid, _sparse_99(), 50, document_version_ids=(uuid4(),))
         assert results == []
