@@ -1,17 +1,23 @@
 """Requirement Candidate Handle 与确定性映射。
 
-模型输出 Pydantic Schema → validation → 系统分配 R1..Rn handle。
+模型输出 Pydantic Schema → validation → citation resolution → R handle 分配。
 模型不得生成数据库 UUID，也不得自行生成 R handle。
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
-from collections.abc import Sequence
-from dataclasses import dataclass, field
-from uuid import UUID, uuid4
+from dataclasses import dataclass
+from uuid import UUID
 
-from reqpilot.application.ai.errors import InvalidCandidateCountError
+from reqpilot.application.ai.citation_mapping import CitationCatalog, CitationHandle
+from reqpilot.application.ai.errors import (
+    DuplicateRequirementCandidateError,
+    InvalidCandidateCountError,
+)
+from reqpilot.application.ai.schemas import RequirementExtractionOutput
+from reqpilot.domain.enums import RequirementType, RiskLevel
 
 _CANDIDATE_HANDLE_PATTERN = re.compile(r"^R[1-9][0-9]*$")
 _MAX_CANDIDATES = 50
@@ -19,7 +25,7 @@ _MAX_CANDIDATES = 50
 
 @dataclass(frozen=True, slots=True)
 class CandidateHandle:
-    """不可变 candidate handle：R1, R2, ..."""
+    """不可变 candidate handle：R1, R2, ... 系统分配，非模型生成。"""
 
     value: str
 
@@ -34,46 +40,49 @@ class CandidateHandle:
 
 @dataclass(frozen=True, slots=True)
 class HandledRequirementCandidate:
-    """系统分配 handle 后的需求候选——handle 由系统生成，非模型输出。
-
-    字段与 RequirementVersion 兼容，但不含 id/requirement_id/version_number 等系统字段。
-    """
+    """系统分配 handle 后的需求候选——不含数据库 UUID、origin_key 或 project_id。"""
 
     handle: CandidateHandle
     title: str
-    requirement_type: str
+    requirement_type: RequirementType
     description: str | None = None
     user_role: str | None = None
     scenario: str | None = None
     expected_behavior: str | None = None
     business_rules: tuple[str, ...] = ()
     acceptance_criteria: tuple[str, ...] = ()
-    risk_level: str = "medium"
+    risk_level: RiskLevel = RiskLevel.MEDIUM
     confidence: float | None = None
-    citation_ids: tuple[str, ...] = ()
-    insufficient_evidence: bool = False
-    insufficient_evidence_reason: str | None = None
-    id: UUID = field(default_factory=uuid4)
+    citation_handles: tuple[CitationHandle, ...] = ()
+    resolved_evidence_ids: tuple[UUID, ...] = ()
 
-    def __post_init__(self) -> None:
-        if isinstance(self.insufficient_evidence, int) and not isinstance(
-            self.insufficient_evidence, bool
-        ):
-            raise ValueError("insufficient_evidence 必须为 bool")
-        if self.insufficient_evidence and self.citation_ids:
-            raise ValueError("insufficient_evidence=true 时 citation_ids 必须为空")
-        if not self.insufficient_evidence and not self.citation_ids:
-            raise ValueError("insufficient_evidence=false 时 citation_ids 不能为空")
-        if self.insufficient_evidence and self.insufficient_evidence_reason is None:
-            raise ValueError("insufficient_evidence=true 时 insufficient_evidence_reason 不能为空")
+    def fingerprint(self) -> str:
+        """确定性 fingerprint——用于完全相同重复检测。"""
+        parts: list[str] = [
+            self.title.strip().casefold(),
+            self.requirement_type.value,
+            self.description.strip().casefold() if self.description else "",
+            self.user_role.strip().casefold() if self.user_role else "",
+            self.scenario.strip().casefold() if self.scenario else "",
+            self.expected_behavior.strip().casefold() if self.expected_behavior else "",
+            self.risk_level.value,
+            str(self.confidence) if self.confidence is not None else "",
+        ]
+        parts.extend(sorted(br.strip().casefold() for br in self.business_rules))
+        parts.extend(sorted(ac.strip().casefold() for ac in self.acceptance_criteria))
+        parts.extend(sorted(str(eid) for eid in self.resolved_evidence_ids))
+        raw = "|".join(parts)
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
 class RequirementCandidateCatalog:
-    """不可变候选目录——模型输出经 Pydantic validation + handle 分配后构建。"""
+    """不可变候选目录——模型输出经 Pydantic validation + citation resolution + handle 分配。"""
 
     candidates: tuple[HandledRequirementCandidate, ...]
     project_id: UUID
+    evidence_sufficient: bool
+    insufficient_evidence_reason: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.project_id, UUID):
@@ -83,30 +92,45 @@ class RequirementCandidateCatalog:
                 f"候选数量 {len(self.candidates)} 超出上限 {_MAX_CANDIDATES}"
             )
         seen_handles: set[CandidateHandle] = set()
+        seen_fingerprints: set[str] = set()
         for c in self.candidates:
             if not isinstance(c, HandledRequirementCandidate):
                 raise ValueError("candidates 元素必须为 HandledRequirementCandidate")
             if c.handle in seen_handles:
                 raise ValueError(f"重复 candidate handle: {c.handle}")
             seen_handles.add(c.handle)
-            if c.insufficient_evidence and c.citation_ids:
-                raise ValueError("insufficient_evidence=true 时 citation_ids 必须为空")
-            if not c.insufficient_evidence and not c.citation_ids:
-                raise ValueError("insufficient_evidence=false 时 citation_ids 不能为空")
-            if c.insufficient_evidence and c.insufficient_evidence_reason is None:
-                raise ValueError(
-                    "insufficient_evidence=true 时 insufficient_evidence_reason 不能为空"
-                )
+            fp = c.fingerprint()
+            if fp in seen_fingerprints:
+                raise DuplicateRequirementCandidateError(f"完全相同候选重复: handle={c.handle}")
+            seen_fingerprints.add(fp)
 
     @classmethod
-    def from_candidates(
+    def from_output(
         cls,
-        candidates: Sequence[HandledRequirementCandidate],
+        output: RequirementExtractionOutput,
+        citation_catalog: CitationCatalog,
         project_id: UUID,
     ) -> RequirementCandidateCatalog:
-        """从已分配 handle 的候选列表构建目录——handle 按顺序从 R1 开始。"""
+        """唯一入口——从模型输出直接构建 catalog。
+
+        流程：输出已完成 Pydantic validation →
+        若 evidence_sufficient=false 返回空 catalog。
+        遍历 candidates → 解析 citation handles → 分配 R handles → 去重。
+        """
+        if not output.evidence_sufficient:
+            return cls(
+                candidates=(),
+                project_id=project_id,
+                evidence_sufficient=False,
+                insufficient_evidence_reason=output.insufficient_evidence_reason,
+            )
+
         handled: list[HandledRequirementCandidate] = []
-        for i, c in enumerate(candidates):
+        for i, c in enumerate(output.candidates):
+            # citation resolution
+            citation_handles = [CitationHandle(cid) for cid in c.citation_ids]
+            bindings = citation_catalog.resolve_handles(citation_handles)
+
             handle = CandidateHandle(f"R{i + 1}")
             handled.append(
                 HandledRequirementCandidate(
@@ -117,23 +141,20 @@ class RequirementCandidateCatalog:
                     user_role=c.user_role,
                     scenario=c.scenario,
                     expected_behavior=c.expected_behavior,
-                    business_rules=c.business_rules,
-                    acceptance_criteria=c.acceptance_criteria,
+                    business_rules=tuple(c.business_rules),
+                    acceptance_criteria=tuple(c.acceptance_criteria),
                     risk_level=c.risk_level,
                     confidence=c.confidence,
-                    citation_ids=c.citation_ids,
-                    insufficient_evidence=c.insufficient_evidence,
-                    insufficient_evidence_reason=c.insufficient_evidence_reason,
-                    id=c.id,
+                    citation_handles=tuple(citation_handles),
+                    resolved_evidence_ids=tuple(b.evidence_id for b in bindings),
                 )
             )
-        return cls(candidates=tuple(handled), project_id=project_id)
+
+        return cls(
+            candidates=tuple(handled),
+            project_id=project_id,
+            evidence_sufficient=True,
+        )
 
     def __len__(self) -> int:
         return len(self.candidates)
-
-    def get_by_handle(self, handle: CandidateHandle) -> HandledRequirementCandidate | None:
-        for c in self.candidates:
-            if c.handle == handle:
-                return c
-        return None

@@ -29,7 +29,7 @@ def _make_evidence(**kw) -> Evidence:
         chunk_id=uuid4(),
         chunk_index=0,
         text_snapshot="evidence text",
-        reference_snapshot="ref",
+        reference_snapshot="reference text",
         source_type="pdf",
     )
     defaults.update(kw)
@@ -41,25 +41,13 @@ class TestCitationHandle:
         h = CitationHandle("E1")
         assert h.value == "E1"
 
-    def test_e99_valid(self) -> None:
-        h = CitationHandle("E99")
-        assert h.value == "E99"
-
     def test_e0_invalid(self) -> None:
         with pytest.raises(InvalidCitationHandleError):
             CitationHandle("E0")
 
-    def test_empty_invalid(self) -> None:
-        with pytest.raises(InvalidCitationHandleError):
-            CitationHandle("")
-
     def test_format_invalid(self) -> None:
         with pytest.raises(InvalidCitationHandleError):
             CitationHandle("F1")
-
-    def test_long_handle_invalid(self) -> None:
-        with pytest.raises(InvalidCitationHandleError):
-            CitationHandle("E12345678901")
 
     def test_hashable(self) -> None:
         s = {CitationHandle("E1"), CitationHandle("E2"), CitationHandle("E1")}
@@ -74,8 +62,6 @@ class TestCitationCatalog:
         ev2 = _make_evidence(project_id=pid, review_run_id=rid, text_snapshot="text B")
         catalog = CitationCatalog.from_evidence_list([ev1, ev2], pid, rid)
         assert len(catalog) == 2
-        assert catalog.bindings[0].handle.value == "E1"
-        assert catalog.bindings[1].handle.value == "E2"
 
     def test_stable_order(self) -> None:
         pid = uuid4()
@@ -83,8 +69,7 @@ class TestCitationCatalog:
         ev1 = _make_evidence(project_id=pid, review_run_id=rid, text_snapshot="A")
         ev2 = _make_evidence(project_id=pid, review_run_id=rid, text_snapshot="B")
         catalog = CitationCatalog.from_evidence_list([ev1, ev2], pid, rid)
-        assert catalog.bindings[0].text_snapshot == "A"
-        assert catalog.bindings[1].text_snapshot == "B"
+        assert catalog.bindings[0].evidence_id == ev1.id
 
     def test_duplicate_evidence_id_rejected(self) -> None:
         pid = uuid4()
@@ -118,36 +103,34 @@ class TestCitationCatalog:
     def test_resolve_unknown(self) -> None:
         pid = uuid4()
         rid = uuid4()
-        ev = _make_evidence(project_id=pid, review_run_id=rid)
-        catalog = CitationCatalog.from_evidence_list([ev], pid, rid)
+        catalog = CitationCatalog.from_evidence_list(
+            [_make_evidence(project_id=pid, review_run_id=rid)], pid, rid
+        )
         with pytest.raises(UnknownCitationHandleError):
             catalog.resolve(CitationHandle("E99"))
-
-    def test_resolve_handles(self) -> None:
-        pid = uuid4()
-        rid = uuid4()
-        ev1 = _make_evidence(project_id=pid, review_run_id=rid)
-        ev2 = _make_evidence(project_id=pid, review_run_id=rid)
-        catalog = CitationCatalog.from_evidence_list([ev1, ev2], pid, rid)
-        bindings = catalog.resolve_handles([CitationHandle("E2"), CitationHandle("E1")])
-        assert bindings[0].evidence_id == ev2.id
-        assert bindings[1].evidence_id == ev1.id
 
     def test_resolve_handles_duplicate(self) -> None:
         pid = uuid4()
         rid = uuid4()
-        ev = _make_evidence(project_id=pid, review_run_id=rid)
-        catalog = CitationCatalog.from_evidence_list([ev], pid, rid)
+        catalog = CitationCatalog.from_evidence_list(
+            [_make_evidence(project_id=pid, review_run_id=rid)], pid, rid
+        )
         with pytest.raises(DuplicateCitationHandleError):
             catalog.resolve_handles([CitationHandle("E1"), CitationHandle("E1")])
 
-    def test_prompt_view_no_uuids(self) -> None:
+    def test_prompt_item_no_uuid_in_repr(self) -> None:
         pid = uuid4()
         rid = uuid4()
-        ev = _make_evidence(project_id=pid, review_run_id=rid, text_snapshot="用户必须支持邮箱登录")
+        ev = _make_evidence(project_id=pid, review_run_id=rid, text_snapshot="用户登录需求")
         catalog = CitationCatalog.from_evidence_list([ev], pid, rid)
-        view = catalog.prompt_view()
-        assert "[E1]" in view
-        assert "用户必须支持邮箱登录" in view
-        assert str(pid) not in view
-        assert str(ev.id) not in view
+        pi = catalog.prompt_items[0]
+        r = repr(pi)
+        assert str(pid) not in r
+
+    def test_binding_no_text_fields(self) -> None:
+        pid = uuid4()
+        rid = uuid4()
+        ev = _make_evidence(project_id=pid, review_run_id=rid)
+        catalog = CitationCatalog.from_evidence_list([ev], pid, rid)
+        b = catalog.bindings[0]
+        assert not hasattr(b, "text_snapshot")

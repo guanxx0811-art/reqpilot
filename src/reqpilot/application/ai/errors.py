@@ -27,6 +27,10 @@ class InvalidCitationHandleError(CitationError):
     """citation handle 格式非法。"""
 
 
+class CitationMappingError(Exception):
+    """citation mapping 通用错误。"""
+
+
 class CandidateError(Exception):
     """Candidate handle 相关错误基类。"""
 
@@ -35,5 +39,5 @@ class InvalidCandidateCountError(CandidateError):
     """候选数量超出上限。"""
 
 
-class EmptyCandidateListError(CandidateError):
-    """候选列表为空——根据上下文可能是合法或非法。"""
+class DuplicateRequirementCandidateError(CandidateError):
+    """完全相同候选重复。"""
