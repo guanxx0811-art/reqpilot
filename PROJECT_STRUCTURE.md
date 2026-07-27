@@ -92,6 +92,7 @@ reqpilot/
 │   │   └── application/
 │   │       └── review/      # Phase 5 P5-B3c review service tests
 │   ├── integration/
+│   │   ├── test_extract_requirement_candidates.py  # P5-B3c
 │   ├── static_typing/
 │   │   └── test_ai_sequenced_gateway_stub.py
 │   └── e2e/

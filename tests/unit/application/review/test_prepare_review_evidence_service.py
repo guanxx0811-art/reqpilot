@@ -132,7 +132,10 @@ class _FakeEvidenceRepo:
 
 
 class _FakeUoW:
-    """Fake UnitOfWork——公开 review_runs 和 evidence repository。"""
+    """Fake UnitOfWork——公开 review_runs 和 evidence repository。
+
+    公开生命周期状态供测试观察，不使用私有字段绕过 contract。
+    """
 
     def __init__(
         self,
@@ -143,22 +146,22 @@ class _FakeUoW:
         self.review_runs = review_runs
         self.evidence = evidence
         self._events = events
-        self._entered = False
-        self._exited = False
-        self._committed = False
+        self.entered = False
+        self.exited = False
+        self.committed = False
 
     def __enter__(self) -> _FakeUoW:
         self._events.append("uow_enter")
-        self._entered = True
+        self.entered = True
         return self
 
     def __exit__(self, *args: object) -> None:
         self._events.append("uow_exit")
-        self._exited = True
+        self.exited = True
 
     def commit(self) -> None:
         self._events.append("uow_commit")
-        self._committed = True
+        self.committed = True
 
     def rollback(self) -> None:
         self._events.append("uow_rollback")
@@ -623,7 +626,10 @@ class TestEvidenceMapping:
         assert ev.sheet_name == "Sheet1"
         assert ev.cell_range == "A1:B10"
         assert ev.heading_path == ("Section 1", "Subsection A")
-        assert "test.xlsx" in ev.reference_snapshot
+        # reference_snapshot 由 build_evidence_reference(chunk) 生成
+        assert "page:5" in ev.reference_snapshot
+        assert "Sheet1" in ev.reference_snapshot
+        assert "A1:B10" in ev.reference_snapshot
         # score 不进入 Evidence
         assert not hasattr(ev, "score")
 
@@ -698,13 +704,13 @@ class TestTransactionBoundaries:
         assert len(factory.uows) == 2
         read_uow, write_uow = factory.uows
         # 读事务：进入但未 commit
-        assert read_uow._entered
-        assert read_uow._exited
-        assert not read_uow._committed
+        assert read_uow.entered
+        assert read_uow.exited
+        assert not read_uow.committed
         # 写事务：进入 + commit
-        assert write_uow._entered
-        assert write_uow._exited
-        assert write_uow._committed
+        assert write_uow.entered
+        assert write_uow.exited
+        assert write_uow.committed
         # retrieval 发生在两次 uow_enter 之间
         factory.events.index("uow_exit")
         assert stub_retrieval.search_count == 1
@@ -777,7 +783,7 @@ class TestTransactionBoundaries:
 
         # 写 UoW 未 commit
         write_uow = factory.uows[1]
-        assert not write_uow._committed
+        assert not write_uow.committed
 
 
 class TestEmptyRetrieval:
@@ -969,6 +975,168 @@ class TestE1E2Ordering:
         # evidence_id 是 Evidence 实体 id —— 通过 canonical evidence 验证顺序
         assert result.citation_catalog.bindings[0].evidence_id == result.canonical_evidence[0].id
         assert result.citation_catalog.bindings[1].evidence_id == result.canonical_evidence[1].id
+
+
+class TestReferenceSnapshot:
+    """reference_snapshot 必须由 build_evidence_reference(chunk) 确定性构造，
+    不得信任 EvidenceCandidate.reference。"""
+
+    def test_uses_build_evidence_reference_not_candidate_reference(self) -> None:
+        pid = uuid4()
+        rid = uuid4()
+        run = ReviewRun(project_id=pid, id=rid)
+        sources = [
+            ReviewRunSource(
+                project_id=pid,
+                review_run_id=rid,
+                document_id=uuid4(),
+                document_version_id=uuid4(),
+                ordinal=0,
+            )
+        ]
+        chunk = _make_scored_chunk(
+            project_id=pid,
+            source_type="pdf",
+            page_number=3,
+            text="需求文本",
+        )
+        retrieval_result = _make_retrieval_result(
+            evidence=[_make_evidence_candidate(chunk, reference="FAKE_WRONG_REFERENCE")]
+        )
+
+        factory = _FakeUoWFactory()
+        factory.set_review_runs_repo(_FakeReviewRunRepo(run, sources, factory.events))
+        factory.add_evidence_repo(_FakeEvidenceRepo(factory.events))
+        stub_retrieval = _StubOrchestratedRetrieval(retrieval_result)
+        service = PrepareReviewEvidenceService(
+            uow_factory=factory,
+            orchestrated_retrieval_service=stub_retrieval,
+        )
+
+        result = service.execute(PrepareReviewEvidenceInput(project_id=pid, review_run_id=rid))
+
+        ev = result.canonical_evidence[0]
+        assert "FAKE_WRONG_REFERENCE" not in ev.reference_snapshot
+        assert f"page:{chunk.page_number}" in ev.reference_snapshot
+
+    def test_pptx_slide_locator_in_reference(self) -> None:
+        pid = uuid4()
+        rid = uuid4()
+        run = ReviewRun(project_id=pid, id=rid)
+        sources = [
+            ReviewRunSource(
+                project_id=pid,
+                review_run_id=rid,
+                document_id=uuid4(),
+                document_version_id=uuid4(),
+                ordinal=0,
+            )
+        ]
+        chunk = _make_scored_chunk(
+            project_id=pid,
+            source_type="pptx",
+            slide_number=7,
+            page_number=None,
+            heading_path=("Intro",),
+        )
+        retrieval_result = _make_retrieval_result(
+            evidence=[_make_evidence_candidate(chunk, reference="bad_ref")]
+        )
+
+        factory = _FakeUoWFactory()
+        factory.set_review_runs_repo(_FakeReviewRunRepo(run, sources, factory.events))
+        factory.add_evidence_repo(_FakeEvidenceRepo(factory.events))
+        stub_retrieval = _StubOrchestratedRetrieval(retrieval_result)
+        service = PrepareReviewEvidenceService(
+            uow_factory=factory,
+            orchestrated_retrieval_service=stub_retrieval,
+        )
+
+        result = service.execute(PrepareReviewEvidenceInput(project_id=pid, review_run_id=rid))
+
+        ev = result.canonical_evidence[0]
+        assert "slide:7" in ev.reference_snapshot
+        assert "bad_ref" not in ev.reference_snapshot
+
+    def test_xlsx_sheet_cell_in_reference(self) -> None:
+        pid = uuid4()
+        rid = uuid4()
+        run = ReviewRun(project_id=pid, id=rid)
+        sources = [
+            ReviewRunSource(
+                project_id=pid,
+                review_run_id=rid,
+                document_id=uuid4(),
+                document_version_id=uuid4(),
+                ordinal=0,
+            )
+        ]
+        chunk = _make_scored_chunk(
+            project_id=pid,
+            source_type="xlsx",
+            page_number=None,
+            sheet_name="Sheet1",
+            cell_range="A1:B10",
+        )
+        retrieval_result = _make_retrieval_result(
+            evidence=[_make_evidence_candidate(chunk, reference="wrong")]
+        )
+
+        factory = _FakeUoWFactory()
+        factory.set_review_runs_repo(_FakeReviewRunRepo(run, sources, factory.events))
+        factory.add_evidence_repo(_FakeEvidenceRepo(factory.events))
+        stub_retrieval = _StubOrchestratedRetrieval(retrieval_result)
+        service = PrepareReviewEvidenceService(
+            uow_factory=factory,
+            orchestrated_retrieval_service=stub_retrieval,
+        )
+
+        result = service.execute(PrepareReviewEvidenceInput(project_id=pid, review_run_id=rid))
+
+        ev = result.canonical_evidence[0]
+        assert "Sheet1" in ev.reference_snapshot
+        assert "A1:B10" in ev.reference_snapshot
+        assert "wrong" not in ev.reference_snapshot
+
+    def test_same_chunk_same_reference_across_calls(self) -> None:
+        pid = uuid4()
+        rid = uuid4()
+        run = ReviewRun(project_id=pid, id=rid)
+        sources = [
+            ReviewRunSource(
+                project_id=pid,
+                review_run_id=rid,
+                document_id=uuid4(),
+                document_version_id=uuid4(),
+                ordinal=0,
+            )
+        ]
+        chunk = _make_scored_chunk(project_id=pid, page_number=2, text="text")
+        retrieval_result = _make_retrieval_result(
+            evidence=[_make_evidence_candidate(chunk, reference="ignored")]
+        )
+
+        factory1 = _FakeUoWFactory()
+        factory1.set_review_runs_repo(_FakeReviewRunRepo(run, sources, factory1.events))
+        svc1 = PrepareReviewEvidenceService(
+            uow_factory=factory1,
+            orchestrated_retrieval_service=_StubOrchestratedRetrieval(retrieval_result),
+        )
+        r1 = svc1.execute(PrepareReviewEvidenceInput(project_id=pid, review_run_id=rid))
+
+        factory2 = _FakeUoWFactory()
+        factory2.set_review_runs_repo(_FakeReviewRunRepo(run, sources, factory2.events))
+        svc2 = PrepareReviewEvidenceService(
+            uow_factory=factory2,
+            orchestrated_retrieval_service=_StubOrchestratedRetrieval(retrieval_result),
+        )
+        r2 = svc2.execute(PrepareReviewEvidenceInput(project_id=pid, review_run_id=rid))
+
+        assert (
+            r1.canonical_evidence[0].reference_snapshot
+            == r2.canonical_evidence[0].reference_snapshot
+        )
+        assert "ignored" not in r1.canonical_evidence[0].reference_snapshot
 
 
 class TestErrorMessages:

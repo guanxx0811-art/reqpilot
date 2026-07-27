@@ -16,6 +16,7 @@ from reqpilot.application.ai.prompts.requirement_extraction import (
     DEFAULT_REQUIREMENT_EXTRACTION_GOAL,
 )
 from reqpilot.application.ports.unit_of_work import UnitOfWork
+from reqpilot.application.retrieval.evidence_selector import build_evidence_reference
 from reqpilot.application.retrieval.orchestrated_retrieval_service import (
     OrchestratedRetrievalService,
 )
@@ -125,7 +126,7 @@ class PrepareReviewEvidenceService:
 
         # ── 映射 ScoredChunk → Evidence ──
         mapped_evidence = [
-            self._chunk_to_evidence(chunk_candidate.chunk, run, chunk_candidate.reference)
+            self._chunk_to_evidence(chunk_candidate.chunk, run)
             for chunk_candidate in retrieval_result.evidence
         ]
 
@@ -195,10 +196,10 @@ class PrepareReviewEvidenceService:
     def _chunk_to_evidence(
         chunk: ScoredChunk,
         run: ReviewRun,
-        reference: str,
     ) -> Evidence:
         """将 ScoredChunk 映射为不可变 Evidence 快照。
 
+        reference_snapshot 由 build_evidence_reference(chunk) 确定性构造。
         score 不进入 Evidence。supports/refutes/context 不在此层表达。
         """
         return Evidence(
@@ -209,7 +210,7 @@ class PrepareReviewEvidenceService:
             chunk_id=chunk.chunk_id,
             chunk_index=chunk.chunk_index,
             text_snapshot=chunk.text,
-            reference_snapshot=reference,
+            reference_snapshot=build_evidence_reference(chunk),
             source_type=chunk.source_type,
             page_number=chunk.page_number,
             slide_number=chunk.slide_number,

@@ -496,9 +496,20 @@ P5-B3b 完整提交链：
 ## Phase 5 P5-B3c 完成状态（ExtractRequirementCandidatesService）
 
 基线：`addb069`。
-两提交：
+提交链：
 - `fdd1661 feat: 实现 P5-B3c Evidence 准备服务`
-- 当前 HEAD `feat: 实现 P5-B3c 需求候选提取服务`
+- `0cc58bf feat: 实现 P5-B3c 需求候选提取服务`
+- 当前 HEAD（closure）`test: 完成 P5-B3c 验收闭环`
+
+验收加固变更：
+- reference_snapshot 由 `build_evidence_reference(chunk)` 确定性构造，不信任 `EvidenceCandidate.reference`。
+- 所有 Fake 测试状态使用公开字段（`entered`/`exited`/`committed`），不读取 `_` 前缀私有字段。
+- `ExtractionResult.citation_catalog` 类型为 `CitationCatalog`。
+- 新增 P5-B3c integration tests：10 tests（真实 PostgreSQL + Qdrant + Fake ModelGateway）。
+- 全量普通测试：1473 passed，3 deselected（real_model），0 failed，0 errors。
+- External tests：3 skipped。
+- Ruff、format、mypy 全部通过。
+- Qdrant/PostgreSQL 残留：无（已验证）。
 
 ### 已实现
 
@@ -523,8 +534,10 @@ P5-B3b 完整提交链：
   - 不修改 ReviewRun 状态（P5-B4）。
 - **Source 验证**：重复 version/ordinal fail-closed、非严格递增 ordinal fail-closed、project/run mismatch fail-closed。
 - **Scope isolation 保证**；source coverage/index readiness 不保证；`selected_document_version_ids` 提供可观察性。
-- **单元测试**：PrepareReviewEvidenceService 25 tests + ExtractRequirementCandidatesService 20 tests。
+- **单元测试**：PrepareReviewEvidenceService 29 tests + ExtractRequirementCandidatesService 20 tests。
+- **集成测试**：10 tests（真实 PG + Qdrant + fake model，验证 scope isolation、canonical Evidence ID、retry 幂等、模型失败 Evidence 保留、空 retrieval、reference_snapshot 等）。
 - **回归**：P5-B1/B2/B3a/B3b + Phase 3 retrieval 全部通过。
+- **全量**：1473 passed，3 deselected（real_model），0 failed，0 errors。
 - **未调用真实模型**。
 
 ### 尚未实现
