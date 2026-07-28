@@ -2,8 +2,8 @@
 
 ## 当前状态
 
-- 当前阶段：Phase 5 进行中。P5-B1、P5-B2、P5-B3 已完成。P5-B4-I1、P5-B4-I2 已完成并正式验收。P5-B4-I3 正在进行。
-- 当前仓库 HEAD / P5-B4-I3 实施基线：`f700933`（分支 `phase-5-review-workflow`）。
+- 当前阶段：Phase 5 进行中。P5-B1、P5-B2、P5-B3 已完成。P5-B4-I1 至 P5-B4-I5 已完成并正式验收。P5-B4-I6 为下一步。
+- 当前仓库 HEAD / P5-B4-I5 验收基线：`43a3cd1`（分支 `phase-5-review-workflow`）。
 - 本地目标目录：`D:/开发/reqpilot`
 - Phase 2 完成基线 commit：`965572b`（分支 `phase-2-ingestion-foundation`，B1–B6 全部提交，最终全量质量门通过）。
 - Phase 3 工作分支：`phase-3-hybrid-retrieval`，从 `965572b` 创建，已全部完成。
@@ -307,24 +307,24 @@ LangGraph 节点清单（与 I3 对齐，I3 完成前全部 `[ ]`）：
 
 #### P5-B4-I5：独立后台 Worker
 
-- [ ] 未开始。
-
-任务清单：
-
-- [ ] queued execution claim。
-- [ ] stale RUNNING takeover。
-- [ ] processing lease renew / heartbeat。
-- [ ] fencing。
-- [ ] graph 执行。
-- [ ] checkpoint sync。
-- [ ] retry / backoff。
-- [ ] 优雅停止。
-- [ ] 独立进程或 CLI 入口。
-- [ ] 不得依赖 API 进程内 BackgroundTasks 作为持久执行保证。
+- [x] formally accepted。最终验收基线：`43a3cd1`。
+- [x] queued execution claim。
+- [x] stale RUNNING takeover（含 ReviewRun + WorkflowExecution 原子双接管）。
+- [x] processing lease renew / heartbeat（含双 lease fencing + transient failure threshold）。
+- [x] fencing。
+- [x] graph 执行（PostgresSaver）。
+- [x] checkpoint sync（含三阶段 recovery 与 directed sync）。
+- [x] retry / capped exponential backoff。
+- [x] 优雅停止（stop event + heartbeat join + signal handler）。
+- [x] 独立 CLI 入口（`apps/worker/main.py`，不依赖 FastAPI BackgroundTasks）。
+- [x] staleness-based takeover（stale sync lease takeover generation +1）。
+- [x] heartbeat 权威状态分类（WE + RR 真实 UoW 查询）。
+- [x] production composition root（`review_worker_runtime.py`，真实 PostgresSaver + 真实 extraction pipeline）。
+- [x] 完整回归：1849 passed、3 deselected、2 warnings。
 
 #### P5-B4-I6：并发、恢复与 E2E 验收
 
-- [ ] 未开始。
+- [-] ready — 已解锁，下一步开发项。P5-B4-I6 将以本次 ROADMAP 状态收口提交作为开发基线。
 
 任务清单：
 
