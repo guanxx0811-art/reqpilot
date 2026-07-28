@@ -143,7 +143,7 @@ class ReviewWorkflowRecoveryService:
                 uow.commit()
                 return None
 
-            uow.review_runs.claim_for_execution(pid, rid, rr_token, stale_before)
+            uow.review_runs.takeover_stale_running(pid, rid, rr_token, stale_before)
             taken = uow.workflow_executions.takeover_stale_running(
                 project_id=pid,
                 execution_id=wid,

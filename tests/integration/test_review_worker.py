@@ -239,15 +239,16 @@ class TestHeartbeatAtomicRollback:
 
 
 class TestStaleDualTakeover:
-    def test_claim_next_stale_execution_atomic(self, uow_factory):
-        """调用 RecoveryService 原子接管 WE。EE RR 需 PENDING 状态，verify 仅 WE takeover。"""
+    def test_atomic_dual_takeover_both_stale(self, uow_factory):
         pid = _seed_project(uow_factory)
         rid = _seed_rr(uow_factory, pid)
         wid = _seed_we(uow_factory, pid, rid)
-
+        old_rr = uuid4()
         old_we = uuid4()
+        stale_t = datetime.now(UTC) - timedelta(minutes=5)
         started_old = datetime.now(UTC) - timedelta(minutes=10)
         with uow_factory() as uow:
+            uow.review_runs.claim_for_execution(pid, rid, old_rr, stale_t)
             uow.workflow_executions.claim_queued(
                 project_id=pid,
                 execution_id=wid,
@@ -255,28 +256,73 @@ class TestStaleDualTakeover:
                 worker_id="old",
                 started_at=started_old,
             )
-            uow.commit()
+            from sqlalchemy import text
 
-        gen_before = 1
-        stale_t = datetime.now(UTC) - timedelta(minutes=5)
-        new_we = uuid4()
-        with uow_factory() as uow:
-            taken = uow.workflow_executions.takeover_stale_running(
-                project_id=pid,
-                execution_id=wid,
-                processing_token=new_we,
-                worker_id="new",
-                started_at=datetime.now(UTC),
-                stale_before=stale_t,
+            uow._session.execute(
+                text("UPDATE review_runs SET processing_started_at = :ts WHERE id = :id"),
+                {"ts": started_old, "id": rid},
             )
             uow.commit()
-        assert taken.checkpoint_generation == gen_before + 1
-        assert taken.processing_token == new_we
-        assert taken.processing_token != old_we
-
+        wf, rec, _ = _make_svcs(uow_factory)
+        result = rec.claim_next_stale_execution()
+        assert result is not None
+        assert result.outcome == ClaimNextOutcome.CLAIMED
+        assert result.execution_id == wid
+        new_rr = result.rr_processing_token
+        new_we = result.we_token
+        assert new_rr is not None
+        assert new_we is not None
+        assert new_rr != old_rr
+        assert new_we != old_we
+        assert new_rr != new_we
+        assert result.checkpoint_generation == 2
+        with uow_factory() as uow:
+            with pytest.raises(StaleProcessingConflictError):
+                uow.review_runs.renew_execution_lease(pid, rid, old_rr)
+            uow.commit()
         with uow_factory() as uow:
             with pytest.raises(StaleProcessingConflictError):
                 uow.workflow_executions.renew_running(pid, wid, old_we)
+            uow.commit()
+
+    def test_atomic_rollback_second_step_fails(self, uow_factory):
+        pid = _seed_project(uow_factory)
+        rid = _seed_rr(uow_factory, pid)
+        wid = _seed_we(uow_factory, pid, rid)
+        old_rr = uuid4()
+        old_we = uuid4()
+        stale_t = datetime.now(UTC) - timedelta(minutes=5)
+        started_old = datetime.now(UTC) - timedelta(minutes=10)
+        with uow_factory() as uow:
+            uow.review_runs.claim_for_execution(pid, rid, old_rr, stale_t)
+            uow.workflow_executions.claim_queued(
+                project_id=pid,
+                execution_id=wid,
+                processing_token=old_we,
+                worker_id="old",
+                started_at=started_old,
+            )
+            from sqlalchemy import text
+
+            uow._session.execute(
+                text("UPDATE review_runs SET processing_started_at = :ts WHERE id = :id"),
+                {"ts": started_old, "id": rid},
+            )
+            uow.commit()
+        rr_token = uuid4()
+        try:
+            uow = uow_factory()
+            with uow:
+                uow.review_runs.takeover_stale_running(pid, rid, rr_token, stale_t)
+                raise RuntimeError("simulated WE takeover failure")
+        except RuntimeError:
+            pass
+        with uow_factory() as uow:
+            rr = uow.review_runs.get_by_id(pid, rid)
+            we = uow.workflow_executions.get_by_id(pid, wid)
+            assert rr is not None and we is not None
+            assert rr.processing_token == old_rr
+            assert we.processing_token == old_we
             uow.commit()
 
 

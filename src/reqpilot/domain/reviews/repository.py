@@ -96,6 +96,21 @@ class ReviewRunRepository(Protocol):
         """
         ...
 
+    def takeover_stale_running(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        processing_token: UUID,
+        stale_before: datetime,
+    ) -> ReviewRun:
+        """stale RUNNING takeover：校验旧 lease 已 stale，写入新 token。
+
+        WHERE status='running' AND processing_started_at < stale_before。
+        SET processing_token, processing_started_at=now。
+        Fail: IllegalStateTransitionError（非 RUNNING 或不 stale）。
+        """
+        ...
+
     def fence_execution_lease(
         self,
         project_id: UUID,

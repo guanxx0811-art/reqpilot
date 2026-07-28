@@ -265,6 +265,31 @@ class SqlAlchemyReviewRunRepository:
         self._session.flush()
         return _review_run_to_entity(record)
 
+    def takeover_stale_running(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        processing_token: UUID,
+        stale_before: datetime,
+    ) -> ReviewRun:
+        """stale RUNNING takeover：校验旧 lease 已 stale，写入新 token。"""
+        record = self._get_for_update(project_id, review_run_id)
+        current = ReviewRunStatus(record.status)
+        if current is not ReviewRunStatus.RUNNING:
+            raise IllegalStateTransitionError(
+                f"takeover 仅允许 RUNNING，当前: {record.status}"
+            )
+        if record.processing_started_at is None:
+            raise IllegalStateTransitionError("takeover 不允许无 processing_started_at")
+        if record.processing_started_at >= stale_before:
+            raise IllegalStateTransitionError(
+                f"ReviewRun {review_run_id} 不 stale"
+            )
+        record.processing_token = processing_token
+        record.processing_started_at = datetime.now(UTC)
+        self._session.flush()
+        return _review_run_to_entity(record)
+
     def fence_execution_lease(
         self,
         project_id: UUID,
