@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import inspect
@@ -10,20 +10,16 @@ from sqlalchemy import inspect
 from reqpilot.domain.action_items.entity import ActionItem
 from reqpilot.domain.analysis_decisions.entity import (
     AnalysisDecision,
-    AnalysisDecisionIssueLink,
 )
 from reqpilot.domain.enums import (
-    ActionItemStatus,
     IssueCategory,
     IssueSeverity,
-    IssueStatus,
     ModelCallStatus,
     RiskLevel,
 )
 from reqpilot.domain.issues.entity import Issue, IssueEvidenceLink
 from reqpilot.domain.model_calls.entity import ModelCall
 from reqpilot.domain.modeling import ModelRole
-from reqpilot.infrastructure.database.models import Base
 
 
 class TestMigration0006:
@@ -168,7 +164,6 @@ class TestModelCallPersistence:
 @pytest.fixture
 def migrated_session(test_session_factory):
     """Ensure migration 0006 is applied."""
-    from sqlalchemy import text
     session = test_session_factory()
     # Create tables from metadata (migration already applied via conftest alembic)
     session.close()

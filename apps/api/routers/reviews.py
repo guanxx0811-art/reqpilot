@@ -200,10 +200,10 @@ def retry_workflow(
 ) -> RetryResponse:
     """对 FAILED execution 创建新的 WorkflowExecution 重试。"""
 
-    from reqpilot.infrastructure.database.session import get_default_factory
-    from reqpilot.infrastructure.database.unit_of_work import SqlAlchemyUnitOfWork
+    from apps.api.dependencies import get_uow_factory
 
-    uow = SqlAlchemyUnitOfWork(get_default_factory())
+    uow_factory = get_uow_factory()
+    uow = uow_factory()
     with uow:
         execution = uow.workflow_executions.get_by_id(project_id, workflow_execution_id)
         if execution is None:
@@ -225,14 +225,30 @@ def retry_workflow(
                 detail=f"ReviewRun must be FAILED, current: {review_run.status.value}",
             )
 
+        # 幂等：检查是否已有相同 request_id 的新 execution
+        existing = uow.workflow_executions.get_by_request_id(project_id, body.request_id)
+        if existing is not None:
+            uow.commit()
+            return RetryResponse(
+                workflow_execution_id=existing.id,
+                status=existing.status.value,
+                idempotent=True,
+            )
+
         # Reset ReviewRun to PENDING
         uow.review_runs.reset_to_pending(project_id, review_run_id)
 
-        # Create new execution via enqueue
+        # 获取下一个 attempt_number
+        next_attempt = uow.workflow_executions.get_next_attempt_number(
+            project_id, review_run_id
+        )
+
+        # 创建新 execution
         new_execution = ReviewWorkflowExecution(
             project_id=project_id,
             review_run_id=review_run_id,
             request_id=body.request_id,
+            attempt_number=next_attempt,
         )
         uow.workflow_executions.enqueue(new_execution)
         new_wid = new_execution.id

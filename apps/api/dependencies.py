@@ -318,11 +318,6 @@ def get_review_workflow_service() -> Any:
     """构造 ReviewWorkflowService——用于 API 路由的 workflow 操作依赖。"""
     from datetime import timedelta
 
-    from reqpilot.ai.graph.checkpointer_adapter import (
-        normalize_postgres_dsn,
-        open_postgres_checkpointer,
-        setup_postgres_checkpointer,
-    )
     from reqpilot.ai.graph.review_workflow import build_review_workflow
     from reqpilot.application.review.apply_human_review_decision import (
         ApplyHumanReviewDecisionService,
@@ -356,7 +351,6 @@ def get_review_workflow_service() -> Any:
     )
     from reqpilot.application.review.review_workflow_service import ReviewWorkflowService
 
-    settings = get_settings()
     uow_factory = get_uow_factory()
     stale_td = timedelta(minutes=5)
 

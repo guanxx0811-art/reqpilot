@@ -252,6 +252,7 @@ class ExecuteReviewRunService:
                     review_run_id=rid,
                     issue_catalog=issue_catalog,
                     citation_catalog=extraction_result.citation_catalog,
+                    persistence_result=persistence_result,
                     report=report,
                     risk_level=risk_level,
                 )

@@ -6,7 +6,6 @@ from uuid import uuid4
 
 import pytest
 
-from reqpilot.application.ai.candidate_mapping import CandidateHandle
 from reqpilot.application.ai.citation_mapping import (
     CitationBinding,
     CitationCatalog,
@@ -26,7 +25,6 @@ from reqpilot.application.ai.schemas import (
 from reqpilot.application.review.assess_review_risk_service import AssessReviewRiskService
 from reqpilot.application.review.report_catalog import validate_report_output
 from reqpilot.domain.enums import IssueCategory, IssueSeverity, RiskLevel
-
 
 # ── helpers ──
 

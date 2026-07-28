@@ -762,6 +762,18 @@ class SqlAlchemyWorkflowExecutionRepository:
         return _record_to_execution(record)
 
 
+    # ── attempt management ──
+
+    def get_next_attempt_number(self, project_id: UUID, review_run_id: UUID) -> int:
+        max_attempt = self._session.execute(
+            select(func.coalesce(func.max(ReviewWorkflowExecutionRecord.attempt_number), 0)).where(
+                ReviewWorkflowExecutionRecord.project_id == project_id,
+                ReviewWorkflowExecutionRecord.review_run_id == review_run_id,
+            )
+        ).scalar_one()
+        return int(max_attempt) + 1
+
+
 # ── ORM to Entity mapping ──
 
 

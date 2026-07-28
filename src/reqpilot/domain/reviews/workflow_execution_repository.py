@@ -311,6 +311,14 @@ class WorkflowExecutionRepository(Protocol):
         """
         ...
 
+    # ── attempt management ──
+
+    def get_next_attempt_number(
+        self, project_id: UUID, review_run_id: UUID
+    ) -> int:
+        """返回同 ReviewRun 下最大 attempt_number + 1，若无历史执行则返回 1。"""
+        ...
+
     # ── human review finalization ──
 
     def complete_awaiting_human(

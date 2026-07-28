@@ -7,8 +7,9 @@ Create Date: 2026-07-28
 
 from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
+
+from alembic import op
 
 revision: str = "0006"
 down_revision: str | None = "0005"
@@ -16,10 +17,10 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 _ISSUE_CATEGORIES = (
-    "direct_conflict,version_conflict,permission_conflict,"
-    "data_privacy_conflict,ambiguity,missing_exception,"
-    "missing_acceptance_criteria,insufficient_evidence,"
-    "prompt_injection_risk"
+    "'direct_conflict','version_conflict','permission_conflict',"
+    "'data_privacy_conflict','ambiguity','missing_exception',"
+    "'missing_acceptance_criteria','insufficient_evidence',"
+    "'prompt_injection_risk'"
 )
 
 

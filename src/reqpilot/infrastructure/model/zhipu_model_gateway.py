@@ -12,11 +12,12 @@ import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal, TypeVar
+from typing import Any, Literal, TypeVar
 
 from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 
+from reqpilot.domain.enums import ModelCallStatus
 from reqpilot.domain.errors import (
     ModelAuthenticationError,
     ModelConfigurationError,
@@ -27,6 +28,7 @@ from reqpilot.domain.errors import (
     ModelTransientError,
     ValidationError,
 )
+from reqpilot.domain.model_calls.entity import ModelCall
 from reqpilot.domain.modeling import ModelCallContext, ModelMessage, ModelMessageRole, ModelRole
 from reqpilot.infrastructure.model._zhipu_http import _ZhipuHttpClient
 
@@ -362,6 +364,7 @@ class ZhipuModelGateway:
         sleeper: Callable[[float], None] | None = None,
         clock: Callable[[], float] | None = None,
         logger: logging.Logger | None = None,
+        model_call_recorder: Any = None,
     ) -> None:
         if not isinstance(api_key, str) or not api_key.strip():
             raise ValueError("api_key 不能为空白")
@@ -380,6 +383,7 @@ class ZhipuModelGateway:
         self._role_parameters = dict(role_parameters)
         self._logger = logger
         self._clock = clock or time.monotonic
+        self._recorder = model_call_recorder
 
         self._http = _ZhipuHttpClient(
             api_key=api_key.strip(),
@@ -435,7 +439,7 @@ class ZhipuModelGateway:
             content, prompt_tokens, completion_tokens, total_tokens = _parse_envelope(resp_body)
             parsed_obj = _parse_json_object(content)
             result: ModelOutputT = _validate_schema(parsed_obj, output_schema)
-            latency_ms = (self._clock() - t0) * 1000.0
+            latency_ms = int((self._clock() - t0) * 1000.0)
             _log_call(
                 logger=self._logger,
                 status="succeeded",
@@ -446,6 +450,17 @@ class ZhipuModelGateway:
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
                 total_tokens=total_tokens,
+                error_type=None,
+            )
+            self._record_call(
+                context=context,
+                role=role,
+                latency_ms=latency_ms,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=total_tokens,
+                status=ModelCallStatus.SUCCEEDED,
+                schema_valid=True,
                 error_type=None,
             )
             return result
@@ -459,7 +474,7 @@ class ZhipuModelGateway:
             ModelGatewayError,
         ) as e:
             error_type = type(e).__name__
-            latency_ms = (self._clock() - t0) * 1000.0
+            latency_ms = int((self._clock() - t0) * 1000.0)
             _log_call(
                 logger=self._logger,
                 status="failed",
@@ -472,7 +487,54 @@ class ZhipuModelGateway:
                 total_tokens=total_tokens,
                 error_type=error_type,
             )
+            self._record_call(
+                context=context,
+                role=role,
+                latency_ms=latency_ms,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=total_tokens,
+                status=ModelCallStatus.FAILED,
+                schema_valid=isinstance(e, ModelSchemaValidationError),
+                error_type=error_type,
+            )
             raise
+
+    def _record_call(
+        self,
+        *,
+        context: ModelCallContext,
+        role: ModelRole,
+        latency_ms: int,
+        prompt_tokens: int | None,
+        completion_tokens: int | None,
+        total_tokens: int | None,
+        status: ModelCallStatus,
+        schema_valid: bool,
+        error_type: str | None,
+    ) -> None:
+        """脱敏记录模型调用。recorder 为 None 则跳过；失败不影响业务。"""
+        if self._recorder is None:
+            return
+        try:
+            mc = ModelCall(
+                provider="zhipu",
+                model=self._model,
+                model_role=role,
+                prompt_version=context.prompt_version or "",
+                operation=context.operation,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                total_tokens=total_tokens,
+                latency_ms=latency_ms,
+                status=status,
+                schema_valid=schema_valid,
+                error_type=error_type,
+                project_id=context.project_id,
+            )
+            self._recorder.record(mc)
+        except Exception:
+            pass
 
     def __repr__(self) -> str:
         return (

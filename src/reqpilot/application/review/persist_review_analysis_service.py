@@ -1,8 +1,8 @@
 """PersistReviewAnalysisService——单个业务事务内原子持久化分析结果。
 
-持久化：Issue（含 Evidence links）+ AnalysisDecision + ActionItem。
+持久化：Issue + IssueRequirementVersionLink + IssueEvidenceLink
+       + AnalysisDecision + AnalysisDecisionIssueLink + ActionItem。
 使用 deterministic origin_key + origin_key 幂等。
-Issue ↔ RequirementVersion links 在 MVP 中通过 I1 ~ Rn handle 反向确定，不创建单独关联行。
 """
 
 from __future__ import annotations
@@ -13,9 +13,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from uuid import UUID
 
+from reqpilot.application.ai.candidate_mapping import CandidateHandle
 from reqpilot.application.ai.citation_mapping import CitationCatalog
 from reqpilot.application.ai.issue_catalog import HandledIssueCandidate, IssueCandidateCatalog
 from reqpilot.application.ports.unit_of_work import UnitOfWork
+from reqpilot.application.review.persist_requirement_candidates_service import (
+    PersistenceResult,
+)
 from reqpilot.application.review.report_catalog import ValidatedReport
 from reqpilot.domain.action_items.entity import ActionItem
 from reqpilot.domain.analysis_decisions.entity import (
@@ -24,7 +28,11 @@ from reqpilot.domain.analysis_decisions.entity import (
 )
 from reqpilot.domain.enums import RiskLevel
 from reqpilot.domain.errors import ConflictError
-from reqpilot.domain.issues.entity import Issue, IssueEvidenceLink
+from reqpilot.domain.issues.entity import (
+    Issue,
+    IssueEvidenceLink,
+    IssueRequirementVersionLink,
+)
 
 ORIGIN_KEY_SCHEMA = "p5b5_v1"
 
@@ -56,7 +64,10 @@ def _make_decision_origin_key(project_id: UUID, review_run_id: UUID, summary: st
 
 
 def _make_action_item_origin_key(
-    project_id: UUID, review_run_id: UUID, description: str, source_issue_handles: tuple[str, ...]
+    project_id: UUID,
+    review_run_id: UUID,
+    description: str,
+    source_issue_handles: tuple[str, ...],
 ) -> str:
     payload = {
         "schema": ORIGIN_KEY_SCHEMA,
@@ -87,12 +98,25 @@ class PersistReviewAnalysisService:
         review_run_id: UUID,
         issue_catalog: IssueCandidateCatalog,
         citation_catalog: CitationCatalog,
+        persistence_result: PersistenceResult,
         report: ValidatedReport,
         risk_level: RiskLevel,
     ) -> PersistAnalysisResult:
+        """原子持久化全部分析结果。
+
+        persistence_result 提供 R handle → requirement_version_id 映射。
+        所有 origin_key 幂等：相同内容复用，不同内容 ConflictError。
+        """
+        # Build R handle → version ID mapping
+        r_handle_to_version_id: dict[CandidateHandle, UUID] = {}
+        for b in persistence_result.bindings:
+            r_handle_to_version_id[b.candidate_handle] = b.requirement_version_id
+
         uow = self._uow_factory()
         with uow:
-            # ── Issues + Evidence links ──
+            # ── Issues ──
+            # 分离新/复用 Issue；已存在的 origin_key 只做内容校验
+            candidates_to_create: list[tuple[HandledIssueCandidate, str]] = []
             all_issue_map: dict[str, Issue] = {}
 
             for c in issue_catalog.candidates:
@@ -101,30 +125,49 @@ class PersistReviewAnalysisService:
                 if existing is not None:
                     _verify_issue_match(existing, c, origin_key)
                     all_issue_map[origin_key] = existing
-                    continue
+                else:
+                    candidates_to_create.append((c, origin_key))
 
-                issue = Issue(
-                    project_id=project_id,
-                    review_run_id=review_run_id,
-                    category=c.category,
-                    severity=c.severity_hint,
-                    title=c.title,
-                    description=c.description,
-                    origin_key=origin_key,
-                )
-                all_issue_map[origin_key] = issue
-
-            new_issues = [
-                i
-                for ok, i in all_issue_map.items()
-                if uow.issues.get_by_origin_key(project_id, review_run_id, ok) is None
-            ]
-            if new_issues:
+            # 批量创建新 Issue
+            if candidates_to_create:
+                new_issues = [
+                    Issue(
+                        project_id=project_id,
+                        review_run_id=review_run_id,
+                        category=c.category,
+                        severity=c.severity_hint,
+                        title=c.title,
+                        description=c.description,
+                        origin_key=ok,
+                    )
+                    for c, ok in candidates_to_create
+                ]
                 created = uow.issues.create_many(new_issues)
                 for ci in created:
                     all_issue_map[ci.origin_key] = ci
 
-            # Evidence links
+            # ── Issue ↔ RequirementVersion links ──
+            rv_links: list[IssueRequirementVersionLink] = []
+            for c in issue_catalog.candidates:
+                origin_key = _make_issue_origin_key(project_id, review_run_id, c)
+                issue = all_issue_map[origin_key]
+                for rh in c.requirement_handles:
+                    rv_id = r_handle_to_version_id.get(rh)
+                    if rv_id is None:
+                        raise ConflictError(
+                            f"Issue {origin_key} 引用未知 requirement handle: {rh}"
+                        )
+                    rv_links.append(
+                        IssueRequirementVersionLink(
+                            project_id=project_id,
+                            issue_id=issue.id,
+                            requirement_version_id=rv_id,
+                        )
+                    )
+            if rv_links:
+                uow.issues.link_requirement_versions(rv_links)
+
+            # ── Issue ↔ Evidence links ──
             ev_links: list[IssueEvidenceLink] = []
             for c in issue_catalog.candidates:
                 origin_key = _make_issue_origin_key(project_id, review_run_id, c)
@@ -150,7 +193,9 @@ class PersistReviewAnalysisService:
             )
             if existing_ad is not None:
                 if _decision_content_changed(existing_ad, report):
-                    raise ConflictError(f"AnalysisDecision origin_key {ad_origin_key} 已有不同内容")
+                    raise ConflictError(
+                        f"AnalysisDecision origin_key {ad_origin_key} 已有不同内容"
+                    )
                 decision = existing_ad
             else:
                 decision = uow.analysis_decisions.create(
@@ -165,7 +210,7 @@ class PersistReviewAnalysisService:
                     )
                 )
 
-            # Link decision → issues
+            # ── AnalysisDecision ↔ Issue links ──
             ad_links: list[AnalysisDecisionIssueLink] = []
             for ih in report.decision_issue_handles:
                 candidate = issue_catalog.resolve(ih)
@@ -197,7 +242,9 @@ class PersistReviewAnalysisService:
                 src_issue_id: UUID | None = None
                 if vai.source_issue_handles:
                     src_candidate = issue_catalog.resolve(vai.source_issue_handles[0])
-                    src_ok = _make_issue_origin_key(project_id, review_run_id, src_candidate)
+                    src_ok = _make_issue_origin_key(
+                        project_id, review_run_id, src_candidate
+                    )
                     src_issue_id = all_issue_map[src_ok].id
 
                 uow.action_items.create_many(
@@ -222,7 +269,9 @@ class PersistReviewAnalysisService:
         )
 
 
-def _verify_issue_match(existing: Issue, candidate: HandledIssueCandidate, origin_key: str) -> None:
+def _verify_issue_match(
+    existing: Issue, candidate: HandledIssueCandidate, origin_key: str
+) -> None:
     if (
         existing.category != candidate.category
         or existing.title != candidate.title

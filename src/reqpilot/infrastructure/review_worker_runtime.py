@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 from contextlib import contextmanager
 from datetime import timedelta
 
@@ -94,7 +95,10 @@ def _build_role_parameters(s: Settings) -> dict[ModelRole, ZhipuRoleParameters]:
     }
 
 
-def _build_model_gateway(s: Settings) -> ZhipuModelGateway:
+def _build_model_gateway(
+    s: Settings,
+    recorder: Any = None,
+) -> ZhipuModelGateway:
     return ZhipuModelGateway(
         api_key=s.zai_api_key,
         endpoint=s.zai_chat_endpoint,
@@ -102,6 +106,7 @@ def _build_model_gateway(s: Settings) -> ZhipuModelGateway:
         role_parameters=_build_role_parameters(s),
         timeout=s.model_timeout_seconds,
         max_retries=s.model_max_retries,
+        model_call_recorder=recorder,
     )
 
 
@@ -180,7 +185,12 @@ def build_worker_runtime(
         normalized_dsn = normalize_postgres_dsn(settings.database_url)
         setup_postgres_checkpointer(normalized_dsn)
         stale_td = timedelta(seconds=settings.worker_stale_timeout)
-        model_gw = _build_model_gateway(settings)
+        from reqpilot.infrastructure.model.sql_model_call_recorder import (
+            SqlAlchemyModelCallRecorder,
+        )
+
+        recorder = SqlAlchemyModelCallRecorder(uow_factory=uow_factory)
+        model_gw = _build_model_gateway(settings, recorder=recorder)
         orch_retrieval = _build_orchestrated_retrieval(settings)
         prepare_evidence = PrepareReviewEvidenceService(
             uow_factory=uow_factory,
