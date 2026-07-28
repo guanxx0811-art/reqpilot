@@ -23,7 +23,7 @@ from apps.web.components.loading_states import (
     show_unexpected_error,
 )
 from apps.web.components.workflow_status import workflow_status_badge
-from apps.web.pages.project_workspace import safe_parse_uuid
+from apps.web.pages.project_workspace import clear_project_scoped_state, safe_parse_uuid
 
 _API_CLIENT_KEY = "_reqpilot_api_client"
 _CURRENT_PROJECT_ID_KEY = "current_project_id"
@@ -68,7 +68,8 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         return
     project_id = safe_parse_uuid(project_id_str)
     if project_id is None:
-        st.warning("项目 ID 无效，已重置。")
+        clear_project_scoped_state()
+        st.warning("项目 ID 无效，已重置。请返回项目工作区重新选择。")
         return
 
     # ── 加载当前状态 ──

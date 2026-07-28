@@ -11,14 +11,14 @@ import streamlit as st
 
 from apps.web.api_client import ReqPilotApiClient
 from apps.web.components.loading_states import show_no_selection
-from apps.web.pages.project_workspace import safe_parse_uuid
+from apps.web.pages.project_workspace import clear_project_scoped_state, safe_parse_uuid
 
 _CURRENT_PROJECT_ID_KEY = "current_project_id"
 
 
 def run(client: ReqPilotApiClient | None = None) -> None:  # noqa: ARG001
     st.header("需求登记表")
-    st.caption("查看已确认的需求")
+    st.caption("需求 API 尚未开放，待后端提供后可用")
 
     project_id_str = st.session_state.get(_CURRENT_PROJECT_ID_KEY)
     if not project_id_str:
@@ -26,7 +26,8 @@ def run(client: ReqPilotApiClient | None = None) -> None:  # noqa: ARG001
         return
     project_id = safe_parse_uuid(project_id_str)
     if project_id is None:
-        st.warning("项目 ID 无效")
+        clear_project_scoped_state()
+        st.warning("项目 ID 无效，已重置。请返回项目工作区重新选择。")
         return
 
     st.warning(

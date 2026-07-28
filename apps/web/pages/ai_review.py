@@ -23,7 +23,7 @@ from apps.web.components.loading_states import (
     show_unexpected_error,
 )
 from apps.web.components.workflow_status import workflow_status_badge
-from apps.web.pages.project_workspace import safe_parse_uuid
+from apps.web.pages.project_workspace import clear_project_scoped_state, safe_parse_uuid
 
 _API_CLIENT_KEY = "_reqpilot_api_client"
 _CURRENT_PROJECT_ID_KEY = "current_project_id"
@@ -68,6 +68,7 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         return
     project_id = safe_parse_uuid(project_id_str)
     if project_id is None:
+        clear_project_scoped_state()
         st.warning("项目 ID 无效，已重置。请返回项目工作区重新选择。")
         return
 
@@ -81,18 +82,7 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         value=st.session_state.get("current_review_run_id", ""),
         placeholder="输入已有的 ReviewRun UUID",
     )
-    review_run_id = safe_parse_uuid(review_run_id_str)
-    if review_run_id:
-        st.session_state["current_review_run_id"] = str(review_run_id)
-        # 清理可能失效的下游
-        wf_raw = st.session_state.get("current_workflow_execution_id")
-        if wf_raw and safe_parse_uuid(wf_raw) is None:
-            st.session_state.pop("current_workflow_execution_id", None)
-    else:
-        if review_run_id_str:
-            st.warning("ReviewRun ID 无效")
-            st.session_state.pop("current_review_run_id", None)
-            st.session_state.pop("current_workflow_execution_id", None)
+    review_run_id = sync_review_run_state(review_run_id_str)
 
     # ── 入队按钮 ──
     submitted = st.session_state.get("enqueue_submitted", False)
@@ -201,6 +191,42 @@ def _display_status(
         show_error_safe(e.http_status, e.safe_message)
     except ApiError as e:
         show_error_safe(e.http_status, e.safe_message)
+
+
+def sync_review_run_state(raw_value: str) -> UUID | None:
+    """同步 ReviewRun ID 输入，处理空值、非法、相同、切换。"""
+    current = st.session_state.get("current_review_run_id")
+    if not raw_value:
+        # 输入为空：清除全部 ReviewRun 下游
+        st.session_state.pop("current_review_run_id", None)
+        st.session_state.pop("current_workflow_execution_id", None)
+        st.session_state.pop("enqueue_request_id", None)
+        st.session_state.pop("decision_submission_id", None)
+        st.session_state.pop("ai_review_evidence", None)
+        st.session_state.pop("human_review_evidence", None)
+        return None
+    new_id = safe_parse_uuid(raw_value)
+    if new_id is None:
+        # 非法输入：同上
+        st.session_state.pop("current_review_run_id", None)
+        st.session_state.pop("current_workflow_execution_id", None)
+        st.session_state.pop("enqueue_request_id", None)
+        st.session_state.pop("decision_submission_id", None)
+        st.session_state.pop("ai_review_evidence", None)
+        st.session_state.pop("human_review_evidence", None)
+        st.warning("ReviewRun ID 无效，已重置")
+        return None
+    if current == str(new_id):
+        # 相同：保留下游
+        return new_id
+    # 切换到新 ReviewRun
+    st.session_state["current_review_run_id"] = str(new_id)
+    st.session_state.pop("current_workflow_execution_id", None)
+    st.session_state.pop("enqueue_request_id", None)
+    st.session_state.pop("decision_submission_id", None)
+    st.session_state.pop("ai_review_evidence", None)
+    st.session_state.pop("human_review_evidence", None)
+    return new_id
 
 
 if __name__ == "__main__":

@@ -403,7 +403,7 @@ I1 提交链：`d47e0ba` → `e32f777` → `74250b2` → `099f0d5` → `182626b`
 - [x] I2 测试：100 passed, 4 skipped（均为 I1 AppTest expander/form 限制）。
 - [ ] Demo 用户路径测试（API 缺口阻塞完整 E2E）。
 
-I2 commit 链：`71521bf`（初始）→ corrective commit（本轮）。
+I2 commit 链：`71521bf` → `6afe0c3` → `08c1115` → `df52193` → `1e92702` → `4020691` → 本提交。
 
 ### 已知 API 缺口
 
