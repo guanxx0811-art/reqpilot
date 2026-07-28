@@ -55,7 +55,7 @@ I7 最终回归：1860 passed，0 failed，0 errors，3 deselected，2 warnings�
 
 ## 当前测试基线
 
-- P5-B5 I3 最终回归：2045 passed，0 failed，26 errors（既有环境问题：local_file_storage 配置、Qdrant ingestion），3 deselected（real_model），2 warnings（已知 SAWarning）。
+- P5-B5 I3 最终全仓回归：2071 passed，0 failed，0 errors，3 deselected（real_model），2 warnings（已知 SAWarning），耗时 91.58s。
 - I3 定向测试：eval unit 21 passed，E2E 2 passed，P5-B5 pipeline unit 13 passed，P5-B4 E2E 2 passed。全部 0 failed / 0 errors。
 - I3 新增测试：`tests/integration/test_p5b5i3_e2e.py`（2 场景）、`tests/unit/evaluation/test_phase5_eval.py`（21 tests）。
 - 外部模型测试默认跳过（needs `REQPILOT_RUN_REAL_MODEL_TESTS=1`），本批未运行。
@@ -79,6 +79,7 @@ I7 最终回归：1860 passed，0 failed，0 errors，3 deselected，2 warnings�
 - Ruff format check：通过（7 files already formatted）。
 - Mypy src apps：通过（203 source files）。
 - git diff --check：通过。
+- 完整 non-real_model 回归：2071 passed，0 failed，0 errors，3 deselected，2 warnings，91.58s。basetemp：`D:/reqpilot_tmp_p5b5i3`。
 - Alembic current：0006 (head)。
 - Alembic heads：0006。
 

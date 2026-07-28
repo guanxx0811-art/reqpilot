@@ -369,7 +369,7 @@ I3 实现内容：
 - [x] P5-B5 auto-complete 路径修复（`_invoke_and_mark` 分支、`complete_running` repository 方法、P5-B4 向后兼容）。
 - [x] metadata 测试更新至 Migration 0006。
 - [x] 真实模型测试独立 marker，默认不运行（`REQPILOT_RUN_REAL_MODEL_TESTS=1`）。
-- [x] Phase 5 最终完整质量门（ruff、format、mypy、pytest 全量 2045 passed / 0 failed / 3 deselected）。
+- [x] Phase 5 最终完整质量门（ruff、format、mypy、pytest 全量 2071 passed / 0 failed / 3 deselected）。
 
 ## Phase 6：Streamlit 产品界面
 
