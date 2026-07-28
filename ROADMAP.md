@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-- 当前阶段：Phase 9 自动化发布准备已完成，产品截图和远程发布步骤待人工执行。Phase 10 未规划。
+- 当前阶段：Phase 9.5 Local UAT & Product Adjustment 进行中。Phase 9 自动化发布准备已完成。产品截图和远程发布步骤待人工执行。Phase 10 仅规划，未开始。
 - P5-B4-I6 最终验收基线：`09b783d`（分支 `phase-5-review-workflow`）。
 - P5-B5 最终验收基线：`203a710`（分支 `phase-5-review-workflow`，单次封板提交）。
 - Phase 6 最终封板基线：`35049d2`（分支 `phase-6-streamlit-ui`）。
@@ -560,6 +560,82 @@ Phase 9 状态：自动化发布准备完成，产品截图和远程发布步骤
 - 不调用真实模型。
 - 不配置 remote。
 
+## Phase 9.5：Local UAT & Product Adjustment
+
+Phase 9.5 工作分支：`phase-9-5-local-uat`。
+
+Phase 9.5 状态：**进行中**。自动基线核验已完成，人工 UAT 待执行。
+
+### Phase 9.5 范围
+
+本轮固定任务：
+
+- [x] 核验本地运行前提（branch、HEAD、workspace、remote、Alembic）。
+- [x] 启动 PostgreSQL 和 Qdrant。
+- [x] 核验数据库 Migration。
+- [x] 启动 FastAPI，验证健康状态。
+- [x] 启动 Streamlit，验证页面响应。
+- [x] 启动 Worker（因 ZAI_API_KEY 为空失败——预期行为）。
+- [x] 验证 Evaluation baseline API（22 cases，real_model_used=false）。
+- [x] 验证不调用真实模型的本地用户路径（Project/Document CRUD、Requirement Registry 空状态、错误处理）。
+- [x] 明确需要真实模型的路径并标记为 Blocked。
+- [x] 创建人工 UAT 测试清单（`docs/local_uat_plan.md`）。
+- [x] 创建 UAT 初始发现记录（`docs/local_uat_findings.md`）。
+- [x] 更新 ROADMAP 和 development checkpoint。
+- [x] 创建 Phase 9.5 启动提交。
+- [ ] 人工 UAT 测试执行（待用户操作）。
+
+### Phase 9.5 不变量
+
+- 不修改生产业务代码。
+- 不修改 API、Streamlit、Worker、Repository、Domain Entity。
+- 不修改 Graph topology、ModelGateway Protocol、Evaluation 逻辑。
+- 不新增 migration、依赖、pyproject.toml、uv.lock。
+- 不新增或修改自动化测试。
+- 不调用真实模型。
+- 不配置 remote、不 push、不 merge、不 tag。
+- 不执行测试蔓延或需求蔓延。
+
+### Phase 9.5 发现的问题
+
+| ID | 级别 | 问题 | 状态 |
+| --- | --- | --- | --- |
+| UAT-F-001 | Minor | Streamlit HTML title 显示 "Streamlit" 非 "ReqPilot" | 待评估 |
+| UAT-F-002 | 已知限制 | Worker 在 ZAI_API_KEY 为空时无法启动 | 已知限制 |
+| UAT-F-003 | Major | Retrieval search 无 API key 时返回 500 + 纯文本 | 待评估 |
+| UAT-F-004 | 已知限制 | Review Run 列表端点不存在 | Phase 6 已知 API 缺口 |
+| UAT-F-005 | 已知限制 | .env 文件不存在 | 人工操作步骤 |
+| UAT-F-006 | Minor | Home.py Phase 描述仍为 "Phase 6" | 待评估 |
+
+### 完成标准
+
+- 本地 UAT 测试清单全部场景有人工测试结果。
+- Blocker 和 Major 问题已解决或明确接受。
+- Phase 9.5 最终提交已生成。
+
+## Phase 10：GitHub Publication & Release
+
+Phase 10 状态：**仅规划，未开始**。
+
+### Phase 10 计划交付
+
+- [ ] 产品截图（按 `docs/screenshots/README.md` 中的人工步骤生成）。
+- [ ] 创建 GitHub 仓库并配置 remote。
+- [ ] GitHub Description 和 Topics（参考 `docs/github_repository_metadata.md`）。
+- [ ] Push 到 main 分支。
+- [ ] 启用 Private Vulnerability Reporting。
+- [ ] GitHub Actions CI 实际执行验证。
+- [ ] 创建 v1.0.0 tag。
+- [ ] 生成 GitHub Release Notes。
+- [ ] GitHub Release 发布。
+
+### Phase 10 不开始条件
+
+- Phase 9.5 未完成。
+- 人工 UAT 未通过。
+- 存在未解决的 Blocker 或 Major 问题。
+- 产品截图未生成。
+
 ## 结构化 Backlog
 
 以下项目已确认但尚未实现：
@@ -582,10 +658,11 @@ Phase 9 状态：自动化发布准备完成，产品截图和远程发布步骤
 
 ## 当前阻塞
 
-- 暂无已确认阻塞。
+- Phase 9.5 本地 UAT 进行中，尚未发现 Blocker 级问题。
+- Worker 因缺少 ZAI_API_KEY 无法启动（已知限制，非阻塞缺陷）。
 
 ## 下一步
 
-1. Phase 9 自动化发布准备已完成，产品截图等待人工补充。
-2. 待截图完成后，进入发布流程（创建 Tag、Release Notes）。
-3. Phase 10 未规划。
+1. 完成 Phase 9.5 人工 UAT 测试（按照 `docs/local_uat_plan.md`）。
+2. 根据 UAT 发现决定是否进入修复批次。
+3. Phase 9.5 通过后，进入 Phase 10：GitHub Publication & Release。

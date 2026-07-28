@@ -4,41 +4,76 @@
 
 ## Git 基线
 
-- 当前分支：`phase-9-release-preparation`。
+- 当前分支：`phase-9-5-local-uat`。
+- 当前 HEAD：`021d621`（parent：`b0ff264`）。
 - Phase 8 final chain：`7d783b3` → `542897d`。
+- Phase 9 final commit：`021d621`。
 - 未配置 remote，未执行 push。
 
-## Phase 9 完成状态
+## Phase 9.5 状态
 
-Phase 9：Release Preparation，已完成（自动化部分）。产品截图等待人工补充。
+Phase 9.5：Local UAT & Product Adjustment，**进行中**。自动基线核验已完成，人工 UAT 待执行。
+
+### 自动核验结果
+
+| 核验项 | 结果 |
+| --- | --- |
+| Git branch | phase-9-5-local-uat ✅ |
+| Git HEAD | 021d621 ✅ |
+| Workspace | clean ✅ |
+| Remote | 无 ✅ |
+| Alembic current | 0006 (head) ✅ |
+| Alembic heads | 0006 ✅ |
+| PostgreSQL | healthy ✅ |
+| Qdrant | running ✅ |
+| FastAPI | :8000 正常响应 ✅ |
+| Streamlit | :8501 正常响应 ✅ |
+| Worker | 启动失败（ZAI_API_KEY 为空）⚠️ |
+| Evaluation baseline | total_cases=22, real_model_used=false ✅ |
+
+### 真实模型调用状态
+
+- `ZAI_API_KEY` 未配置（.env 文件不存在）。
+- 所有真实模型调用（embedding-3、rerank-pro、GLM-5.2）不可用。
+- Worker 因 ModelGateway 构造验证 API key 非空而无法启动（预期行为）。
+- Document 摄入、Retrieval 检索、ReviewRun 执行均 Blocked。
 
 ### 新增文件
 
-- `README.md`：中文 GitHub README。
-- `LICENSE`：MIT License（Copyright 2026 ReqPilot contributors）。
-- `SECURITY.md`：安全策略。
-- `CONTRIBUTING.md`：贡献指南。
-- `.github/workflows/ci.yml`：GitHub Actions CI。
-- `docs/github_repository_metadata.md`：仓库 Description 和 Topics 建议。
-- `docs/release_checklist.md`：发布检查清单。
-- `docs/screenshots/README.md`：人工截图步骤（当前环境无截图工具）。
+- `docs/local_uat_plan.md`：人工 UAT 测试清单（9 场景，含问题分类规则）。
+- `docs/local_uat_findings.md`：UAT 初始发现记录（6 项问题，0 Blocker，1 Major，2 Minor，3 已知限制）。
 
 ### 修改文件
 
-- `ROADMAP.md`：记录 Phase 9 完成状态。
-- `docs/development_checkpoint.md`：更新至 Phase 9。
+- `ROADMAP.md`：新增 Phase 9.5 和 Phase 10 规划。
+- `docs/development_checkpoint.md`：更新至 Phase 9.5。
 
 ### 不变量
 
 - 不新增 migration（Alembic current: 0006，heads: 0006）。
-- 不修改 Domain Entity。
-- 不修改 Graph topology。
-- 不修改 ModelGateway Protocol。
+- 不修改 Domain Entity、Graph topology、ModelGateway Protocol。
 - 不修改 Review Workflow 语义。
 - 不调用真实模型。
 - 不新增 Python 依赖。
 - 不修改 `uv.lock`、`pyproject.toml`。
 - 不修改测试文件。
+- 不修改生产代码。
+
+### Phase 10 状态
+
+- Phase 10：GitHub Publication & Release，**仅规划，未开始**。
+- Remote 仍为空。
+- 不开始条件：Phase 9.5 未完成、人工 UAT 未通过、存在未解决 Blocker/Major。
+
+### 人工测试待办
+
+1. 按照 `docs/local_uat_plan.md` 逐场景执行人工 UAT。
+2. 如需验证 AI 评审流程，在 `.env` 中配置有效 `ZAI_API_KEY` 后重启 Worker。
+3. 将测试结果填入 UAT 测试清单和发现记录。
+
+## Phase 9 完成状态（历史）
+
+Phase 9：Release Preparation，已完成（自动化部分）。产品截图等待人工补充。
 
 ### Phase 9 交付清单
 
@@ -52,33 +87,6 @@ Phase 9：Release Preparation，已完成（自动化部分）。产品截图等
 | GitHub Actions CI | `.github/workflows/ci.yml` | 已完成 |
 | Release Checklist | `docs/release_checklist.md` | 已完成 |
 | 产品截图 | `docs/screenshots/` | 人工待办 |
-
-### CI 状态
-
-- `.github/workflows/ci.yml` 已创建。
-- CI 使用 locked dependencies，不调用真实模型。
-- CI 包含 Ruff Check、Format Check、Mypy、non-real_model 测试。
-- 未在 CI 中实际运行（无 remote 触发）。
-
-### Secret Scan 状态
-
-- CI 中未独立添加 Gitleaks job（本机无 gitleaks，不安装）。
-- `git grep` 最小敏感字段检查已执行（质量门阶段）。
-
-### 截图状态
-
-- 当前环境无 Playwright、Chromium 或其他浏览器自动化工具。
-- 已创建 `docs/screenshots/README.md` 含人工截图步骤。
-- 截图是 Phase 9 唯一的非阻塞人工待办项。
-
-### 未调用真实模型
-
-- `real_model_used=false`。
-- 所有 `real_model` marker 测试默认跳过。
-
-### Remote 状态
-
-- Remote 仍为空，未配置远程仓库。
 
 ## 上一阶段（Phase 8）摘要
 
@@ -97,46 +105,8 @@ Phase 9：Release Preparation，已完成（自动化部分）。产品截图等
 - Phase 8 最终回归：2275 passed，4 skipped，3 deselected，0 failed，0 errors，2 warnings。
 - External real_model tests：默认跳过。
 
-## 运行与恢复
-
-### 启动依赖
-
-```bash
-cd D:\开发\reqpilot
-docker compose up -d
-docker compose ps          # postgres + qdrant 均为 healthy
-```
-
-### 启动 API
-
-```bash
-uv run --locked --default-index https://pypi.org/simple python -m uvicorn apps.api.main:app --reload
-```
-
-### 启动 Web
-
-```bash
-uv run --locked --default-index https://pypi.org/simple streamlit run apps/web/Home.py
-```
-
-### 启动 Worker
-
-```bash
-uv run --locked --default-index https://pypi.org/simple python -m apps.worker.main
-```
-
-### 正常停止
-
-- Ctrl+C 或 SIGTERM → signal handler 调用 `worker.stop()`。
-- `stop()` 设置 stop event，heartbeat thread join（timeout = heartbeat_interval + 5s），PostgresSaver 正常关闭。
-
-### 资源释放
-
-```bash
-docker compose down
-```
-
 ## 下一步
 
-- Phase 9 自动化发布准备已完成，产品截图等待人工补充。
-- Phase 10 未规划。
+- 完成 Phase 9.5 人工 UAT。
+- 根据 UAT 发现决定是否进入修复批次。
+- UAT 通过后进入 Phase 10：GitHub Publication & Release。
