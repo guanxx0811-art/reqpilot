@@ -39,6 +39,10 @@ _PROJECT_SCOPED_KEYS = (
     "upload_submitted",
     "enqueue_submitted",
     "decision_submitted",
+    "enqueue_request_id",
+    "decision_submission_id",
+    "ai_review_evidence",
+    "human_review_evidence",
 )
 
 

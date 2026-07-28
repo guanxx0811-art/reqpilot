@@ -424,8 +424,9 @@ I2 commit 链：`71521bf`（初始）→ corrective commit（本轮）。
 - Ruff Check：All checks passed。
 - Ruff Format Check：20 files already formatted。
 - Mypy src apps：Success（215 source files）。
-- Phase 6 Web 测试：100 passed, 4 skipped, 0 failed。
-- non-real_model 回归：2145 passed, 4 skipped, 3 deselected, 26 errors（全部为 Qdrant/Storage 环境问题，Phase 6 无新增失败）。
+- Phase 6 Web 测试：最终结果待本轮验证。
+- non-real_model 回归：2171 passed, 4 skipped, 3 deselected, 2 warnings, 0 failed, 0 errors。
+  历史 26 errors 根因：`--basetemp` 指定目录的父目录 `.pytest_tmp` 不存在，pytest `tmp_path` fixture 的 `mkdir` 需要父目录已存在。`mkdir -p .pytest_tmp` 后全部通过。
 
 ## Phase 7：Evaluation 和 Demo 数据
 
