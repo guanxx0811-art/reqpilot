@@ -120,17 +120,14 @@ Domain 不知道 LangGraph、Qdrant、FastAPI 或具体模型。
 - Project。
 - Document。
 - ReviewRun。
+- WorkflowExecution（durable queue + ownership）。
 - Requirement。
 - RequirementVersion。
 - Evidence 元数据和引用。
-- Conflict。
-- Clarification。
-- Decision。
-- ActionItem。
-- ModelCall。
-- EvaluationCase。
-- EvaluationResult。
-- LangGraph Checkpoint。
+- ReviewDecision（HITL approval/rejection）。
+- Conflict、Clarification、Decision、ActionItem（P5-B5+）。
+
+LangGraph checkpoint 数据由 PostgresSaver 独立管理（控制平面，可重建），不使用业务库的同一 schema。
 
 ### Qdrant：可重建检索索引
 
@@ -174,22 +171,17 @@ Upload
 → Mark Document Ready
 ```
 
-### 需求评审
+### 需求评审（P5-B4 已实现）
 
 ```text
-Create ReviewRun
-→ Build Query
-→ Hybrid Retrieve
-→ Rerank
-→ Select Evidence
-→ Extract Candidates
-→ Validate Schema
-→ Compare History
-→ Detect Conflicts / Ambiguities
-→ Assess Risk
-→ HITL if required
-→ Save Requirements / Decisions
-→ Generate Report
+Create ReviewRun + WorkflowExecution (QUEUED)
+→ Worker claim (QUEUED → RUNNING, dual lease)
+→ LangGraph execute_review_run node
+  → Prepare Evidence → Extract Candidates → Persist → AWAITING_REVIEW
+→ LangGraph human_review node (interrupt)
+→ Human Decision (approve/reject)
+→ LangGraph finalize → COMPLETED
+→ Checkpoint sync (3-phase recovery if needed)
 ```
 
 ## 7. 检索架构
@@ -342,16 +334,115 @@ Phase 5 P5-B2 已建立 provider-neutral application AI contract（`src/reqpilot
 - 没有可靠文本的页面不得生成正式业务结论。
 - MVP 不承诺图表、流程图和截图的视觉语义理解。
 
-## 11. 持久化和恢复
+## 11. P5-B4 Graph 与 Checkpoint
 
-- LangGraph 使用 PostgreSQL Checkpointer。
-- 每个 ReviewRun 使用独立 `thread_id`。
-- Interrupt 前状态必须持久化。
-- 恢复时验证用户、项目和 Run 的关联。
-- 节点重试必须幂等。
-- 已保存的正式 Requirement 不得重复创建。
+### Graph
 
-## 12. 可观测性
+LangGraph 为三节点 primitive graph：
+
+1. `execute_review_run`：闭包注入 `ExecuteReviewRunService`，完整执行 P5-B3e 管线。
+2. `human_review`：`interrupt(payload)` 暂停，等待通过 `Command(resume={decision_id, resulting_status})` 恢复。
+3. `finalize`：控制收敛，无数据库写操作。
+
+拓扑：
+
+```text
+START → route_by_business_state
+  RUNNING → execute_review_run → human_review → finalize → END
+  AWAITING_REVIEW → human_review → finalize → END
+  其他 → END
+```
+
+路由为确定性规则，按 `review_run_status` 字段决定。
+
+### State
+
+`ReviewWorkflowState`（TypedDict，total=False）只包含最小控制字段：
+
+- `workflow_execution_id`、`project_id`、`review_run_id`
+- `review_run_status`、`workflow_status`
+- `decision_id`、`safe_error_code`
+
+processing token、lease、完整业务输入和敏感内容不得写入 checkpoint state。大对象通过 `WorkflowRuntimeContext` 传递（processing_token repr=False）。
+
+### Checkpoint
+
+- PostgresSaver 管理 durable checkpoint（控制平面，可重建）。
+- thread ID：`review:{project_id}:{workflow_execution_id}:{checkpoint_generation}`
+- `checkpoint_ns`：`""`
+- interrupt payload 仅保留冻结四字段：`workflow_execution_id`、`project_id`、`review_run_id`、`status`
+- resume payload：`{decision_id: str(UUID), resulting_status: "completed"}`
+- saver 关闭重开后 checkpoint 仍可恢复。
+
+## 12. Ownership 与 Generation
+
+- ReviewRun 与 WorkflowExecution processing lease 分离，token 相互不同。
+- claim、renew、stale takeover 在同一业务事务内原子协调。
+- checkpoint_generation 生命周期：
+  - enqueue: 0
+  - 首次 execution claim: +1
+  - stale execution takeover: +1
+  - recover/adopt AWAITING_HUMAN: +1
+  - recover/adopt COMPLETED: +1
+  - RUNNING → AWAITING_HUMAN: 不变
+  - AWAITING_HUMAN → COMPLETED（decision）: +1
+  - stale checkpoint sync takeover: +1
+  - checkpoint sync success/failure: 不变
+- 阶段 3 CAS：generation + token + worker + expected_status 四字段全部匹配才标记 synchronized。
+
+## 13. Worker
+
+独立同步进程（`apps/worker/main.py`），不依赖 FastAPI BackgroundTasks。
+
+行为：`run_once()` / `run_forever()` / `stop()` / `healthy`。
+
+run_once 顺序：
+
+1. checkpoint sync claim + recovery
+2. queued execution claim
+3. stale RUNNING takeover
+4. CLAIMED → heartbeat + graph execution → targeted checkpoint sync
+5. reconciled → targeted checkpoint sync
+
+结果枚举：`CHECKPOINT_SYNCED` / `EXECUTION_COMPLETED` / `EXECUTION_RECONCILED` / `NO_WORK` / `RETRYABLE_FAILURE` / `OWNERSHIP_LOST`。
+
+heartbeat 使用独立线程（non-daemon），fresh UoW 双 lease renew，权威状态分类，failure threshold 触发 unhealthy。capped exponential backoff，stop event + join，SIGINT/SIGTERM handler。
+
+CLI 入口：
+
+```bash
+python -m apps.worker.main
+```
+
+## 14. Checkpoint Recovery
+
+三阶段：
+
+1. 短业务事务 claim sync lease + 读取 DTO → commit。
+2. 不持有业务 UoW 时执行 PostgresSaver I/O。
+3. 新业务事务通过四字段 CAS 标记 synchronized。
+
+Recovery 动作：
+
+- `REBUILD_AND_INTERRUPT`：AWAITING_HUMAN，checkpoint 缺失或不兼容。
+- `ENSURE_TERMINAL`：COMPLETED + 存在真实 ReviewDecision。
+- `REBUILD_TERMINAL`：COMPLETED，不存在 ReviewDecision。
+
+业务数据不因 checkpoint recovery 重复生成（origin_key 幂等）。
+
+## 15. P5-B5 尚未实现
+
+以下能力明确延后至 P5-B5：
+
+- Issue 检测与分类（detect_issues 节点）。
+- 风险评估（assess_risk 节点）。
+- 报告生成（generate_report 节点）。
+- Issue、Decision（结果实体，非 ReviewDecision）、ActionItem、ModelCall 持久化。
+- Phase 5 API route、Evaluation dataset 与真实模型联调。
+
+## 16. 持久化和恢复
+
+## 17. 可观测性
 
 每次节点执行记录：
 
@@ -372,7 +463,7 @@ Phase 5 P5-B2 已建立 provider-neutral application AI contract（`src/reqpilot
 
 MVP Phase 4 已实现脱敏结构化日志（event/status 分离，不含消息/content/key）。ModelCall 数据库表待 Phase 5。
 
-## 13. 本地部署
+## 18. 本地部署
 
 Docker Compose 服务：
 
@@ -383,7 +474,7 @@ Docker Compose 服务：
 
 开发阶段可以只用 Docker 启动基础设施，API 和 Web 分别本地启动。
 
-## 14. 明确不采用
+## 19. 明确不采用
 
 MVP 不采用微服务、消息队列、Celery、Kubernetes、Multi-Agent、Fine-tuning、独立 API Gateway、事件溯源和 CQRS。
 

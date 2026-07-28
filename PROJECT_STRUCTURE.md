@@ -24,21 +24,14 @@ reqpilot/
 │   │       ├── requirements.py
 │   │       ├── decisions.py
 │   │       └── evaluations.py
+│   ├── worker/
+│   │   ├── __init__.py
+│   │   └── main.py                # Worker CLI：python -m apps.worker.main
 │   └── web/
 │       ├── Home.py
 │       ├── api_client.py
 │       ├── components/
-│       │   ├── evidence_card.py
-│       │   ├── requirement_table.py
-│       │   ├── workflow_status.py
-│       │   └── decision_form.py
 │       └── pages/
-│           ├── 01_Project_Workspace.py
-│           ├── 02_Document_Manager.py
-│           ├── 03_AI_Requirement_Review.py
-│           ├── 04_Human_Review.py
-│           ├── 05_Requirement_Registry.py
-│           └── 06_Evaluation_Dashboard.py
 ├── src/
 │   └── reqpilot/
 │       ├── core/
@@ -50,18 +43,26 @@ reqpilot/
 │       │   └── decisions/
 │       ├── application/
 │       │   ├── dto/
-│       │   ├── review/            # Phase 5 评审流程（P5-B3e）
+│       │   ├── review/            # Phase 5 评审流程（P5-B3e～P5-B4）
 │       │   │   ├── prepare_review_evidence_service.py
 │       │   │   ├── extract_requirement_candidates_service.py
 │       │   │   ├── persist_requirement_candidates_service.py
-│       │   │   └── execute_review_run_service.py
+│       │   │   ├── execute_review_run_service.py
+│       │   │   ├── review_workflow_service.py    # P5-B4 正向 workflow
+│       │   │   ├── review_workflow_recovery_service.py  # P5-B4 恢复
+│       │   │   ├── review_worker.py              # P5-B4 Worker 循环
+│       │   │   └── apply_human_review_decision.py  # P5-B4 HITL 终结
 │       │   └── services/
 │       ├── ai/
 │       │   ├── graph/
-│       │   │   ├── state.py
-│       │   │   ├── builder.py
-│       │   │   ├── routing.py
-│       │   │   └── nodes/
+│       │   │   ├── __init__.py
+│       │   │   ├── review_state.py              # ReviewWorkflowState TypedDict
+│       │   │   ├── review_context.py            # WorkflowRuntimeContext
+│       │   │   ├── review_workflow.py           # Graph builder + config factory
+│       │   │   ├── review_nodes.py              # 三节点实现
+│       │   │   ├── interrupt_validation.py     # Interrupt state 校验
+│       │   │   ├── checkpointer_adapter.py     # PostgresSaver 同步 adapter
+│       │   │   └── checkpoint_sync_claim.py    # Sync claim DTO + RecoveryAction
 │       │   ├── models/          # ModelGateway Protocol（Phase 4 已实现）
 │       │   │   ├── gateway.py   # → application/ports/model_gateway.py
 │       │   │   ├── router.py    # 待 Phase 5+
@@ -86,6 +87,7 @@ reqpilot/
 │           ├── vector/
 │           ├── parsers/
 │           ├── storage/
+│           └── review_worker_runtime.py  # P5-B4 Worker composition root
 │           └── observability/
 ├── tests/
 │   ├── unit/
@@ -94,6 +96,10 @@ reqpilot/
 │   │   └── application/
 │   │       └── review/      # Phase 5 P5-B3c review service tests
 │   ├── integration/
+│   │   ├── test_p5b4i6_e2e.py              # P5-B4-I6 E2E 验收
+│   │   ├── test_review_worker.py           # P5-B4-I5/I6 Worker 集成
+│   │   ├── test_review_workflow_services.py # P5-B4 服务集成
+│   │   ├── test_review_workflow_graph.py   # P5-B4 Graph + PostgresSaver
 │   │   ├── test_extract_requirement_candidates.py  # P5-B3c
 │   ├── static_typing/
 │   │   └── test_ai_sequenced_gateway_stub.py

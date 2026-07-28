@@ -2,9 +2,9 @@
 
 ## 当前状态
 
-- 当前阶段：Phase 5 进行中。P5-B1、P5-B2、P5-B3 已完成。P5-B4-I1 至 P5-B4-I5 已完成并正式验收。P5-B4-I6 为下一步。
-- 当前仓库 HEAD / P5-B4-I6 启动基线：`e588823`（分支 `phase-5-review-workflow`）。
-- P5-B4-I5 最终验收基线：`43a3cd1`。
+- 当前阶段：Phase 5 进行中。P5-B4 全部完成并正式验收（I1～I7）。P5-B5 已解锁，尚未开始。
+- P5-B4-I6 最终验收基线：`09b783d`（分支 `phase-5-review-workflow`）。
+- P5-B4-I7 封板提交由当前 Git 历史记录确定，不在文档内自引用提交哈希。
 - 本地目标目录：`D:/开发/reqpilot`
 - Phase 2 完成基线 commit：`965572b`（分支 `phase-2-ingestion-foundation`，B1–B6 全部提交，最终全量质量门通过）。
 - Phase 3 工作分支：`phase-3-hybrid-retrieval`，从 `965572b` 创建，已全部完成。
@@ -285,40 +285,48 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 
 #### P5-B4-I6：并发、恢复与 E2E 验收
 
-- [-] ready — 已解锁，下一步开发项。P5-B4-I6 将以本次 ROADMAP 状态收口提交作为开发基线。
+- [x] formally accepted。最终验收基线：`09b783d`。
 
 任务清单：
 
-- [ ] 两个 worker 竞争同一 execution。
-- [ ] stale processing lease takeover。
-- [ ] generation ownership fencing。
-- [ ] stale checkpoint sync takeover。
-- [ ] interrupt 后崩溃恢复。
-- [ ] 人工决定后恢复。
-- [ ] COMPLETED checkpoint reconciliation。
-- [ ] retry 不重复 Requirement。
-- [ ] crash window 验证。
-- [ ] 真实 PostgreSQL E2E。
-- [ ] 全量非 real_model 回归。
-- [ ] 外部模型测试默认跳过。
+- [x] 两个 worker 竞争同一 execution。
+- [x] stale processing lease takeover。
+- [x] generation ownership fencing。
+- [x] stale checkpoint sync takeover。
+- [x] interrupt 后崩溃恢复。
+- [x] 人工决定后恢复。
+- [x] COMPLETED checkpoint reconciliation。
+- [x] retry 不重复 Requirement。
+- [x] crash window 验证。
+- [x] 真实 PostgreSQL E2E。
+- [x] 全量非 real_model 回归。
+- [x] 外部模型测试默认跳过。
+
+I6 验收提交链：
+
+- `f9292ed`：并发竞争、stale takeover、sync takeover 与 phase-3 CAS（A/B/C/D 组）。
+- `6261f65`：真实业务管线 E2E（E/F 组）。
+- `228d49c`：移除 Qdrant 依赖、精确 ID 快照与心跳清理。
+- `09b783d`：项目 B 控制状态快照与完整项目隔离验收。
+
+I6 最终回归：1860 passed，3 deselected（external real_model），2 warnings（已知 SAWarning）。I6 未修改生产代码。
 
 #### P5-B4-I7：文档与最终封板
 
-- [ ] 未开始。
+- [x] formally accepted。P5-B4 最终验收结论：**完成**。
 
 任务清单：
 
-- [ ] 更新 ROADMAP 至 P5-B4 完成状态。
-- [ ] 更新 ARCHITECTURE 以反映 LangGraph 实现细节。
-- [ ] 更新 AI_WORKFLOW 以匹配实际 graph 结构。
-- [ ] 更新 PROJECT_STRUCTURE 以反映 ai/graph/ 目录。
-- [ ] 更新 development checkpoint。
-- [ ] 补充运行和恢复说明。
-- [ ] 整理最终提交链。
-- [ ] 确认 Migration 状态。
-- [ ] 全仓 Ruff、Format、Mypy。
-- [ ] 完整非 real_model 测试。
-- [ ] P5-B4 最终验收结论。
+- [x] 更新 ROADMAP 至 P5-B4 完成状态。
+- [x] 更新 ARCHITECTURE 以反映 LangGraph 实现细节。
+- [x] 更新 AI_WORKFLOW 以匹配实际 graph 结构。
+- [x] 更新 PROJECT_STRUCTURE 以反映 ai/graph/ 目录。
+- [x] 更新 development checkpoint。
+- [x] 补充运行和恢复说明。
+- [x] 确认 Migration 状态（heads: 0005，无新增 migration）。
+- [x] 全仓 Ruff、Format、Mypy 通过。
+- [x] 完整非 real_model 测试通过。
+- [x] P5-B4 正式封板。
 
 ### P5-B5：API、E2E、Evaluation 与 Phase 5 验收
 
@@ -386,7 +394,6 @@ Phase 5 完成标准：正常路径完整；高风险强制暂停；人工操作
 
 以下项目已确认但尚未实现：
 
-- P5-B4-I6 与 P5-B4-I7 未完成项。
 - P5-B5 全部未完成项（Issue 领域实体与持久化、Decision 结果实体、ActionItem、ModelCall、API、Evaluation）。
 - Issue 领域实体与持久化。
 - Decision 结果实体与持久化（非 ReviewDecision）。
@@ -410,7 +417,7 @@ Phase 5 完成标准：正常路径完整；高风险强制暂停；人工操作
 
 ## 下一步
 
-1. 以 `e588823` 为 P5-B4-I6 启动基线。
-2. 开始 I6 并发、恢复与 E2E 验收。
-3. I6 验收前不进入 I7。
-4. 不重新审计 I1～I5，除非 I6 实际修改其代码或接口。
+1. P5-B4 已完成并正式封板。
+2. 下一开发批次为 P5-B5：API、E2E、Evaluation 与 Phase 5 最终验收。
+3. P5-B5 开始前应单独冻结范围。
+4. P5-B5 尚未开始，不在 I7 中提前实现。

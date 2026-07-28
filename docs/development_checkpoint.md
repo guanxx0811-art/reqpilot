@@ -4,9 +4,94 @@
 
 ## Git 基线
 
-- Phase 2 完成基线 commit：`965572b`（分支 `phase-2-ingestion-foundation`）。
-- Phase 3 工作分支：`phase-3-hybrid-retrieval`，从 `965572b` 创建。
+- 当前分支：`phase-5-review-workflow`。
+- P5-B4 最终封板基线：`09b783d`（I6 项目隔离验收）。
+- P5-B5 已解锁，尚未开始。
 - 未配置 remote，未执行 push。
+
+## P5-B4 验收提交链
+
+| 子任务 | Commit | 主题 |
+| --- | --- | --- |
+| I1 | `48ff0c1` | WorkflowExecution durable queue |
+| I2 | `f90e86f`、`f548390`、`36cfbc5` | ReviewDecision 与原子人工审核终结 |
+| I3 | `c915e3d`、`9a7d0b7` | LangGraph 与 PostgresSaver |
+| I4 | `41fc761` | Application Services |
+| I5 | `43a3cd1` | 独立后台 Worker |
+| I6 | `f9292ed` → `6261f65` → `228d49c` → `09b783d` | 并发恢复与 E2E 验收 |
+
+## P5-B4 架构摘要
+
+- **Graph**：三节点 primitive graph（execute_review_run / human_review / finalize），确定性路由。
+- **Checkpoint**：PostgresSaver（控制平面，可重建），thread ID 含 generation 隔离。
+- **Ownership**：ReviewRun + WorkflowExecution 双 lease，同一 UoW 原子 claim/renew/takeover，generation fencing。
+- **Recovery**：三阶段 checkpoint recovery（claim → PostgresSaver I/O → CAS mark）。
+- **Worker**：独立同步进程（`apps/worker/main.py`），run_once/run_forever/stop/healthy，heartbeat + 双 lease renew + capped exponential backoff。
+- **Retry**：PersistRequirementCandidatesService origin_key 幂等，checkpoint recovery 不重复业务数据。
+
+## 当前测试基线
+
+- P5-B4 最终回归：1860 passed，3 deselected（external real_model），2 warnings（已知 SAWarning）。
+- I6 集成测试：`tests/integration/test_p5b4i6_e2e.py`、`test_review_worker.py`、`test_review_workflow_graph.py`。
+- 外部模型测试默认跳过（needs `REQPILOT_RUN_REAL_MODEL_TESTS=1`）。
+
+## 真实遗留项
+
+- 孤儿源文件清理策略。
+- Qdrant 清理失败重试机制。
+- 真实 embedding-3 / rerank-pro / GLM-5.2 联调未执行。
+
+## 运行与恢复
+
+### 启动依赖
+
+```bash
+cd D:\开发\reqpilot
+docker compose up -d
+docker compose ps          # postgres + qdrant 均为 healthy
+```
+
+### 启动 Worker
+
+```bash
+uv run --locked --default-index https://pypi.org/simple python -m apps.worker.main
+```
+
+### 正常停止
+
+- Ctrl+C 或 SIGTERM → signal handler 调用 `worker.stop()`。
+- `stop()` 设置 stop event，heartbeat thread join（timeout = heartbeat_interval + 5s），PostgresSaver 正常关闭。
+
+### 恢复语义
+
+- stale RUNNING execution → 新 owner takeover（generation +1），旧 owner token 被 fencing。
+- checkpoint 缺失的 AWAITING_HUMAN → `REBUILD_AND_INTERRUPT`，重建 execute_review_run → human_review interrupt。
+- 人工决定已提交但 checkpoint 未同步 → `ENSURE_TERMINAL`，恢复 terminal checkpoint。
+- COMPLETED 且无 ReviewDecision → `REBUILD_TERMINAL`，直接写入 terminal state（decision_id=None）。
+- stale checkpoint sync lease → takeover generation +1，旧 owner phase-3 CAS 失败。
+- 业务数据不因 checkpoint recovery 重复生成（PersistRequirementCandidatesService origin_key 幂等）。
+
+### 资源释放
+
+```bash
+docker compose down
+```
+
+若 Docker Desktop 使用 WSL2 作为后端，完全停止 Docker 后可执行：
+
+```bash
+wsl --shutdown
+```
+
+WSL 不是项目硬依赖，仅是当前 Docker Desktop 后端可能使用的运行环境。
+
+## 下一步
+
+- P5-B5：API、E2E、Evaluation 与 Phase 5 最终验收（已解锁，尚未开始）。
+
+---
+
+## 历史阶段摘要
 
 ## Phase 3 架构决策（B1 锁定）
 

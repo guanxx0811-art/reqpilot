@@ -11,112 +11,102 @@
 - 所有正式结论必须有证据，或明确标记证据不足。
 - `fast`、`standard` 和 `reasoning` 是 GLM-5.2 的逻辑配置角色，不代表不同生成模型。
 
-## 2. ReviewState
+## 2. 当前实现：P5-B4 三节点 Graph
 
-建议使用 TypedDict 定义运行状态，业务对象使用 Pydantic Schema。
+P5-B4 已实现 LangGraph 三节点 primitive graph。P5-B5 将扩展 Issue 检测、风险评估和报告生成节点。
+
+### ReviewWorkflowState
 
 ```python
-from typing import TypedDict
-
-class ReviewState(TypedDict, total=False):
-    review_run_id: str
-    thread_id: str
-    project_id: str
-    selected_document_ids: list[str]
-    review_goal: str
-    search_queries: list[str]
-    retrieved_chunks: list[dict]
-    reranked_evidence: list[dict]
-    selected_evidence: list[dict]
-    requirement_candidates: list[dict]
-    validation_errors: list[dict]
-    version_matches: list[dict]
-    issues: list[dict]
-    overall_risk: str
-    requires_human_review: bool
-    pending_review_items: list[dict]
-    human_decisions: list[dict]
-    saved_requirement_ids: list[str]
-    report: dict
-    current_node: str
-    retry_counts: dict[str, int]
-    errors: list[dict]
+class ReviewWorkflowState(TypedDict, total=False):
+    workflow_execution_id: UUID
+    project_id: UUID
+    review_run_id: UUID
+    review_run_status: str | None
+    workflow_status: str | None
+    decision_id: UUID | None
+    safe_error_code: str | None
 ```
 
-State 只保存当前流程所需数据和可序列化引用。大文件和完整二进制内容不得放入 State。
+processing token、lease、完整业务输入和敏感内容不得写入 checkpoint state。大对象通过 `WorkflowRuntimeContext`（frozen dataclass，processing_token repr=False）传递。
 
-## 3. 主流程
+### Graph 拓扑
 
 ```text
 START
-  ↓
-prepare_review
-  ↓
-retrieve_evidence
-  ↓
-extract_requirements
-  ↓
-validate_requirements
-  ├── 可修复 → repair_structured_output → validate_requirements
-  ├── 超过重试 → human_review
-  └── 通过
-        ↓
-compare_versions
-  ↓
-detect_issues
-  ↓
-assess_risk
-  ├── 需要人工确认 → human_review
-  └── 不需要
-        ↓
-save_results
-  ↓
-generate_report
-  ↓
-END
+  └─ route_by_business_state（确定性路由）
+       ├─ RUNNING → execute_review_run
+       ├─ AWAITING_REVIEW → human_review
+       └─ 其他 → END
+
+execute_review_run → human_review → finalize → END
 ```
 
-## 4. 节点定义
+### 节点职责
 
-### `prepare_review`
+**execute_review_run**：闭包注入 `ExecuteReviewRunService`。完整执行：
 
-确定性节点。验证 Project、Document 和 ReviewRun，检查文档状态，规范化目标并生成初始查询。
+1. 入口 renew（ReviewRun execution lease）。
+2. `PrepareReviewEvidenceService`：加载 ReviewRun source → retrieval → Evidence 持久化。
+3. `ExtractRequirementCandidatesService`：Prompt Builder → ModelGateway STANDARD → Candidate Catalog。
+4. `PersistRequirementCandidatesService.execute_claimed`：事务内 fence + Requirement/Version/link 持久化。
+5. `ensure_awaiting_review`：原子幂等转换 ReviewRun → AWAITING_REVIEW。
+6. 返回 `{review_run_status: "awaiting_review", workflow_status: "awaiting_human"}`。
 
-### `retrieve_evidence`
+**human_review**：`interrupt(payload)` 暂停，payload 仅含冻结四字段（`workflow_execution_id`、`project_id`、`review_run_id`、`status`）。通过 `Command(resume={decision_id, resulting_status})` 恢复。恢复后返回 `{decision_id, review_run_status: "completed", workflow_status: "completed"}`。
 
-执行 Query Rewrite、Qdrant Dense + Sparse/BM25 检索、项目过滤、融合、Rerank 和 Evidence Selection。
+**finalize**：控制收敛节点，无数据库写操作，返回空 patch `{}`。
 
-无结果时不得直接进入提取；证据不足进入扩展检索或人工路径。
+### Interrupt / Resume Contract
 
-### `extract_requirements`
+- interrupt payload：`{"workflow_execution_id": str, "project_id": str, "review_run_id": str, "status": "awaiting_review"}`
+- resume payload：`{"decision_id": str(UUID), "resulting_status": "completed"}`
+- 恢复时验证 decision_id 为合法 UUID，resulting_status 必须为 `"completed"`。
 
-默认使用 `standard` 模型，从 Evidence 提取候选需求并输出结构化 Schema。
+### Decision Bridge
 
-禁止使用模型内部知识补充项目事实，禁止创建没有 Evidence ID 的确定性结论。
+`ApplyHumanReviewDecisionService`（原子人工审核终结）：
 
-### `validate_requirements`
+1. submission_id 幂等检查。
+2. SELECT FOR UPDATE 锁定 AWAITING_HUMAN WorkflowExecution。
+3. 创建 ReviewDecision（approve/reject）。
+4. ReviewRun：AWAITING_REVIEW → RUNNING（新 token）→ COMPLETED。
+5. WorkflowExecution：AWAITING_HUMAN → COMPLETED（generation +1）。
+6. checkpoint sync claim + 三阶段 recovery → ENSURE_TERMINAL。
 
-确定性校验 Pydantic、必填字段、Evidence ID、枚举、空值、重复和项目关联。
+### Checkpoint Recovery
 
-可修复格式错误进入一次结构修复；业务证据问题不能通过反复重试掩盖。
+三阶段：
 
-### `repair_structured_output`
+1. **Phase 1（短业务事务）**：claim sync lease + 读取 execution/decision DTO → commit。
+2. **Phase 2（PostgresSaver I/O）**：不持有业务 UoW，执行 graph rebuild/resume。
+3. **Phase 3（CAS mark）**：新业务事务，四字段 CAS（generation + sync_token + worker + expected_status）标记 synchronized。
 
-只修复结构，不重新分析业务，不得引入新 Requirement。
+三个恢复动作：
 
-### `compare_versions`
+- `REBUILD_AND_INTERRUPT`：AWAITING_HUMAN，checkpoint 缺失或不兼容 → 重建 execute_review_run → human_review interrupt。
+- `ENSURE_TERMINAL`：COMPLETED + 存在真实 ReviewDecision → resume 或重建后 resume 到 terminal。
+- `REBUILD_TERMINAL`：COMPLETED + 无 ReviewDecision → 直接写入 terminal state。
 
-查询历史 Requirement，结合确定性字段、语义相似和必要的模型判断，输出新增、修改、重复、废弃候选或无法判断。
+### Retry 不重复 Requirement
 
-正式 Supersede 必须人工确认。
+`PersistRequirementCandidatesService` 通过 review-run-scoped `origin_key`（决定性 SHA-256 fingerprint）实现幂等：
 
-### `detect_issues`
+- 首次执行：`INSERT` Requirement + Version + Evidence links。
+- 恢复重执行：`find_by_origin_key` 复用已有记录，完整 version snapshot + link set equality 确认。
+- 任一不同 → `ConflictError`，不静默合并。
 
-检测 Direct Conflict、Version Conflict、Permission Conflict、Data / Privacy Conflict、Ambiguity、Missing Exception、Missing Acceptance Criteria、Insufficient Evidence 和 Prompt Injection 风险。
+## 3. P5-B5 扩展计划（尚未实现）
 
-复杂情况升级到 `reasoning` 配置，实际模型仍为 `glm-5.2`，使用更高 reasoning effort 和更长预算。
+以下节点属于 P5-B5 或更晚范围，当前 graph 不包含：
 
-### `assess_risk`
+### detect_issues（待 P5-B5）
+
+检测 Direct Conflict、Version Conflict、Permission Conflict、Data/Privacy Conflict、Ambiguity、Missing Exception、Missing Acceptance Criteria、Insufficient Evidence 和 Prompt Injection 风险。
+
+复杂情况升级到 `reasoning` 配置，实际模型仍为 `glm-5.2`。
+
+### assess_risk（待 P5-B5）
 
 确定性规则优先。以下情况强制 High 或 Critical：
 
@@ -128,27 +118,15 @@ END
 - 外部系统写操作。
 - Prompt Injection 风险未解决。
 
-### `human_review`
+### save_results（待 P5-B5）
 
-使用 LangGraph interrupt 暂停。
+确定性事务节点，保存 Issue、Decision（结果实体）、ActionItem 和 ModelCall 记录。必须幂等，失败整体回滚。
 
-展示候选需求、Evidence、Issue、风险原因和建议。用户可 Approve、Edit、Reject、Request More Evidence 或 Mark as Pending。
+### generate_report（待 P5-B5）
 
-恢复后必须验证 Decision、项目和 Run 关联。
+LLM 负责语言组织，确定性代码负责数据清单和引用。报告不得加入正式结果中不存在的新结论。
 
-### `save_results`
-
-确定性事务节点，保存 Requirement、RequirementVersion、Evidence Link、Conflict、Clarification、Decision 和 ActionItem。
-
-必须幂等，失败整体回滚。
-
-### `generate_report`
-
-LLM 负责语言组织，确定性代码负责数据清单和引用。
-
-报告不得加入正式结果中不存在的新结论。
-
-## 5. 模型升级条件
+## 4. 模型升级条件（P5-B5+）
 
 从 `standard` 升级到 `reasoning`：
 
@@ -159,7 +137,7 @@ LLM 负责语言组织，确定性代码负责数据清单和引用。
 - 存在间接冲突。
 - 用户主动选择深度分析。
 
-## 6. 错误处理
+## 5. 错误处理
 
 错误类型至少包括：
 
@@ -175,15 +153,16 @@ LLM 负责语言组织，确定性代码负责数据清单和引用。
 
 网络和限流错误可有限重试；Schema 错误进入修复；权限、项目隔离和安全错误不可自动重试。
 
-## 7. Checkpoint
+## 6. Checkpoint
 
-- 使用 PostgreSQL Checkpointer。
-- `thread_id` 与 ReviewRun 一一对应。
-- Interrupt 依赖持久化。
-- 可以恢复失败或等待人工操作的 Run。
+- PostgresSaver 管理 durable checkpoint（控制平面，可重建）。
+- `thread_id` = `review:{project_id}:{workflow_execution_id}:{checkpoint_generation}`。
+- `checkpoint_ns` = `""`。
+- generation 变更时 thread_id 变更，实现不同 attempt 的 checkpoint 隔离。
+- Interrupt 依赖持久化；可以恢复失败或等待人工操作的 Run。
 - Checkpoint 不代替正式 Decision 和 Requirement。
 
-## 8. 节点级 Evaluation
+## 7. 节点级 Evaluation（P5-B5+）
 
 - Retrieval：Evidence Recall / Precision。
 - Extraction：字段准确率、漏提和误提。
@@ -192,7 +171,7 @@ LLM 负责语言组织，确定性代码负责数据清单和引用。
 - Risk：HITL Trigger Accuracy。
 - Report：引用完整性和 Unsupported Claim Rate。
 
-## 9. 流程边界
+## 8. 流程边界
 
 - 不允许模型自由生成无限任务。
 - 不允许模型自行增加工具。
