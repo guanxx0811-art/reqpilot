@@ -159,20 +159,19 @@ def build_worker_runtime(
         settings = get_settings()
 
     engine = create_engine(settings.database_url, future=True)
-    session_factory: sessionmaker[Session] = sessionmaker(
-        bind=engine,
-        class_=Session,
-        future=True,
-    )
-
-    def uow_factory() -> SqlAlchemyUnitOfWork:
-        return SqlAlchemyUnitOfWork(session_factory)
-
-    normalized_dsn = normalize_postgres_dsn(settings.database_url)
-    setup_postgres_checkpointer(normalized_dsn)
-    stale_td = timedelta(seconds=settings.worker_stale_timeout)
-
     try:
+        session_factory: sessionmaker[Session] = sessionmaker(
+            bind=engine,
+            class_=Session,
+            future=True,
+        )
+
+        def uow_factory() -> SqlAlchemyUnitOfWork:
+            return SqlAlchemyUnitOfWork(session_factory)
+
+        normalized_dsn = normalize_postgres_dsn(settings.database_url)
+        setup_postgres_checkpointer(normalized_dsn)
+        stale_td = timedelta(seconds=settings.worker_stale_timeout)
         model_gw = _build_model_gateway(settings)
         orch_retrieval = _build_orchestrated_retrieval(settings)
         prepare_evidence = PrepareReviewEvidenceService(

@@ -8,6 +8,8 @@ from enum import StrEnum
 from threading import Event, Thread
 from uuid import UUID
 
+from sqlalchemy import exc as sa_exc
+
 from reqpilot.application.ports.unit_of_work import UnitOfWork
 from reqpilot.application.review.review_workflow_recovery_service import (
     ReviewWorkflowRecoveryService,
@@ -237,10 +239,20 @@ class ReviewWorkflowWorker:
                 )
                 self._stop_hb_event.set()
                 self._healthy = False
-        except (OSError, ConnectionError):
+        except (
+            OSError,
+            ConnectionError,
+            sa_exc.OperationalError,
+            sa_exc.InterfaceError,
+            sa_exc.DisconnectionError,
+        ):
             self._hb_failure_count += 1
             if self._hb_failure_count >= self._hb_failure_threshold:
                 self._healthy = False
+        except Exception:
+            self._hb_error = RuntimeError("Unknown heartbeat error — worker unhealthy")
+            self._stop_hb_event.set()
+            self._healthy = False
 
     def _is_race_to_terminal(self, claim: ClaimNextResult) -> bool:
         """查询当前权威状态，判断是否为正常完成竞态。"""
