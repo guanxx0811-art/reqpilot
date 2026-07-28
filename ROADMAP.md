@@ -3,7 +3,8 @@
 ## 当前状态
 
 - 当前阶段：Phase 5 进行中。P5-B1、P5-B2、P5-B3 已完成。P5-B4-I1 至 P5-B4-I5 已完成并正式验收。P5-B4-I6 为下一步。
-- 当前仓库 HEAD / P5-B4-I5 验收基线：`43a3cd1`（分支 `phase-5-review-workflow`）。
+- 当前仓库 HEAD / P5-B4-I6 启动基线：`44b1a48`（分支 `phase-5-review-workflow`）。
+- P5-B4-I5 最终验收基线：`43a3cd1`。
 - 本地目标目录：`D:/开发/reqpilot`
 - Phase 2 完成基线 commit：`965572b`（分支 `phase-2-ingestion-foundation`，B1–B6 全部提交，最终全量质量门通过）。
 - Phase 3 工作分支：`phase-3-hybrid-retrieval`，从 `965572b` 创建，已全部完成。
@@ -235,75 +236,35 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 
 #### P5-B4-I3：LangGraph 与 PostgresSaver
 
-- [-] 进行中——当前只完成代码库探索与实施计划，尚无实现 commit。实现基线为 `36cfbc5`。
-
-任务清单：
-
-- [ ] 添加 LangGraph 与 langgraph-checkpoint-postgres 依赖，更新 lock。
-- [ ] 建立 `src/reqpilot/ai/graph/` 模块边界。
-- [ ] 定义 ReviewState（TypedDict，对齐 AI_WORKFLOW.md）。
-- [ ] 实现 graph builder：StateGraph 构建、确定性路由与条件边。
-- [ ] 实现 `prepare_review` 节点。
-- [ ] 实现 `retrieve_evidence` 节点。
-- [ ] 实现 `extract_requirements` 节点。
-- [ ] 实现 `validate_requirements` 节点。
-- [ ] 实现 `compare_versions` 节点。
-- [ ] 实现 `detect_issues` 节点。
-- [ ] 实现 `assess_risk` 节点。
-- [ ] 实现 `human_review` interrupt（LangGraph interrupt 暂停，恢复后继续下游）。
-- [ ] 实现 `save_results` 节点。
-- [ ] 实现 `generate_report` 节点。
-- [ ] 实现 structured-output 失败修复或重试路径（按 AI_WORKFLOW.md 要求）。
-- [ ] 集成 PostgreSQL PostgresSaver。
-- [ ] 实现 thread/config ownership（thread_id ↔ review_run_id 映射）。
-- [ ] 定义 interrupt/resume graph contract。
-- [ ] 编写 checkpoint 持久化测试。
-- [ ] 编写 graph 节点单元测试。
-- [ ] 编写真实 PostgreSQL 集成测试。
-
-I3 不包含：
-
-- 独立 worker。
-- API route。
-- Streamlit UI。
-- 完整 application orchestration（延后到 I4）。
-- Phase 5 最终验收。
-
-LangGraph 节点清单（与 I3 对齐，I3 完成前全部 `[ ]`）：
-
-- [ ] ReviewState。
-- [ ] `prepare_review`。
-- [ ] `retrieve_evidence`。
-- [ ] `extract_requirements`。
-- [ ] `validate_requirements`。
-- [ ] `repair_structured_output`（按 AI_WORKFLOW.md 要求）。
-- [ ] `compare_versions`。
-- [ ] `detect_issues`。
-- [ ] `assess_risk`。
-- [ ] `human_review` interrupt。
-- [ ] PostgreSQL PostgresSaver / Checkpointer。
-- [ ] `save_results`。
-- [ ] `generate_report`。
-- [ ] 节点单元测试与 graph E2E 测试。
-
-完成标准：正常路径完整；高风险强制暂停；人工操作后恢复；重试不产生重复 Requirement。
+- [x] formally accepted。实现提交：`c915e3d`，收口提交：`9a7d0b7`。
+- [x] ReviewWorkflowState（TypedDict，total=False）。
+- [x] WorkflowRuntimeContext（frozen dataclass，processing_token repr=False，context_schema 注入）。
+- [x] 三节点 primitive graph：
+  - `execute_review_run`（闭包注入 ExecuteReviewRunService，通过 runtime context 获取 processing_token）
+  - `human_review`（LangGraph interrupt，resume payload 校验 decision_id + resulting_status）
+  - `finalize`（控制收敛，无 DB 写操作）
+- [x] 确定性路由 `route_by_business_state`：按 review_run_status 决定 START → execute_review_run / human_review / END。
+- [x] `build_checkpoint_thread_id(project_id, workflow_execution_id, checkpoint_generation)` 与 `build_workflow_config`。
+- [x] 同步 PostgresSaver 集成（`checkpointer_adapter.py`：DSN normalize + setup + open context manager）。
+- [x] interrupt/resume contract（Command(resume={decision_id, resulting_status})）。
+- [x] InMemorySaver 单元测试（graph compilation、路由、resume、generation 隔离）。
+- [x] 真实 PostgreSQL PostgresSaver 集成测试（interrupt checkpoint、reopen saver、resume terminal、delete thread）。
+- [x] 不包含 I4 application orchestration、worker、API、Streamlit。
 
 #### P5-B4-I4：Application Services
 
-- [ ] 未开始。
-
-任务清单：
-
-- [ ] 启动或恢复 WorkflowExecution 的 application service。
-- [ ] graph invoke / resume 协调。
-- [ ] ReviewRun 与 WorkflowExecution 状态协调。
-- [ ] checkpoint_generation 所有权管理。
-- [ ] checkpoint sync claim。
-- [ ] generation + token + worker + expected status CAS（Compare-And-Swap）。
-- [ ] AWAITING_HUMAN 与 COMPLETED reconciliation。
-- [ ] 人工 Decision 与 graph resume 的桥接。
-- [ ] 幂等、项目隔离和事务边界。
-- [ ] 不得在本批实现常驻 worker。
+- [x] formally accepted。最终验收提交：`41fc761`。
+- [x] ReviewWorkflowService（start_workflow、claim_next_execution、apply_human_decision、get_status、claim_checkpoint_sync_for_execution、claim_next_checkpoint_sync）。
+- [x] ReviewWorkflowRecoveryService（recover_awaiting_human、reconcile_failed、reconcile_completed、recover_checkpoint 三阶段 recovery、takeover_stale_execution）。
+- [x] 原子 dual claim（同一 UoW 内 ReviewRun + WorkflowExecution claim，generation +1）。
+- [x] CheckpointSyncClaim frozen DTO + CheckpointRecoveryAction（REBUILD_AND_INTERRUPT / ENSURE_TERMINAL / REBUILD_TERMINAL）。
+- [x] 三阶段 checkpoint recovery：Phase 1（短业务事务 claim sync lease）→ Phase 2（PostgresSaver I/O）→ Phase 3（CAS mark_checkpoint_synchronized / mark_checkpoint_sync_pending）。
+- [x] 四字段 CAS（expected_generation + sync_token + expected_sync_worker_id + expected_status）。
+- [x] AWAITING_HUMAN / COMPLETED reconciliation（adopt_queued_awaiting_human、reconcile_awaiting_human_completed 等）。
+- [x] interrupt validation helper（StateSnapshot.interrupts 校验 payload keys/IDs/status）。
+- [x] graph invoke 后验证 interrupt state 再标记 AWAITING_HUMAN。
+- [x] 项目隔离、幂等、事务边界。
+- [x] 不包含常驻 worker（I5）。
 
 #### P5-B4-I5：独立后台 Worker
 
@@ -425,7 +386,8 @@ Phase 5 完成标准：正常路径完整；高风险强制暂停；人工操作
 
 以下项目已确认但尚未实现：
 
-- P5-B4-I3～I7 全部未完成项。
+- P5-B4-I6 与 P5-B4-I7 未完成项。
+- P5-B5 全部未完成项（Issue 领域实体与持久化、Decision 结果实体、ActionItem、ModelCall、API、Evaluation）。
 - Issue 领域实体与持久化。
 - Decision 结果实体与持久化（非 ReviewDecision）。
 - ActionItem 实体与持久化。
@@ -448,7 +410,7 @@ Phase 5 完成标准：正常路径完整；高风险强制暂停；人工操作
 
 ## 下一步
 
-1. 以 `f700933` 后续文档修正 commit 为基线恢复 P5-B4-I3。
-2. I3 完成前不进入 I4。
-3. I3 开发只运行受影响测试，提交前执行一次统一验收。
-4. 不重新审计已封板的 I1/I2，除非 I3 实际修改其代码。
+1. 以 `44b1a48` 为 P5-B4-I6 启动基线。
+2. 开始 I6 并发、恢复与 E2E 验收。
+3. I6 验收前不进入 I7。
+4. 不重新审计 I1～I5，除非 I6 实际修改其代码或接口。
