@@ -6,12 +6,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from contextlib import contextmanager
+
 import streamlit as st
 
 
-def show_loading(message: str = "加载中…") -> None:
-    """显示加载状态。"""
-    st.spinner(message)
+@contextmanager
+def show_loading(message: str = "加载中…") -> Generator[None, None, None]:
+    """显示加载状态（Streamlit spinner context manager）。"""
+    with st.spinner(message):
+        yield
 
 
 def show_empty(message: str = "暂无数据") -> None:
@@ -54,14 +59,14 @@ def show_unexpected_error(message: str = "发生意外错误，请刷新页面�
     st.error(message)
 
 
-def show_error_safe(http_status: int, safe_error_code: str | None, safe_message: str) -> None:
-    """根据 HTTP status 将 ApiError 分发到对应的展示函数。"""
+def show_error_safe(http_status: int, safe_message: str) -> None:
+    """根据 HTTP status 将安全错误分发到对应展示函数。"""
     if http_status == 0:
         show_connection_error(safe_message)
     elif http_status == 404:
         show_not_found(safe_message or "未找到请求的资源")
     elif http_status == 409:
-        show_conflict(safe_message or "操作冲突")
+        show_conflict(safe_message or "操作冲突，请刷新后重试")
     elif http_status == 422:
         show_validation_error(safe_message or "输入数据不合法")
     elif http_status == 503:

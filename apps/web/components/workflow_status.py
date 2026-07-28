@@ -1,7 +1,8 @@
 """Workflow Status — 纯展示型 Workflow 状态组件。
 
 状态以 API 返回值为输入，不在 UI 中复制状态转换规则。
-只展示安全状态和 safe_error_code，不展示 token、lease、generation、worker_id 或 checkpoint。
+只展示安全状态和 safe_error_code，不展示 processing_token、lease、
+generation、worker_id、checkpoint 或 decision_id 原始 UUID。
 """
 
 from __future__ import annotations
@@ -27,7 +28,7 @@ def _safe_status_label(status: str) -> str:
 
 
 def workflow_status_badge(info: WorkflowStatusInfo) -> None:
-    """渲染 Workflow 状态徽章和关键信息。"""
+    """渲染 Workflow 状态徽章——只展示安全字段。"""
     with st.container(border=True):
         # 状态行
         col_status, col_review = st.columns(2)
@@ -40,7 +41,7 @@ def workflow_status_badge(info: WorkflowStatusInfo) -> None:
         if info.requires_human_review:
             st.info("👤 此工作流需要人工审核")
 
-        # 错误信息
+        # 安全错误码——只展示 safe_error_code，不展示内部 detail
         if info.safe_error_code:
             st.warning(f"错误码：{info.safe_error_code}")
 

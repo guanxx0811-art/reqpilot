@@ -1,8 +1,8 @@
 """Evidence Card — 可复用的证据展示组件。
 
-只展示安全字段：citation handle、来源文档、版本、引用片段、位置和关系类型。
-不展示 embedding、chunk payload、模型 Prompt、数据库 record dump、
-processing token、lease、generation、worker_id 或 checkpoint。
+只展示安全字段：rank、reference、text、来源位置、score 和 score_type。
+不展示 chunk_id、document_id、document_version_id、embedding、chunk payload、
+模型 Prompt、数据库 record dump、processing token、lease、generation、worker_id 或 checkpoint。
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 def evidence_card(evidence: EvidenceInfo) -> None:
-    """渲染单条 Evidence 卡片。"""
+    """渲染单条 Evidence 卡片——只展示安全字段。"""
     with st.container(border=True):
         # 第一行：reference + rank
         col1, col2 = st.columns([6, 1])
@@ -29,7 +29,7 @@ def evidence_card(evidence: EvidenceInfo) -> None:
         # 引用原文片段
         st.markdown(f"> {evidence.text}")
 
-        # 来源信息行
+        # 来源信息行——只展示 reference 和位置，不展示内部 UUID
         col_src, col_pos = st.columns(2)
         with col_src:
             st.caption(f"来源：{evidence.reference}")
@@ -45,18 +45,15 @@ def evidence_card(evidence: EvidenceInfo) -> None:
                     location_parts.append(f" {evidence.cell_range}")
             if evidence.heading_path:
                 location_parts.append(" > ".join(evidence.heading_path))
-            if location_parts:
-                st.caption("；".join(location_parts))
-            else:
-                st.caption(f"chunk #{evidence.chunk_index}")
+            if not location_parts:
+                location_parts.append(f"chunk #{evidence.chunk_index}")
+            st.caption("；".join(location_parts))
 
 
 def evidence_list(evidence_items: list[EvidenceInfo]) -> None:
     """渲染 Evidence 列表。"""
     if not evidence_items:
-        from apps.web.components.loading_states import show_empty
-
-        show_empty("暂无证据")
+        st.info("暂无证据")
         return
     for ev in evidence_items:
         evidence_card(ev)

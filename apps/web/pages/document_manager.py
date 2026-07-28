@@ -1,7 +1,11 @@
 """Document Manager — 文档管理页面。
 
-在当前 Project 范围内管理文档：列表、创建、上传文件、粘贴文本、查看版本和索引状态。
+在当前 Project 范围内管理文档：列表、创建、上传文件、粘贴文本、查看版本。
 只使用已确认存在的 Document API，不在 UI 中伪造后端能力。
+
+注意：
+- 版本列表（GET .../versions）返回 parse_status，不返回 index_status。
+- index_status 仅在 upload/paste 的 202 即时响应中返回，后续列表无法读取。
 """
 
 from __future__ import annotations
@@ -10,14 +14,8 @@ from uuid import UUID
 
 import streamlit as st
 
-from apps.web.api_client import (
-    ApiError,
-    ConnectionError,
-    ReqPilotApiClient,
-    UnexpectedResponse,
-)
+from apps.web.api_client import ApiError, ConnectionError, ReqPilotApiClient, UnexpectedResponse
 from apps.web.components.loading_states import (
-    show_connection_error,
     show_empty,
     show_error_safe,
     show_no_selection,
@@ -25,13 +23,7 @@ from apps.web.components.loading_states import (
 )
 
 _ALLOWED_EXTENSIONS = ("pdf", "docx", "pptx", "xlsx", "txt")
-_DOCUMENT_TYPES = {
-    ".pdf": "pdf",
-    ".docx": "docx",
-    ".pptx": "pptx",
-    ".xlsx": "xlsx",
-    ".txt": "txt",
-}
+_DOCUMENT_TYPES = {".pdf": "pdf", ".docx": "docx", ".pptx": "pptx", ".xlsx": "xlsx", ".txt": "txt"}
 
 _API_CLIENT_KEY = "_reqpilot_api_client"
 _CURRENT_PROJECT_ID_KEY = "current_project_id"
@@ -41,14 +33,6 @@ def _get_client() -> ReqPilotApiClient:
     if _API_CLIENT_KEY not in st.session_state:
         st.session_state[_API_CLIENT_KEY] = ReqPilotApiClient()
     return st.session_state[_API_CLIENT_KEY]  # type: ignore[no-any-return]
-
-
-def _doc_type_from_filename(filename: str) -> str:
-    dot = filename.rfind(".")
-    if dot == -1:
-        return "txt"
-    ext = filename[dot:].lower()
-    return _DOCUMENT_TYPES.get(ext, "txt")
 
 
 def _parse_status_label(status: str) -> str:
@@ -77,7 +61,13 @@ def _index_status_label(status: str) -> str:
 # ── 页面入口 ──
 
 
-def run() -> None:
+def run(client: ReqPilotApiClient | None = None) -> None:
+    """Document Manager 页面。
+
+    client 参数仅用于测试注入；生产环境传 None 使用默认 HTTP client。
+    """
+    api = client if client is not None else _get_client()
+
     st.header("文档管理")
     st.caption("上传、查看和管理项目文档")
 
@@ -87,87 +77,35 @@ def run() -> None:
         return
 
     project_id = UUID(project_id_str)
-    client = _get_client()
+
+    # ── 加载文档列表 ──
+    try:
+        documents = api.list_documents(project_id)
+    except ConnectionError as e:
+        show_error_safe(e.http_status, e.safe_message)
+        return
+    except UnexpectedResponse as e:
+        show_unexpected_error(e.safe_message)
+        return
+    except ApiError as e:
+        show_error_safe(e.http_status, e.safe_message)
+        return
 
     # ── 新建文档 ──
     with st.expander("＋ 新建文档"):
         tab_create, tab_upload, tab_paste = st.tabs(["创建空文档", "上传文件", "粘贴文本"])
 
         with tab_create:
-            title = st.text_input("文档标题", key="doc_title", placeholder="输入文档标题")
-            desc = st.text_area("文档描述（可选）", key="doc_desc", placeholder="输入文档描述")
-            if st.button("创建文档", key="create_doc_btn", disabled=not title.strip()):
-                try:
-                    new_doc = client.create_document(
-                        project_id, title.strip(), desc.strip() or None
-                    )
-                    st.success(f"文档「{new_doc.title}」创建成功")
-                    st.rerun()
-                except ConnectionError:
-                    show_connection_error()
-                except ApiError as e:
-                    show_error_safe(e.http_status, e.safe_error_code, e.safe_message)
+            _create_document_form(api, project_id)
 
         with tab_upload:
-            uploaded = st.file_uploader(
-                "选择文件",
-                type=list(_ALLOWED_EXTENSIONS),
-                key="doc_uploader",
-            )
-            if uploaded is not None:
-                st.caption(f"文件：{uploaded.name}（{len(uploaded.getvalue())} 字节）")
-                if st.button("上传并解析", key="upload_btn"):
-                    try:
-                        result = client.upload_version(
-                            project_id,
-                            _get_or_create_doc_for_upload(client, project_id, uploaded.name),
-                            uploaded.name,
-                            uploaded.getvalue(),
-                        )
-                        st.success(f"上传成功（版本 {result.version_number}），后台解析中")
-                        st.rerun()
-                    except ConnectionError:
-                        show_connection_error()
-                    except ApiError as e:
-                        show_error_safe(e.http_status, e.safe_error_code, e.safe_message)
+            _upload_form(api, project_id, documents)
 
         with tab_paste:
-            pasted_text = st.text_area(
-                "粘贴文本内容",
-                key="paste_text",
-                placeholder="在此粘贴文档文本…",
-                height=200,
-            )
-            paste_title = st.text_input("文本标题", key="paste_title", placeholder="输入标题")
-            if st.button("提交文本", key="paste_btn", disabled=not pasted_text.strip()):
-                try:
-                    doc_id = _get_or_create_doc_for_upload(
-                        client,
-                        project_id,
-                        (paste_title.strip() or "pasted") + ".txt",
-                    )
-                    result = client.paste_version(project_id, doc_id, pasted_text)
-                    st.success(f"文本提交成功（版本 {result.version_number}），后台处理中")
-                    st.rerun()
-                except ConnectionError:
-                    show_connection_error()
-                except ApiError as e:
-                    show_error_safe(e.http_status, e.safe_error_code, e.safe_message)
+            _paste_form(api, project_id, documents)
 
     # ── 文档列表 ──
     st.divider()
-
-    try:
-        documents = client.list_documents(project_id)
-    except ConnectionError:
-        show_connection_error()
-        return
-    except UnexpectedResponse as e:
-        show_unexpected_error(e.safe_message)
-        return
-    except ApiError as e:
-        show_error_safe(e.http_status, e.safe_error_code, e.safe_message)
-        return
 
     if not documents:
         show_empty("暂无文档，请新建、上传文件或粘贴文本")
@@ -177,66 +115,167 @@ def run() -> None:
 
     for doc in documents:
         with st.container(border=True):
-            col_main, col_actions = st.columns([8, 2])
+            col_main, col_btn = st.columns([9, 1])
             with col_main:
                 status_tag = "🟢" if doc.status == "active" else "📦"
                 st.markdown(f"{status_tag} **{doc.title}**")
                 if doc.description:
                     st.caption(doc.description)
                 st.caption(f"创建于 {doc.created_at[:10]}")
-            with col_actions:
-                if st.button("查看版本", key=f"view_ver_{doc.id}"):
-                    st.session_state["current_document_id"] = str(doc.id)
+            with col_btn:
+                if st.button("版本", key=f"view_ver_{doc.id}"):
+                    new_selected = (
+                        str(doc.id)
+                        if st.session_state.get("current_document_id") != str(doc.id)
+                        else None
+                    )
+                    st.session_state["current_document_id"] = new_selected
                     st.rerun()
-                if st.button("删除", key=f"del_doc_{doc.id}"):
-                    try:
-                        client.delete_document(project_id, doc.id)
-                        st.success("文档已删除")
-                        st.rerun()
-                    except ConnectionError:
-                        show_connection_error()
-                    except ApiError as e:
-                        show_error_safe(e.http_status, e.safe_error_code, e.safe_message)
 
             # ── 版本列表 ──
             selected_doc_id = st.session_state.get("current_document_id")
             if selected_doc_id and selected_doc_id == str(doc.id):
-                _show_versions(client, project_id, doc.id, doc.title)
+                _show_versions(api, project_id, doc.id, doc.title)
 
 
-def _get_or_create_doc_for_upload(
-    client: ReqPilotApiClient, project_id: UUID, filename: str
-) -> UUID:
-    """上传/粘贴前确保有一个 Document 承载版本。若不存在则自动创建。"""
+# ── 表单 ──
 
-    try:
-        existing = client.list_documents(project_id)
-        for d in existing:
-            if d.title == filename:
-                return d.id
-    except ApiError:
-        pass
-    new_doc = client.create_document(project_id, filename)
-    return new_doc.id
+
+def _create_document_form(api: ReqPilotApiClient, project_id: UUID) -> None:
+    with st.form("create_document_form", clear_on_submit=True):
+        title = st.text_input("文档标题", placeholder="输入文档标题")
+        desc = st.text_area("文档描述（可选）", placeholder="输入文档描述")
+        submitted = st.form_submit_button("创建文档", disabled=not title.strip())
+        if submitted and title.strip():
+            try:
+                new_doc = api.create_document(project_id, title.strip(), desc.strip() or None)
+                st.success(f"文档「{new_doc.title}」创建成功")
+                st.rerun()
+            except ConnectionError as e:
+                show_error_safe(e.http_status, e.safe_message)
+            except ApiError as e:
+                show_error_safe(e.http_status, e.safe_message)
+
+
+def _upload_form(
+    api: ReqPilotApiClient,
+    project_id: UUID,
+    documents: list,  # type: ignore[type-arg]
+) -> None:
+    """上传文件——用户必须明确选择目标 Document 或创建新 Document。"""
+    if not documents:
+        st.info("请先创建至少一个文档，然后将文件作为该文档的新版本上传。")
+        return
+
+    doc_options: dict[str, str] = {}
+    for d in documents:
+        doc_options[d.title] = str(d.id)
+
+    selected_title = st.selectbox(
+        "选择目标文档",
+        options=list(doc_options.keys()),
+        key="upload_target_doc",
+    )
+    selected_doc_id = UUID(doc_options[selected_title]) if selected_title else None
+
+    uploaded = st.file_uploader(
+        "选择文件",
+        type=list(_ALLOWED_EXTENSIONS),
+        key="doc_uploader",
+    )
+    if uploaded is not None and selected_doc_id:
+        st.caption(f"文件：{uploaded.name}（{len(uploaded.getvalue())} 字节）")
+
+        if "upload_submitted" not in st.session_state:
+            st.session_state["upload_submitted"] = False
+
+        submit_disabled = st.session_state["upload_submitted"]
+        if st.button("上传并解析", key="upload_btn", disabled=submit_disabled):
+            st.session_state["upload_submitted"] = True
+            try:
+                result = api.upload_version(
+                    project_id, selected_doc_id, uploaded.name, uploaded.getvalue()
+                )
+                st.success(f"上传成功（版本 {result.version_number}），后台解析中。")
+                st.caption(f"当前索引状态：{_index_status_label(result.index_status)}")
+                st.rerun()
+            except ConnectionError as e:
+                st.session_state["upload_submitted"] = False
+                show_error_safe(e.http_status, e.safe_message)
+            except ApiError as e:
+                st.session_state["upload_submitted"] = False
+                show_error_safe(e.http_status, e.safe_message)
+            finally:
+                if "upload_submitted" not in st.session_state or not st.session_state.get(
+                    "upload_submitted"
+                ):
+                    st.session_state["upload_submitted"] = False
+
+
+def _paste_form(
+    api: ReqPilotApiClient,
+    project_id: UUID,
+    documents: list,  # type: ignore[type-arg]
+) -> None:
+    """粘贴文本——用户必须明确选择目标 Document 或创建新 Document。"""
+    if not documents:
+        st.info("请先创建至少一个文档，然后将文本作为该文档的新版本提交。")
+        return
+
+    doc_options: dict[str, str] = {}
+    for d in documents:
+        doc_options[d.title] = str(d.id)
+
+    selected_title = st.selectbox(
+        "选择目标文档",
+        options=list(doc_options.keys()),
+        key="paste_target_doc",
+    )
+    selected_doc_id = UUID(doc_options[selected_title]) if selected_title else None
+
+    with st.form("paste_text_form", clear_on_submit=True):
+        pasted_text = st.text_area(
+            "粘贴文本内容",
+            placeholder="在此粘贴文档文本…",
+            height=200,
+        )
+        submitted = st.form_submit_button("提交文本", disabled=not pasted_text.strip())
+        if submitted and pasted_text.strip() and selected_doc_id:
+            try:
+                result = api.paste_version(project_id, selected_doc_id, pasted_text)
+                st.success(f"文本提交成功（版本 {result.version_number}），后台处理中。")
+                st.caption(f"当前索引状态：{_index_status_label(result.index_status)}")
+                st.rerun()
+            except ConnectionError as e:
+                show_error_safe(e.http_status, e.safe_message)
+            except ApiError as e:
+                show_error_safe(e.http_status, e.safe_message)
+
+
+# ── 版本展示 ──
 
 
 def _show_versions(
-    client: ReqPilotApiClient,
+    api: ReqPilotApiClient,
     project_id: UUID,
     document_id: UUID,
     doc_title: str,
 ) -> None:
-    """展开显示 Document 的版本列表。"""
+    """展开显示 Document 的版本列表。
+
+    版本列表 API 返回 DocumentVersionRead，包含 parse_status 但不包含 index_status。
+    index_status 仅在 upload/paste 的即时 202 响应中可用。
+    """
     st.divider()
     st.caption(f"「{doc_title}」的版本")
 
     try:
-        versions = client.list_versions(project_id, document_id)
-    except ConnectionError:
-        show_connection_error()
+        versions = api.list_versions(project_id, document_id)
+    except ConnectionError as e:
+        show_error_safe(e.http_status, e.safe_message)
         return
     except ApiError as e:
-        show_error_safe(e.http_status, e.safe_error_code, e.safe_message)
+        show_error_safe(e.http_status, e.safe_message)
         return
 
     if not versions:
@@ -245,28 +284,15 @@ def _show_versions(
 
     for ver in versions:
         with st.container(border=True):
-            col_info, col_status, col_action = st.columns([5, 3, 2])
+            col_info, col_status = st.columns([7, 3])
             with col_info:
                 fn = ver.filename or "—"
                 st.caption(f"v{ver.version_number} — {fn}")
                 st.caption(f"类型：{ver.document_type}　|　来源：{ver.source_kind}")
             with col_status:
                 st.caption(f"解析：{_parse_status_label(ver.parse_status)}")
-                # IngestionVersionInfo 才有 index_status
-            with col_action:
-                if st.button("重试索引", key=f"retry_{ver.id}"):
-                    try:
-                        client.retry_index(project_id, document_id, ver.id)
-                        st.success("已提交重试")
-                        st.rerun()
-                    except ConnectionError:
-                        show_connection_error()
-                    except ApiError as e:
-                        show_error_safe(e.http_status, e.safe_error_code, e.safe_message)
+                st.caption("索引状态请在上传成功后即时查看，版本列表不提供索引状态")
 
 
-# Streamlit page entry
 if __name__ == "__main__":
-    run()
-else:
     run()
