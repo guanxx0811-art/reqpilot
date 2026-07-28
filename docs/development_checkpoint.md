@@ -20,6 +20,13 @@
 | I5 | `43a3cd1` | 独立后台 Worker |
 | I6 | `f9292ed` → `6261f65` → `228d49c` → `09b783d` | 并发恢复与 E2E 验收 |
 
+## Migration 状态
+
+- alembic heads：0005
+- alembic current（开发库）：0005
+- versions 目录：0001～0005，无多余 revision
+- I7 未新增 migration
+
 ## P5-B4 架构摘要
 
 - **Graph**：三节点 primitive graph（execute_review_run / human_review / finalize），确定性路由。

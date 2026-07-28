@@ -323,9 +323,11 @@ I6 最终回归：1860 passed，3 deselected（external real_model），2 warnin
 - [x] 更新 PROJECT_STRUCTURE 以反映 ai/graph/ 目录。
 - [x] 更新 development checkpoint。
 - [x] 补充运行和恢复说明。
-- [x] 确认 Migration 状态（heads: 0005，无新增 migration）。
-- [x] 全仓 Ruff、Format、Mypy 通过。
-- [x] 完整非 real_model 测试通过。
+- [x] 确认 Migration 状态（heads: 0005，current: 0005，无新增 migration）。
+- [x] 全仓 Ruff Check 通过（All checks passed）。
+- [x] 全仓 Ruff Format Check 通过（321 files already formatted）。
+- [x] Mypy src apps 通过（169 source files）。
+- [x] 完整非 real_model 测试通过（1860 passed，3 deselected）。
 - [x] P5-B4 正式封板。
 
 ### P5-B5：API、E2E、Evaluation 与 Phase 5 验收
