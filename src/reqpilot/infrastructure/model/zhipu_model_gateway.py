@@ -12,11 +12,12 @@ import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, TypeVar
+from typing import Literal, TypeVar
 
 from pydantic import BaseModel
 from pydantic import ValidationError as PydanticValidationError
 
+from reqpilot.application.ports.model_call_recorder import ModelCallRecorder
 from reqpilot.domain.enums import ModelCallStatus
 from reqpilot.domain.errors import (
     ModelAuthenticationError,
@@ -364,7 +365,7 @@ class ZhipuModelGateway:
         sleeper: Callable[[float], None] | None = None,
         clock: Callable[[], float] | None = None,
         logger: logging.Logger | None = None,
-        model_call_recorder: Any = None,
+        model_call_recorder: ModelCallRecorder | None = None,
     ) -> None:
         if not isinstance(api_key, str) or not api_key.strip():
             raise ValueError("api_key 不能为空白")

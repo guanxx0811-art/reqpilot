@@ -27,26 +27,30 @@ class SqlAlchemyIssueRepository:
         if not issues:
             return []
         now = datetime.now(UTC)
-        records: list[IssueRecord] = []
-        for issue in issues:
-            records.append(
-                IssueRecord(
-                    id=issue.id,
-                    project_id=issue.project_id,
-                    review_run_id=issue.review_run_id,
-                    category=issue.category.value,
-                    severity=issue.severity.value,
-                    status=issue.status.value,
-                    title=issue.title,
-                    description=issue.description,
-                    origin_key=issue.origin_key,
-                    created_at=issue.created_at or now,
-                    updated_at=issue.updated_at or now,
-                )
+        stmt = (
+            insert(IssueRecord)
+            .values(
+                [
+                    {
+                        "id": issue.id,
+                        "project_id": issue.project_id,
+                        "review_run_id": issue.review_run_id,
+                        "category": issue.category.value,
+                        "severity": issue.severity.value,
+                        "status": issue.status.value,
+                        "title": issue.title,
+                        "description": issue.description,
+                        "origin_key": issue.origin_key,
+                        "created_at": issue.created_at or now,
+                        "updated_at": issue.updated_at or now,
+                    }
+                    for issue in issues
+                ]
             )
-        self._session.add_all(records)
-        self._session.flush()
-        return [_record_to_entity(r) for r in records]
+            .on_conflict_do_nothing(index_elements=["project_id", "review_run_id", "origin_key"])
+        )
+        self._session.execute(stmt)
+        return list(issues)
 
     def get_by_origin_key(
         self, project_id: UUID, review_run_id: UUID, origin_key: str
@@ -122,6 +126,24 @@ class SqlAlchemyIssueRepository:
             .on_conflict_do_nothing()
         )
         self._session.execute(stmt)
+
+    def list_requirement_version_ids(self, project_id: UUID, issue_id: UUID) -> frozenset[UUID]:
+        rows = self._session.execute(
+            select(IssueRequirementVersionRecord.requirement_version_id).where(
+                IssueRequirementVersionRecord.project_id == project_id,
+                IssueRequirementVersionRecord.issue_id == issue_id,
+            )
+        ).all()
+        return frozenset(r.requirement_version_id for r in rows)
+
+    def list_evidence_ids(self, project_id: UUID, issue_id: UUID) -> frozenset[UUID]:
+        rows = self._session.execute(
+            select(IssueEvidenceRecord.evidence_id).where(
+                IssueEvidenceRecord.project_id == project_id,
+                IssueEvidenceRecord.issue_id == issue_id,
+            )
+        ).all()
+        return frozenset(r.evidence_id for r in rows)
 
 
 def _record_to_entity(record: IssueRecord) -> Issue:

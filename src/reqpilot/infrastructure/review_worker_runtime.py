@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Any
 from contextlib import contextmanager
 from datetime import timedelta
 
@@ -20,6 +19,7 @@ from reqpilot.ai.graph.checkpointer_adapter import (
     setup_postgres_checkpointer,
 )
 from reqpilot.ai.graph.review_workflow import build_review_workflow
+from reqpilot.application.ports.model_call_recorder import ModelCallRecorder
 from reqpilot.application.retrieval.evidence_selector import EvidenceSelector
 from reqpilot.application.retrieval.orchestrated_retrieval_service import (
     OrchestratedRetrievalService,
@@ -97,7 +97,7 @@ def _build_role_parameters(s: Settings) -> dict[ModelRole, ZhipuRoleParameters]:
 
 def _build_model_gateway(
     s: Settings,
-    recorder: Any = None,
+    recorder: ModelCallRecorder | None = None,
 ) -> ZhipuModelGateway:
     return ZhipuModelGateway(
         api_key=s.zai_api_key,

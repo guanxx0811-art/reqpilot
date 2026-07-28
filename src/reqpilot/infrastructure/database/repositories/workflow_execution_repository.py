@@ -761,7 +761,6 @@ class SqlAlchemyWorkflowExecutionRepository:
         self._session.flush()
         return _record_to_execution(record)
 
-
     # ── attempt management ──
 
     def get_next_attempt_number(self, project_id: UUID, review_run_id: UUID) -> int:

@@ -73,9 +73,7 @@ def upgrade() -> None:
             "char_length(origin_key) BETWEEN 1 AND 128",
             name="issues_origin_key_length_check",
         ),
-        sa.ForeignKeyConstraint(
-            ["project_id"], ["projects.id"], name="issues_project_id_fkey"
-        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], name="issues_project_id_fkey"),
         sa.ForeignKeyConstraint(
             ["project_id", "review_run_id"],
             ["review_runs.project_id", "review_runs.id"],
@@ -83,7 +81,9 @@ def upgrade() -> None:
         ),
         sa.UniqueConstraint("project_id", "id", name="issues_project_id_id_unique"),
         sa.UniqueConstraint(
-            "project_id", "review_run_id", "origin_key",
+            "project_id",
+            "review_run_id",
+            "origin_key",
             name="issues_project_run_origin_key_unique",
         ),
     )
@@ -109,7 +109,9 @@ def upgrade() -> None:
             name="irv_project_version_fkey",
         ),
         sa.UniqueConstraint(
-            "project_id", "issue_id", "requirement_version_id",
+            "project_id",
+            "issue_id",
+            "requirement_version_id",
             name="irv_project_issue_version_unique",
         ),
     )
@@ -131,7 +133,9 @@ def upgrade() -> None:
             name="ie_project_evidence_fkey",
         ),
         sa.UniqueConstraint(
-            "project_id", "issue_id", "evidence_id",
+            "project_id",
+            "issue_id",
+            "evidence_id",
             name="ie_project_issue_evidence_unique",
         ),
     )
@@ -173,9 +177,7 @@ def upgrade() -> None:
             "char_length(origin_key) BETWEEN 1 AND 128",
             name="analysis_decisions_origin_key_length_check",
         ),
-        sa.ForeignKeyConstraint(
-            ["project_id"], ["projects.id"], name="ad_project_id_fkey"
-        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], name="ad_project_id_fkey"),
         sa.ForeignKeyConstraint(
             ["project_id", "review_run_id"],
             ["review_runs.project_id", "review_runs.id"],
@@ -183,7 +185,9 @@ def upgrade() -> None:
         ),
         sa.UniqueConstraint("project_id", "id", name="ad_project_id_id_unique"),
         sa.UniqueConstraint(
-            "project_id", "review_run_id", "origin_key",
+            "project_id",
+            "review_run_id",
+            "origin_key",
             name="ad_project_run_origin_key_unique",
         ),
     )
@@ -206,7 +210,9 @@ def upgrade() -> None:
             name="adi_project_issue_fkey",
         ),
         sa.UniqueConstraint(
-            "project_id", "analysis_decision_id", "issue_id",
+            "project_id",
+            "analysis_decision_id",
+            "issue_id",
             name="adi_project_decision_issue_unique",
         ),
     )
@@ -270,7 +276,9 @@ def upgrade() -> None:
         ),
         sa.UniqueConstraint("project_id", "id", name="action_items_project_id_id_unique"),
         sa.UniqueConstraint(
-            "project_id", "review_run_id", "origin_key",
+            "project_id",
+            "review_run_id",
+            "origin_key",
             name="action_items_project_run_origin_key_unique",
         ),
     )

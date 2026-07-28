@@ -7,17 +7,17 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from apps.api.dependencies import get_review_workflow_service
+from apps.api.dependencies import get_review_workflow_service, get_uow_factory
+from reqpilot.application.review.retry_review_execution_service import (
+    RetryExecutionInput,
+    RetryReviewExecutionService,
+)
 from reqpilot.application.review.review_workflow_service import (
     StartWorkflowInput,
 )
-from reqpilot.domain.enums import ReviewRunStatus
 from reqpilot.domain.errors import ConflictError, NotFoundError, ValidationError
 from reqpilot.domain.reviews.review_decision import HumanReviewDecision
-from reqpilot.domain.reviews.workflow_execution import (
-    ReviewWorkflowExecution,
-    WorkflowExecutionStatus,
-)
+from reqpilot.domain.reviews.workflow_execution import WorkflowExecutionStatus
 
 router = APIRouter(prefix="/projects/{project_id}/review-runs/{review_run_id}", tags=["reviews"])
 
@@ -199,63 +199,24 @@ def retry_workflow(
     body: RetryRequest,
 ) -> RetryResponse:
     """对 FAILED execution 创建新的 WorkflowExecution 重试。"""
-
-    from apps.api.dependencies import get_uow_factory
-
     uow_factory = get_uow_factory()
-    uow = uow_factory()
-    with uow:
-        execution = uow.workflow_executions.get_by_id(project_id, workflow_execution_id)
-        if execution is None:
-            raise HTTPException(status_code=404, detail="Workflow execution not found")
-        if execution.review_run_id != review_run_id:
-            raise HTTPException(status_code=404, detail="Execution does not belong to review run")
-        if execution.status is not WorkflowExecutionStatus.FAILED:
-            raise HTTPException(
-                status_code=409,
-                detail=f"Only FAILED executions retry, current: {execution.status.value}",
+    svc = RetryReviewExecutionService(uow_factory=uow_factory)
+    try:
+        result = svc.execute(
+            RetryExecutionInput(
+                project_id=project_id,
+                review_run_id=review_run_id,
+                failed_execution_id=workflow_execution_id,
+                request_id=body.request_id,
             )
-
-        review_run = uow.review_runs.get_by_id(project_id, review_run_id)
-        if review_run is None:
-            raise HTTPException(status_code=404, detail="ReviewRun not found")
-        if review_run.status is not ReviewRunStatus.FAILED:
-            raise HTTPException(
-                status_code=409,
-                detail=f"ReviewRun must be FAILED, current: {review_run.status.value}",
-            )
-
-        # 幂等：检查是否已有相同 request_id 的新 execution
-        existing = uow.workflow_executions.get_by_request_id(project_id, body.request_id)
-        if existing is not None:
-            uow.commit()
-            return RetryResponse(
-                workflow_execution_id=existing.id,
-                status=existing.status.value,
-                idempotent=True,
-            )
-
-        # Reset ReviewRun to PENDING
-        uow.review_runs.reset_to_pending(project_id, review_run_id)
-
-        # 获取下一个 attempt_number
-        next_attempt = uow.workflow_executions.get_next_attempt_number(
-            project_id, review_run_id
         )
-
-        # 创建新 execution
-        new_execution = ReviewWorkflowExecution(
-            project_id=project_id,
-            review_run_id=review_run_id,
-            request_id=body.request_id,
-            attempt_number=next_attempt,
-        )
-        uow.workflow_executions.enqueue(new_execution)
-        new_wid = new_execution.id
-        uow.commit()
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
 
     return RetryResponse(
-        workflow_execution_id=new_wid,
-        status="queued",
-        idempotent=False,
+        workflow_execution_id=result.workflow_execution_id,
+        status=result.status,
+        idempotent=result.idempotent,
     )

@@ -27,20 +27,25 @@ class SqlAlchemyAnalysisDecisionRepository:
 
     def create(self, decision: AnalysisDecision) -> AnalysisDecision:
         now = datetime.now(UTC)
-        record = AnalysisDecisionRecord(
-            id=decision.id,
-            project_id=decision.project_id,
-            review_run_id=decision.review_run_id,
-            origin_key=decision.origin_key,
-            summary=decision.summary,
-            rationale=decision.rationale,
-            recommendation=decision.recommendation,
-            risk_level=decision.risk_level.value,
-            created_at=decision.created_at or now,
+        stmt = (
+            insert(AnalysisDecisionRecord)
+            .values(
+                {
+                    "id": decision.id,
+                    "project_id": decision.project_id,
+                    "review_run_id": decision.review_run_id,
+                    "origin_key": decision.origin_key,
+                    "summary": decision.summary,
+                    "rationale": decision.rationale,
+                    "recommendation": decision.recommendation,
+                    "risk_level": decision.risk_level.value,
+                    "created_at": decision.created_at or now,
+                }
+            )
+            .on_conflict_do_nothing(index_elements=["project_id", "review_run_id", "origin_key"])
         )
-        self._session.add(record)
-        self._session.flush()
-        return _record_to_entity(record)
+        self._session.execute(stmt)
+        return decision
 
     def get_by_origin_key(
         self, project_id: UUID, review_run_id: UUID, origin_key: str
@@ -79,6 +84,15 @@ class SqlAlchemyAnalysisDecisionRepository:
             .on_conflict_do_nothing()
         )
         self._session.execute(stmt)
+
+    def list_issue_ids(self, project_id: UUID, analysis_decision_id: UUID) -> frozenset[UUID]:
+        rows = self._session.execute(
+            select(AnalysisDecisionIssueRecord.issue_id).where(
+                AnalysisDecisionIssueRecord.project_id == project_id,
+                AnalysisDecisionIssueRecord.analysis_decision_id == analysis_decision_id,
+            )
+        ).all()
+        return frozenset(r.issue_id for r in rows)
 
 
 def _record_to_entity(record: AnalysisDecisionRecord) -> AnalysisDecision:
