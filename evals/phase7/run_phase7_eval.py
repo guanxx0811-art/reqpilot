@@ -73,24 +73,8 @@ def cmd_run_deterministic(args: argparse.Namespace) -> int:
         dataset = load_phase7_eval_dataset(args.dataset)
         predictions = load_predictions(args.predictions)
 
-        # 交叉校验 predictions 与 dataset
-        pred_ids = set(predictions.keys())
-        case_ids = {c.case_id for c in dataset.cases}
-        missing_preds = case_ids - pred_ids
-        unknown_preds = pred_ids - case_ids
-        errors: list[str] = []
-        if missing_preds:
-            errors.append(
-                f"Predictions missing for cases: {sorted(missing_preds)}"
-            )
-        if unknown_preds:
-            errors.append(
-                f"Predictions contain unknown case_ids: {sorted(unknown_preds)}"
-            )
-        if errors:
-            for err in errors:
-                print(f"[FAIL] {err}", file=sys.stderr)
-            return 1
+        # 交叉校验：missing predictions 由 runner 记录为 case failure；
+        # unknown predictions 由 validate_predictions_for_dataset() 抛 ValueError
 
         configs: list[EvalConfiguration] = [
             EvalConfiguration(
@@ -182,7 +166,10 @@ def cmd_run_real_model(args: argparse.Namespace) -> int:
         for config in configs:
             print(f"Running {config.model_role}/{config.prompt_version}...")
             result = run_real_model_evaluation(
-                dataset, model_gateway, config, continue_on_failure=True,
+                dataset,
+                model_gateway,
+                config,
+                continue_on_failure=True,
             )
             run_results.append(result)
             ag = result.aggregate
@@ -308,9 +295,7 @@ def cmd_aggregate(args: argparse.Namespace) -> int:
                 if m.get("all_correct") is True:
                     all_correct_count += 1
             except (TypeError, ValueError) as e:
-                raise ValueError(
-                    f"case {cr.get('case_id', '?')}: invalid metric value: {e}"
-                ) from e
+                raise ValueError(f"case {cr.get('case_id', '?')}: invalid metric value: {e}") from e
 
         aggregate_metrics = {
             "schema_valid_rate": schema_valid_count / n,
@@ -346,6 +331,7 @@ def cmd_aggregate(args: argparse.Namespace) -> int:
 
 def _now_utc_simple() -> str:
     from datetime import UTC, datetime
+
     return datetime.now(UTC).isoformat()
 
 
@@ -376,8 +362,7 @@ def main() -> None:
 
     # run-real-model
     p_real = sub.add_parser("run-real-model", help="Real model evaluation")
-    p_real.add_argument("--real-model", action="store_true",
-                        help="Explicit opt-in [REQUIRED]")
+    p_real.add_argument("--real-model", action="store_true", help="Explicit opt-in [REQUIRED]")
     p_real.add_argument("--dataset", default=_default_dataset_path())
     p_real.add_argument("--output", default=_default_output_path())
     p_real.add_argument("--reasoning", action="store_true")

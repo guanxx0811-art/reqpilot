@@ -105,9 +105,14 @@ class PredictionRecord:
 
 def _validate_prediction_dict(d: dict[str, object]) -> None:
     required = {
-        "case_id", "output_valid", "predicted_requirement_types",
-        "predicted_issue_categories", "citation_ids",
-        "required_fields_total", "required_fields_valid", "actual_human_review",
+        "case_id",
+        "output_valid",
+        "predicted_requirement_types",
+        "predicted_issue_categories",
+        "citation_ids",
+        "required_fields_total",
+        "required_fields_valid",
+        "actual_human_review",
     }
     missing = required - set(d.keys())
     if missing:
@@ -199,11 +204,13 @@ def _filter_evidence(
         if remaining <= 0:
             break
         text = item.text[:remaining]
-        result.append(EvidenceItem(
-            evidence_id=item.evidence_id,
-            text=text,
-            reference=item.reference,
-        ))
+        result.append(
+            EvidenceItem(
+                evidence_id=item.evidence_id,
+                text=text,
+                reference=item.reference,
+            )
+        )
         remaining -= len(text)
 
     actual_chars = max_chars - remaining
@@ -309,8 +316,7 @@ def _build_messages_v2(
         "- non_functional: 性能、可靠性、安全性\n"
         "- data: 数据结构和存储\n"
         "- integration: 系统间集成和接口\n\n"
-        "--- 证据 ---\n\n"
-        + "\n".join(evidence_lines)
+        "--- 证据 ---\n\n" + "\n".join(evidence_lines)
     )
 
     return (
@@ -346,6 +352,21 @@ class Phase7RunResult:
     latency_ms_total: float
 
 
+def validate_predictions_for_dataset(
+    dataset: Phase7EvalDataset,
+    predictions: dict[str, PredictionRecord],
+) -> None:
+    """校验 predictions 与 dataset 的对齐。
+
+    - predictions 包含 Dataset 中不存在的 case_id：抛 ValueError
+    - Dataset 缺少 prediction：不在此处报错，由 runner 记录 failure
+    """
+    case_ids = {c.case_id for c in dataset.cases}
+    unknown = set(predictions.keys()) - case_ids
+    if unknown:
+        raise ValueError(f"Predictions contain unknown case_ids: {sorted(unknown)}")
+
+
 def run_deterministic_evaluation(
     dataset: Phase7EvalDataset,
     config: EvalConfiguration | None = None,
@@ -359,7 +380,12 @@ def run_deterministic_evaluation(
         config: 评估配置
         predictions: {case_id: PredictionRecord}。若为 None，所有 case 失败。
 
+    Raises:
+        ValueError: predictions 包含 Dataset 中不存在的 case_id
     """
+    if predictions is not None:
+        validate_predictions_for_dataset(dataset, predictions)
+
     if config is None:
         config = EvalConfiguration(
             model_role="standard",
@@ -379,18 +405,18 @@ def run_deterministic_evaluation(
         try:
             pred = (predictions or {}).get(case.case_id)
             if pred is None:
-                failed.append({
-                    "case_id": case.case_id,
-                    "error": "missing prediction for case_id",
-                })
+                failed.append(
+                    {
+                        "case_id": case.case_id,
+                        "error": "missing prediction for case_id",
+                    }
+                )
                 continue
 
             # 根据 prediction 的 citation_ids 与 case evidence 计算有效性
             valid_eids = {e.evidence_id for e in case.evidence}
             citation_count = len(pred.citation_ids)
-            valid_citations = sum(
-                1 for cid in pred.citation_ids if cid in valid_eids
-            )
+            valid_citations = sum(1 for cid in pred.citation_ids if cid in valid_eids)
 
             metrics = build_phase7_metrics_for_case(
                 output_valid=pred.output_valid,
@@ -406,11 +432,13 @@ def run_deterministic_evaluation(
                 actual_human_review=pred.actual_human_review,
             )
 
-            results.append(Phase7EvalResult(
-                case_id=case.case_id,
-                metrics=metrics,
-                details={"prediction_source": "deterministic"},
-            ))
+            results.append(
+                Phase7EvalResult(
+                    case_id=case.case_id,
+                    metrics=metrics,
+                    details={"prediction_source": "deterministic"},
+                )
+            )
         except Exception as e:
             failed.append({"case_id": case.case_id, "error": str(e)})
 
@@ -527,17 +555,19 @@ def run_real_model_evaluation(
                     actual_human_review=actual_human_review,
                 )
 
-                results.append(Phase7EvalResult(
-                    case_id=case.case_id,
-                    metrics=metrics,
-                    details={
-                        "candidate_count": len(candidates),
-                        "evidence_sufficient": output.evidence_sufficient,
-                        "actual_evidence_items": actual_count,
-                        "actual_evidence_chars": actual_chars,
-                        "latency_ms": round(latency_ms, 2),
-                    },
-                ))
+                results.append(
+                    Phase7EvalResult(
+                        case_id=case.case_id,
+                        metrics=metrics,
+                        details={
+                            "candidate_count": len(candidates),
+                            "evidence_sufficient": output.evidence_sufficient,
+                            "actual_evidence_items": actual_count,
+                            "actual_evidence_chars": actual_chars,
+                            "latency_ms": round(latency_ms, 2),
+                        },
+                    )
+                )
 
             except Exception as e:
                 latency_ms = (time.monotonic() - call_t0) * 1000.0
@@ -622,32 +652,36 @@ def build_baseline_report(
             token_summary["latency_p50_ms"] = latency_values[n // 2]
             token_summary["latency_p95_ms"] = latency_values[int(n * 0.95)]
 
-        configs.append({
-            "model_role": rr.configuration.model_role,
-            "prompt_version": rr.configuration.prompt_version,
-            "evidence_max_items": rr.configuration.evidence_max_items,
-            "evidence_max_chars": rr.configuration.evidence_max_chars,
-            "successful_cases": len(rr.results),
-            "failed_cases": len(rr.failed_cases),
-            "latency_total_ms": rr.latency_ms_total,
-            "aggregate_metrics": aggregate_metrics(rr.results) if rr.results else {},
-            "token_summary": token_summary,
-        })
+        configs.append(
+            {
+                "model_role": rr.configuration.model_role,
+                "prompt_version": rr.configuration.prompt_version,
+                "evidence_max_items": rr.configuration.evidence_max_items,
+                "evidence_max_chars": rr.configuration.evidence_max_chars,
+                "successful_cases": len(rr.results),
+                "failed_cases": len(rr.failed_cases),
+                "latency_total_ms": rr.latency_ms_total,
+                "aggregate_metrics": aggregate_metrics(rr.results) if rr.results else {},
+                "token_summary": token_summary,
+            }
+        )
 
     per_case: list[dict[str, Any]] = []
     for result in all_results:
-        per_case.append({
-            "case_id": result.case_id,
-            "metrics": {
-                "schema_valid": result.metrics.schema_valid,
-                "citation_completeness": result.metrics.citation_completeness,
-                "category_match": result.metrics.category_match,
-                "required_field_completeness": result.metrics.required_field_completeness,
-                "human_decision_match": result.metrics.human_decision_match,
-                "all_correct": result.metrics.all_correct,
-            },
-            "details": result.details,
-        })
+        per_case.append(
+            {
+                "case_id": result.case_id,
+                "metrics": {
+                    "schema_valid": result.metrics.schema_valid,
+                    "citation_completeness": result.metrics.citation_completeness,
+                    "category_match": result.metrics.category_match,
+                    "required_field_completeness": result.metrics.required_field_completeness,
+                    "human_decision_match": result.metrics.human_decision_match,
+                    "all_correct": result.metrics.all_correct,
+                },
+                "details": result.details,
+            }
+        )
 
     report: dict[str, Any] = {
         "report_version": "1.0.0",
@@ -676,6 +710,7 @@ def build_baseline_report(
 
     if manual_scores is not None:
         from evals.phase7.phase7_manual_score import merge_manual_scores_into_report
+
         report = merge_manual_scores_into_report(report, manual_scores)
 
     return report

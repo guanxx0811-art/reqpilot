@@ -15,6 +15,16 @@ def _write_predictions(preds: list[dict], path: str) -> None:
             f.write(json.dumps(p) + "\n")
 
 
+def _tmp_preds(*preds: dict) -> str:
+    """创建临时 predictions JSONL 并写入，返回路径。"""
+    with tempfile.NamedTemporaryFile(
+        mode="w", suffix=".jsonl", delete=False, encoding="utf-8"
+    ) as f:
+        for p in preds:
+            f.write(json.dumps(p) + "\n")
+        return f.name
+
+
 def _pred_for_case(case_id: str, **overrides) -> dict:
     d = {
         "case_id": case_id,
@@ -30,15 +40,22 @@ def _pred_for_case(case_id: str, **overrides) -> dict:
     return d
 
 
+def _dataset_path() -> Path:
+    return Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
+
+
+def _pred_path() -> Path:
+    return (
+        Path(__file__).parent.parent.parent.parent
+        / "evals/phase7/phase7_deterministic_predictions.jsonl"
+    )
+
+
 class TestLoadPredictions:
     def test_load_and_match(self):
         from evals.phase7.phase7_eval_runner import load_predictions
 
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".jsonl", delete=False, encoding="utf-8") as f:
-            _write_predictions(
-                [_pred_for_case("c1"), _pred_for_case("c2")], f.name,
-            )
-            tmp = f.name
+        tmp = _tmp_preds(_pred_for_case("c1"), _pred_for_case("c2"))
         try:
             preds = load_predictions(tmp)
             assert len(preds) == 2
@@ -50,11 +67,7 @@ class TestLoadPredictions:
     def test_rejects_duplicate_case_id(self):
         from evals.phase7.phase7_eval_runner import load_predictions
 
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".jsonl", delete=False, encoding="utf-8") as f:
-            _write_predictions(
-                [_pred_for_case("c1"), _pred_for_case("c1")], f.name,
-            )
-            tmp = f.name
+        tmp = _tmp_preds(_pred_for_case("c1"), _pred_for_case("c1"))
         try:
             with pytest.raises(ValueError, match="duplicate case_id"):
                 load_predictions(tmp)
@@ -64,14 +77,23 @@ class TestLoadPredictions:
     def test_rejects_missing_field(self):
         from evals.phase7.phase7_eval_runner import load_predictions
 
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".jsonl", delete=False, encoding="utf-8") as f:
-            f.write(json.dumps({"case_id": "c1"}) + "\n")
-            tmp = f.name
+        tmp = _tmp_preds({"case_id": "c1"})
         try:
             with pytest.raises(ValueError, match="缺少字段"):
                 load_predictions(tmp)
         finally:
             Path(tmp).unlink()
+
+
+class TestValidatePredictions:
+    def test_unknown_case_id_raises(self):
+        from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
+        from evals.phase7.phase7_eval_runner import validate_predictions_for_dataset
+
+        dataset = load_phase7_eval_dataset(str(_dataset_path()))
+        preds = {"unknown-999": "..."}  # type: ignore[dict-item]
+        with pytest.raises(ValueError, match="unknown case_ids"):
+            validate_predictions_for_dataset(dataset, preds)  # type: ignore[arg-type]
 
 
 class TestDeterministicRunner:
@@ -83,13 +105,8 @@ class TestDeterministicRunner:
             run_deterministic_evaluation,
         )
 
-        ds_path = Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
-        pred_path = (
-            Path(__file__).parent.parent.parent.parent
-            / "evals/phase7/phase7_deterministic_predictions.jsonl"
-        )
-        dataset = load_phase7_eval_dataset(str(ds_path))
-        preds = load_predictions(str(pred_path))
+        dataset = load_phase7_eval_dataset(str(_dataset_path()))
+        preds = load_predictions(str(_pred_path()))
 
         result = run_deterministic_evaluation(
             dataset,
@@ -111,8 +128,7 @@ class TestDeterministicRunner:
             run_deterministic_evaluation,
         )
 
-        ds_path = Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
-        dataset = load_phase7_eval_dataset(str(ds_path))
+        dataset = load_phase7_eval_dataset(str(_dataset_path()))
         # 空 predictions ——所有 case 都失败
         result = run_deterministic_evaluation(
             dataset,
@@ -127,8 +143,29 @@ class TestDeterministicRunner:
         assert len(result.results) == 0
         assert len(result.failed_cases) == len(dataset.cases)
 
+    def test_unknown_predictions_raises(self):
+        """直接调用 runner，predictions 含 unknown case_id 时抛 ValueError。"""
+        from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
+        from evals.phase7.phase7_eval_runner import (
+            EvalConfiguration,
+            run_deterministic_evaluation,
+        )
+
+        dataset = load_phase7_eval_dataset(str(_dataset_path()))
+        preds = {"unknown-999": "..."}  # type: ignore[dict-item]
+        with pytest.raises(ValueError, match="unknown case_ids"):
+            run_deterministic_evaluation(
+                dataset,
+                EvalConfiguration(
+                    model_role="standard",
+                    prompt_version="requirement_extraction_v1",
+                    evidence_max_items=10,
+                    evidence_max_chars=4000,
+                ),
+                predictions=preds,  # type: ignore[arg-type]
+            )
+
     def test_no_model_called(self):
-        """确定性 runner 不调用模型。"""
         from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
         from evals.phase7.phase7_eval_runner import (
             EvalConfiguration,
@@ -136,19 +173,16 @@ class TestDeterministicRunner:
             run_deterministic_evaluation,
         )
 
-        ds_path = Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
-        pred_path = (
-            Path(__file__).parent.parent.parent.parent
-            / "evals/phase7/phase7_deterministic_predictions.jsonl"
-        )
-        dataset = load_phase7_eval_dataset(str(ds_path))
-        preds = load_predictions(str(pred_path))
+        dataset = load_phase7_eval_dataset(str(_dataset_path()))
+        preds = load_predictions(str(_pred_path()))
 
         result = run_deterministic_evaluation(
             dataset,
             EvalConfiguration(
-                model_role="standard", prompt_version="requirement_extraction_v1",
-                evidence_max_items=10, evidence_max_chars=4000,
+                model_role="standard",
+                prompt_version="requirement_extraction_v1",
+                evidence_max_items=10,
+                evidence_max_chars=4000,
             ),
             predictions=preds,
         )
@@ -166,18 +200,15 @@ class TestBaselineReport:
             run_deterministic_evaluation,
         )
 
-        ds_path = Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
-        pred_path = (
-            Path(__file__).parent.parent.parent.parent
-            / "evals/phase7/phase7_deterministic_predictions.jsonl"
-        )
-        dataset = load_phase7_eval_dataset(str(ds_path))
-        preds = load_predictions(str(pred_path))
+        dataset = load_phase7_eval_dataset(str(_dataset_path()))
+        preds = load_predictions(str(_pred_path()))
         rr = run_deterministic_evaluation(
             dataset,
             EvalConfiguration(
-                model_role="standard", prompt_version="requirement_extraction_v1",
-                evidence_max_items=10, evidence_max_chars=4000,
+                model_role="standard",
+                prompt_version="requirement_extraction_v1",
+                evidence_max_items=10,
+                evidence_max_chars=4000,
             ),
             predictions=preds,
         )
@@ -195,18 +226,15 @@ class TestBaselineReport:
             run_deterministic_evaluation,
         )
 
-        ds_path = Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
-        pred_path = (
-            Path(__file__).parent.parent.parent.parent
-            / "evals/phase7/phase7_deterministic_predictions.jsonl"
-        )
-        dataset = load_phase7_eval_dataset(str(ds_path))
-        preds = load_predictions(str(pred_path))
+        dataset = load_phase7_eval_dataset(str(_dataset_path()))
+        preds = load_predictions(str(_pred_path()))
         rr = run_deterministic_evaluation(
             dataset,
             EvalConfiguration(
-                model_role="standard", prompt_version="requirement_extraction_v1",
-                evidence_max_items=10, evidence_max_chars=4000,
+                model_role="standard",
+                prompt_version="requirement_extraction_v1",
+                evidence_max_items=10,
+                evidence_max_chars=4000,
             ),
             predictions=preds,
         )
@@ -282,8 +310,8 @@ class TestEvidenceFiltering:
 
 class TestPromptVersions:
     def test_v1_v2_different(self):
-        """v1 和 v2 的 message content 必须不同。"""
         from evals.phase7.phase7_eval_dataset import EvidenceItem, Phase7EvalCase
+        from evals.phase7.phase7_eval_runner import _build_messages_v1, _build_messages_v2
 
         case = Phase7EvalCase(
             case_id="test",
@@ -292,12 +320,8 @@ class TestPromptVersions:
             task="test task",
             evidence=[EvidenceItem(evidence_id="E1", text="test text", reference="ref")],
         )
-        from evals.phase7.phase7_eval_runner import _build_messages_v1, _build_messages_v2
-
         s1, u1 = _build_messages_v1(case, case.evidence)
         s2, u2 = _build_messages_v2(case, case.evidence)
 
-        # v1 和 v2 的 SYSTEM content 应该不同
         assert s1.content != s2.content
-        # USER content 也应该不同
         assert u1.content != u2.content

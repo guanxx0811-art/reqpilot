@@ -8,6 +8,17 @@ from pathlib import Path
 
 import pytest
 
+
+def _tmp_jsonl(*lines: str) -> str:
+    """创建临时 JSONL 文件并写入，返回路径。"""
+    with tempfile.NamedTemporaryFile(
+        mode="w", suffix=".jsonl", delete=False, encoding="utf-8"
+    ) as f:
+        for line in lines:
+            f.write(line + "\n")
+        return f.name
+
+
 _BASE_CASE = {
     "case_id": "test-{}",
     "title": "T",
@@ -34,7 +45,7 @@ class TestPhase7DatasetLoader:
     def test_load_valid_dataset(self):
         from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
 
-        path = Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
+        path = _dataset_path()
         dataset = load_phase7_eval_dataset(str(path))
         assert len(dataset.cases) >= 20
         c0 = dataset.cases[0]
@@ -46,7 +57,7 @@ class TestPhase7DatasetLoader:
     def test_each_case_has_task_and_evidence(self):
         from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
 
-        path = Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
+        path = _dataset_path()
         dataset = load_phase7_eval_dataset(str(path))
         for case in dataset.cases:
             assert case.task.strip(), f"{case.case_id}: task is empty"
@@ -57,15 +68,9 @@ class TestPhase7DatasetLoader:
     def test_rejects_unknown_expected_citation(self):
         from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
 
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".jsonl", delete=False, encoding="utf-8") as f:
-            for i in range(20):
-                f.write(json.dumps(_make_case(i)) + "\n")
-            # 最后一个 case 的 expected_citation 引用不存在的 evidence
-            f.write(json.dumps(_make_case(
-                20, case_id="bad-cite",
-                expected_citation_ids=["E99"],
-            )) + "\n")
-            tmp = f.name
+        lines = [json.dumps(_make_case(i)) for i in range(20)]
+        lines.append(json.dumps(_make_case(20, case_id="bad-cite", expected_citation_ids=["E99"])))
+        tmp = _tmp_jsonl(*lines)
         try:
             with pytest.raises(ValueError, match="expected_citation_ids"):
                 load_phase7_eval_dataset(tmp)
@@ -75,12 +80,9 @@ class TestPhase7DatasetLoader:
     def test_rejects_duplicate_case_id(self):
         from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
 
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".jsonl", delete=False, encoding="utf-8") as f:
-            for _ in range(2):
-                f.write(json.dumps(_make_case(0)) + "\n")
-            for i in range(1, 21):
-                f.write(json.dumps(_make_case(i)) + "\n")
-            tmp = f.name
+        lines = [json.dumps(_make_case(0)) for _ in range(2)]
+        lines += [json.dumps(_make_case(i)) for i in range(1, 21)]
+        tmp = _tmp_jsonl(*lines)
         try:
             with pytest.raises(ValueError, match="duplicate case_id"):
                 load_phase7_eval_dataset(tmp)
@@ -90,10 +92,8 @@ class TestPhase7DatasetLoader:
     def test_rejects_insufficient_cases(self):
         from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
 
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".jsonl", delete=False, encoding="utf-8") as f:
-            for i in range(5):
-                f.write(json.dumps(_make_case(i)) + "\n")
-            tmp = f.name
+        lines = [json.dumps(_make_case(i)) for i in range(5)]
+        tmp = _tmp_jsonl(*lines)
         try:
             with pytest.raises(ValueError, match="at least 20 cases"):
                 load_phase7_eval_dataset(tmp)
@@ -103,26 +103,20 @@ class TestPhase7DatasetLoader:
     def test_rejects_duplicate_evidence_id(self):
         from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
 
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=".jsonl", delete=False, encoding="utf-8"
-        ) as f:
-            for i in range(20):
-                f.write(json.dumps(_make_case(i)) + "\n")
-            # 同一个 Case 内两个 E1
-            f.write(
-                json.dumps(
-                    _make_case(
-                        20,
-                        case_id="dup-ev",
-                        evidence=[
-                            {"evidence_id": "E1", "text": "a", "reference": "r1"},
-                            {"evidence_id": "E1", "text": "b", "reference": "r2"},
-                        ],
-                    )
+        lines = [json.dumps(_make_case(i)) for i in range(20)]
+        lines.append(
+            json.dumps(
+                _make_case(
+                    20,
+                    case_id="dup-ev",
+                    evidence=[
+                        {"evidence_id": "E1", "text": "a", "reference": "r1"},
+                        {"evidence_id": "E1", "text": "b", "reference": "r2"},
+                    ],
                 )
-                + "\n"
             )
-            tmp = f.name
+        )
+        tmp = _tmp_jsonl(*lines)
         try:
             with pytest.raises(ValueError, match="duplicate evidence_id"):
                 load_phase7_eval_dataset(tmp)
@@ -132,13 +126,15 @@ class TestPhase7DatasetLoader:
     def test_malformed_json_rejected(self):
         from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
 
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".jsonl", delete=False, encoding="utf-8") as f:
-            for i in range(20):
-                f.write(json.dumps(_make_case(i)) + "\n")
-            f.write("not json {{{{{\n")
-            tmp = f.name
+        lines = [json.dumps(_make_case(i)) for i in range(20)]
+        lines.append("not json {{{{{")
+        tmp = _tmp_jsonl(*lines)
         try:
             with pytest.raises(ValueError, match="JSON parse error"):
                 load_phase7_eval_dataset(tmp)
         finally:
             Path(tmp).unlink()
+
+
+def _dataset_path() -> Path:
+    return Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
