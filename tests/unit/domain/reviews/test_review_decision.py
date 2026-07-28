@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+import dataclasses
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -253,7 +254,7 @@ class TestImmutability:
             submission_id=uuid4(),
             decision=HumanReviewDecision.APPROVE,
         )
-        with pytest.raises(Exception):
+        with pytest.raises(dataclasses.FrozenInstanceError):
             d.decision = HumanReviewDecision.REJECT  # type: ignore[misc]
 
     def test_cannot_set_comment(self) -> None:
@@ -264,7 +265,7 @@ class TestImmutability:
             submission_id=uuid4(),
             decision=HumanReviewDecision.APPROVE,
         )
-        with pytest.raises(Exception):
+        with pytest.raises(dataclasses.FrozenInstanceError):
             d.comment = "new"  # type: ignore[misc]
 
 

@@ -31,8 +31,7 @@ def _make_project(db_session: Session) -> tuple[UUID, UUID]:
     )
     db_session.execute(
         text(
-            "INSERT INTO review_runs (id, project_id, status) "
-            "VALUES (:id, :pid, 'awaiting_review')"
+            "INSERT INTO review_runs (id, project_id, status) VALUES (:id, :pid, 'awaiting_review')"
         ),
         {"id": rid, "pid": pid},
     )
@@ -147,9 +146,7 @@ class TestColumns:
             review_run_id=rid,
             workflow_execution_id=eid,
         )
-        row = db_session.execute(
-            text("SELECT * FROM review_decisions LIMIT 1")
-        ).mappings().one()
+        row = db_session.execute(text("SELECT * FROM review_decisions LIMIT 1")).mappings().one()
         assert row["id"] is not None
         assert row["project_id"] is not None
         assert row["review_run_id"] is not None
@@ -170,9 +167,7 @@ class TestColumns:
             review_run_id=rid,
             workflow_execution_id=eid,
         )
-        row = db_session.execute(
-            text("SELECT comment FROM review_decisions LIMIT 1")
-        ).scalar()
+        row = db_session.execute(text("SELECT comment FROM review_decisions LIMIT 1")).scalar()
         assert row is None
 
     def test_actor_id_nullable(self, db_session: Session) -> None:
@@ -184,9 +179,7 @@ class TestColumns:
             review_run_id=rid,
             workflow_execution_id=eid,
         )
-        row = db_session.execute(
-            text("SELECT actor_id FROM review_decisions LIMIT 1")
-        ).scalar()
+        row = db_session.execute(text("SELECT actor_id FROM review_decisions LIMIT 1")).scalar()
         assert row is None
 
 
@@ -421,7 +414,7 @@ class TestForeignKeys:
 
     def test_execution_fk(self, db_session: Session) -> None:
         pid, rid = _make_project(db_session)
-        eid = _make_execution(db_session, pid, rid)
+        _eid = _make_execution(db_session, pid, rid)
         with pytest.raises(sa_exc.IntegrityError):
             _insert_decision(
                 db_session,

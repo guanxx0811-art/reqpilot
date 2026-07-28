@@ -10,7 +10,6 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
@@ -81,9 +80,7 @@ def upgrade() -> None:
         sa.Column("checkpoint_sync_error_code", sa.String(100), nullable=True),
         # checkpoint sync lease
         sa.Column("checkpoint_sync_token", sa.Uuid(), nullable=True),
-        sa.Column(
-            "checkpoint_sync_started_at", sa.DateTime(timezone=True), nullable=True
-        ),
+        sa.Column("checkpoint_sync_started_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("checkpoint_sync_worker_id", sa.String(64), nullable=True),
         # audit
         sa.Column(
@@ -156,8 +153,7 @@ def upgrade() -> None:
             name="rwe_sync_coherence_check",
         ),
         sa.CheckConstraint(
-            "checkpoint_sync_error_code IS NULL "
-            "OR length(checkpoint_sync_error_code) <= 100",
+            "checkpoint_sync_error_code IS NULL OR length(checkpoint_sync_error_code) <= 100",
             name="rwe_sync_error_code_length_check",
         ),
         sa.CheckConstraint(
@@ -177,12 +173,8 @@ def upgrade() -> None:
             name="rwe_sync_lease_status_check",
         ),
         # ── UNIQUE ──
-        sa.UniqueConstraint(
-            "project_id", "id", name="rwe_project_id_id_unique"
-        ),
-        sa.UniqueConstraint(
-            "project_id", "request_id", name="rwe_request_id_unique"
-        ),
+        sa.UniqueConstraint("project_id", "id", name="rwe_project_id_id_unique"),
+        sa.UniqueConstraint("project_id", "request_id", name="rwe_request_id_unique"),
         sa.UniqueConstraint(
             "project_id",
             "review_run_id",
@@ -190,9 +182,7 @@ def upgrade() -> None:
             name="rwe_attempt_number_unique",
         ),
         # ── FK ──
-        sa.ForeignKeyConstraint(
-            ["project_id"], ["projects.id"], name="rwe_project_id_fkey"
-        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], name="rwe_project_id_fkey"),
         sa.ForeignKeyConstraint(
             ["project_id", "review_run_id"],
             ["review_runs.project_id", "review_runs.id"],
@@ -220,9 +210,7 @@ def upgrade() -> None:
         "review_workflow_executions",
         ["project_id", "review_run_id"],
         unique=True,
-        postgresql_where=sa.text(
-            "status IN ('queued','running','awaiting_human')"
-        ),
+        postgresql_where=sa.text("status IN ('queued','running','awaiting_human')"),
     )
 
     # ── checkpoint sync claim 查询索引 ──
@@ -237,8 +225,7 @@ def upgrade() -> None:
             "id",
         ],
         postgresql_where=sa.text(
-            "status IN ('awaiting_human','completed') "
-            "AND checkpoint_synchronized = false"
+            "status IN ('awaiting_human','completed') AND checkpoint_synchronized = false"
         ),
     )
 

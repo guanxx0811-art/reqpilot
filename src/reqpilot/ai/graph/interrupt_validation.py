@@ -29,8 +29,7 @@ def validate_interrupt_state(
         raise RuntimeError("interrupt validation: state snapshot is None")
     if snap.next != ("human_review",):
         raise RuntimeError(
-            f"interrupt validation: expected next=('human_review',), "
-            f"got {snap.next}"
+            f"interrupt validation: expected next=('human_review',), got {snap.next}"
         )
 
     interrupts = getattr(snap, "interrupts", ())
@@ -77,8 +76,7 @@ def _validate_payload(
     actual_keys = set(payload.keys())
     if actual_keys != _EXPECTED_PAYLOAD_KEYS:
         raise RuntimeError(
-            f"interrupt validation: payload keys {actual_keys}, "
-            f"expected {_EXPECTED_PAYLOAD_KEYS}"
+            f"interrupt validation: payload keys {actual_keys}, expected {_EXPECTED_PAYLOAD_KEYS}"
         )
 
     # no sensitive fields

@@ -10,7 +10,6 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from reqpilot.domain.errors import NotFoundError
 from reqpilot.domain.projects.entity import Project
 from reqpilot.domain.reviews.entity import ReviewRun
 from reqpilot.domain.reviews.review_decision import (
@@ -19,7 +18,6 @@ from reqpilot.domain.reviews.review_decision import (
 )
 from reqpilot.domain.reviews.workflow_execution import (
     ReviewWorkflowExecution,
-    WorkflowExecutionStatus,
 )
 from reqpilot.infrastructure.database.unit_of_work import SqlAlchemyUnitOfWork
 
@@ -65,9 +63,7 @@ def _seed_awaiting_execution(
 
 
 class TestCreateAndQuery:
-    def test_create_and_get_by_id(
-        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
-    ) -> None:
+    def test_create_and_get_by_id(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
         with uow_factory() as uow:
             p = _seed_project(uow)
             run = _seed_review_run(uow, p.id)
@@ -89,9 +85,7 @@ class TestCreateAndQuery:
             assert fetched.id == created.id
             assert fetched.decision is HumanReviewDecision.APPROVE
 
-    def test_get_by_id_not_found(
-        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
-    ) -> None:
+    def test_get_by_id_not_found(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
         with uow_factory() as uow:
             p = _seed_project(uow)
             result = uow.review_decisions.get_by_id(p.id, uuid4())
@@ -99,9 +93,7 @@ class TestCreateAndQuery:
 
 
 class TestProjectIsolation:
-    def test_cross_project_not_found(
-        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
-    ) -> None:
+    def test_cross_project_not_found(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
         with uow_factory() as uow:
             p1 = _seed_project(uow)
             p2 = _seed_project(uow)
@@ -147,9 +139,7 @@ class TestProjectIsolation:
 
 
 class TestGetForReviewRun:
-    def test_returns_decision(
-        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
-    ) -> None:
+    def test_returns_decision(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
         with uow_factory() as uow:
             p = _seed_project(uow)
             run = _seed_review_run(uow, p.id)
@@ -181,9 +171,7 @@ class TestGetForReviewRun:
 
 
 class TestGetBySubmission:
-    def test_returns_decision(
-        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
-    ) -> None:
+    def test_returns_decision(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
         with uow_factory() as uow:
             p = _seed_project(uow)
             run = _seed_review_run(uow, p.id)
@@ -211,9 +199,7 @@ class TestGetBySubmission:
         with uow_factory() as uow:
             p = _seed_project(uow)
             run = _seed_review_run(uow, p.id)
-            result = uow.review_decisions.get_by_submission(
-                p.id, run.id, uuid4()
-            )
+            result = uow.review_decisions.get_by_submission(p.id, run.id, uuid4())
             assert result is None
 
 

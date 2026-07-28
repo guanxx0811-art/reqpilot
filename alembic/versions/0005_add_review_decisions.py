@@ -54,9 +54,7 @@ def upgrade() -> None:
             name="review_decision_actor_length_check",
         ),
         # ── UNIQUE ──
-        sa.UniqueConstraint(
-            "project_id", "id", name="rd_project_id_id_unique"
-        ),
+        sa.UniqueConstraint("project_id", "id", name="rd_project_id_id_unique"),
         sa.UniqueConstraint(
             "project_id",
             "review_run_id",
@@ -69,9 +67,7 @@ def upgrade() -> None:
             name="review_decision_submission_unique",
         ),
         # ── FK ──
-        sa.ForeignKeyConstraint(
-            ["project_id"], ["projects.id"], name="rd_project_id_fkey"
-        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], name="rd_project_id_fkey"),
         sa.ForeignKeyConstraint(
             ["project_id", "review_run_id"],
             ["review_runs.project_id", "review_runs.id"],
