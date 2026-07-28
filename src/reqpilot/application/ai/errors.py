@@ -41,3 +41,35 @@ class InvalidCandidateCountError(CandidateError):
 
 class DuplicateRequirementCandidateError(CandidateError):
     """完全相同候选重复。"""
+
+
+class IssueError(Exception):
+    """Issue handle 相关错误基类。"""
+
+
+class UnknownIssueHandleError(IssueError):
+    """模型返回了不存在的 issue handle。"""
+
+
+class DuplicateIssueHandleError(IssueError):
+    """模型返回了重复的 issue handle。"""
+
+
+class InvalidIssueHandleError(IssueError):
+    """issue handle 格式非法。"""
+
+
+class DuplicateIssueCandidateError(IssueError):
+    """完全相同 Issue 候选重复。"""
+
+
+class InvalidIssueCountError(IssueError):
+    """Issue 候选数量超出上限。"""
+
+
+class IssueHandleResolutionError(IssueError):
+    """Issue handle 解析失败——引用未知 R/E handle。"""
+
+
+class ReportValidationError(Exception):
+    """Report 输出验证错误。"""
