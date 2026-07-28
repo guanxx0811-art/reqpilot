@@ -18,6 +18,8 @@ dependencies = [
     "httpx>=0.28.1",
     "qdrant-client>=1.18.0",
     "python-multipart>=0.0.32",
+    "langgraph>=1.2.9",
+    "langgraph-checkpoint-postgres>=3.1.0",
 ]
 
 [build-system]
@@ -26,6 +28,10 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/reqpilot"]
+
+[[tool.uv.index]]
+url = "https://pypi.org/simple"
+default = true
 
 [dependency-groups]
 dev = [
