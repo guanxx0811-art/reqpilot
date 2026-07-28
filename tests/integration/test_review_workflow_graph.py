@@ -13,6 +13,10 @@ import pytest
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.types import Command
 
+from reqpilot.ai.graph.checkpoint_sync_claim import (
+    CheckpointRecoveryAction,
+    CheckpointSyncClaim,
+)
 from reqpilot.ai.graph.checkpointer_adapter import (
     normalize_postgres_dsn,
     open_postgres_checkpointer,
@@ -24,6 +28,9 @@ from reqpilot.ai.graph.review_workflow import (
     build_checkpoint_thread_id,
     build_review_workflow,
     build_workflow_config,
+)
+from reqpilot.application.review.review_workflow_recovery_service import (
+    ReviewWorkflowRecoveryService,
 )
 from reqpilot.domain.enums import ReviewRunStatus
 from reqpilot.domain.reviews.workflow_execution import WorkflowExecutionStatus
@@ -483,3 +490,297 @@ class TestGraphWithPostgresSaver:
             )
             state_after_delete = graph2.get_state(cfg)
             assert state_after_delete is None or not state_after_delete.values
+
+
+# ==================================================================
+# P5-B4-I6 Group D: checkpoint recovery matrix with real PostgresSaver
+# ==================================================================
+
+
+class _FakeUowFactory:
+    """Minimal uow_factory stub for recovery service phase-2-only tests."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def __call__(self) -> object:
+        return self
+
+    def __enter__(self) -> _FakeUowFactory:
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        pass
+
+    def commit(self) -> None:
+        pass
+
+
+def _make_rr_svc_for_checkpoint_test(
+    graph: object,
+    worker_id: str = "w1",
+) -> ReviewWorkflowRecoveryService:
+    return ReviewWorkflowRecoveryService(
+        uow_factory=_FakeUowFactory(),  # type: ignore[arg-type]
+        graph=graph,  # type: ignore[arg-type]
+        worker_id=worker_id,
+    )
+
+
+class TestRecoveryRebuildAndInterrupt:
+    """D1: AWAITING_HUMAN, checkpoint missing or incompatible → REBUILD_AND_INTERRUPT."""
+
+    def test_rebuild_interrupt_with_postgres_saver(self, test_database_url: str) -> None:
+        normalized = normalize_postgres_dsn(test_database_url)
+        setup_postgres_checkpointer(normalized)
+
+        pid = uuid4()
+        rid = uuid4()
+        wid = uuid4()
+        gen = 0
+        thread_id = build_checkpoint_thread_id(pid, wid, gen)
+
+        try:
+            svc = _FakeExecuteService()
+            with open_postgres_checkpointer(normalized) as saver:
+                graph = build_review_workflow(
+                    execute_review_run_service=svc,
+                    checkpointer=saver,
+                )
+                rr_svc = _make_rr_svc_for_checkpoint_test(graph)
+
+                claim = CheckpointSyncClaim(
+                    workflow_execution_id=wid,
+                    project_id=pid,
+                    review_run_id=rid,
+                    checkpoint_generation=gen,
+                    sync_token=uuid4(),
+                    sync_worker_id="w1",
+                    expected_execution_status=WorkflowExecutionStatus.AWAITING_HUMAN,
+                    action=CheckpointRecoveryAction.REBUILD_AND_INTERRUPT,
+                )
+
+                rr_svc._phase2_rebuild_and_interrupt(claim)
+
+                # verify interrupt state
+                cfg = build_workflow_config(pid, wid, gen)
+                snap = graph.get_state(cfg)
+                assert snap is not None
+                assert snap.next == ("human_review",)
+                values = snap.values
+                assert isinstance(values, dict)
+                assert values.get("review_run_status") == ReviewRunStatus.AWAITING_REVIEW.value
+                assert values.get("workflow_status") == WorkflowExecutionStatus.AWAITING_HUMAN.value
+                assert values.get("project_id") == pid
+                assert values.get("review_run_id") == rid
+                assert values.get("workflow_execution_id") == wid
+
+            # saver reopen: checkpoint persists
+            with open_postgres_checkpointer(normalized) as saver2:
+                graph2 = build_review_workflow(
+                    execute_review_run_service=svc,
+                    checkpointer=saver2,
+                )
+                cfg2 = build_workflow_config(pid, wid, gen)
+                snap2 = graph2.get_state(cfg2)
+                assert snap2 is not None
+                assert snap2.next == ("human_review",)
+        finally:
+            _delete_thread_via_independent_connection(normalized, thread_id)
+
+    def test_rebuild_interrupt_idempotent(self, test_database_url: str) -> None:
+        normalized = normalize_postgres_dsn(test_database_url)
+        setup_postgres_checkpointer(normalized)
+
+        pid = uuid4()
+        rid = uuid4()
+        wid = uuid4()
+        gen = 0
+        thread_id = build_checkpoint_thread_id(pid, wid, gen)
+
+        try:
+            svc = _FakeExecuteService()
+            with open_postgres_checkpointer(normalized) as saver:
+                graph = build_review_workflow(
+                    execute_review_run_service=svc,
+                    checkpointer=saver,
+                )
+                rr_svc = _make_rr_svc_for_checkpoint_test(graph)
+
+                claim = CheckpointSyncClaim(
+                    workflow_execution_id=wid,
+                    project_id=pid,
+                    review_run_id=rid,
+                    checkpoint_generation=gen,
+                    sync_token=uuid4(),
+                    sync_worker_id="w1",
+                    expected_execution_status=WorkflowExecutionStatus.AWAITING_HUMAN,
+                    action=CheckpointRecoveryAction.REBUILD_AND_INTERRUPT,
+                )
+
+                rr_svc._phase2_rebuild_and_interrupt(claim)
+                # idempotent second call
+                rr_svc._phase2_rebuild_and_interrupt(claim)
+
+                cfg = build_workflow_config(pid, wid, gen)
+                snap = graph.get_state(cfg)
+                assert snap is not None
+                assert snap.next == ("human_review",)
+        finally:
+            _delete_thread_via_independent_connection(normalized, thread_id)
+
+
+class TestRecoveryEnsureTerminal:
+    """D2: COMPLETED, with real ReviewDecision → ENSURE_TERMINAL."""
+
+    def test_ensure_terminal_with_postgres_saver(self, test_database_url: str) -> None:
+        normalized = normalize_postgres_dsn(test_database_url)
+        setup_postgres_checkpointer(normalized)
+
+        pid = uuid4()
+        rid = uuid4()
+        wid = uuid4()
+        did = uuid4()
+        gen = 0
+        thread_id = build_checkpoint_thread_id(pid, wid, gen)
+
+        try:
+            svc = _FakeExecuteService()
+            with open_postgres_checkpointer(normalized) as saver:
+                graph = build_review_workflow(
+                    execute_review_run_service=svc,
+                    checkpointer=saver,
+                )
+                rr_svc = _make_rr_svc_for_checkpoint_test(graph)
+
+                claim = CheckpointSyncClaim(
+                    workflow_execution_id=wid,
+                    project_id=pid,
+                    review_run_id=rid,
+                    checkpoint_generation=gen,
+                    sync_token=uuid4(),
+                    sync_worker_id="w1",
+                    expected_execution_status=WorkflowExecutionStatus.COMPLETED,
+                    action=CheckpointRecoveryAction.ENSURE_TERMINAL,
+                    decision_id=did,
+                    review_run_status=ReviewRunStatus.COMPLETED,
+                    workflow_status=WorkflowExecutionStatus.COMPLETED.value,
+                )
+
+                rr_svc._phase2_ensure_terminal(claim)
+
+                cfg = build_workflow_config(pid, wid, gen)
+                snap = graph.get_state(cfg)
+                assert snap is not None
+                assert snap.next == ()
+                values = snap.values
+                assert isinstance(values, dict)
+                assert values.get("decision_id") == did
+                assert values.get("review_run_status") == ReviewRunStatus.COMPLETED.value
+                assert values.get("workflow_status") == WorkflowExecutionStatus.COMPLETED.value
+
+            # saver reopen: terminal state persists
+            with open_postgres_checkpointer(normalized) as saver2:
+                graph2 = build_review_workflow(
+                    execute_review_run_service=svc,
+                    checkpointer=saver2,
+                )
+                cfg2 = build_workflow_config(pid, wid, gen)
+                snap2 = graph2.get_state(cfg2)
+                assert snap2 is not None
+                assert snap2.next == ()
+        finally:
+            _delete_thread_via_independent_connection(normalized, thread_id)
+
+    def test_ensure_terminal_idempotent(self, test_database_url: str) -> None:
+        normalized = normalize_postgres_dsn(test_database_url)
+        setup_postgres_checkpointer(normalized)
+
+        pid = uuid4()
+        rid = uuid4()
+        wid = uuid4()
+        did = uuid4()
+        gen = 0
+        thread_id = build_checkpoint_thread_id(pid, wid, gen)
+
+        try:
+            svc = _FakeExecuteService()
+            with open_postgres_checkpointer(normalized) as saver:
+                graph = build_review_workflow(
+                    execute_review_run_service=svc,
+                    checkpointer=saver,
+                )
+                rr_svc = _make_rr_svc_for_checkpoint_test(graph)
+
+                claim = CheckpointSyncClaim(
+                    workflow_execution_id=wid,
+                    project_id=pid,
+                    review_run_id=rid,
+                    checkpoint_generation=gen,
+                    sync_token=uuid4(),
+                    sync_worker_id="w1",
+                    expected_execution_status=WorkflowExecutionStatus.COMPLETED,
+                    action=CheckpointRecoveryAction.ENSURE_TERMINAL,
+                    decision_id=did,
+                    review_run_status=ReviewRunStatus.COMPLETED,
+                    workflow_status=WorkflowExecutionStatus.COMPLETED.value,
+                )
+
+                rr_svc._phase2_ensure_terminal(claim)
+                # idempotent second call
+                rr_svc._phase2_ensure_terminal(claim)
+
+                cfg = build_workflow_config(pid, wid, gen)
+                snap = graph.get_state(cfg)
+                assert snap is not None
+                assert snap.next == ()
+        finally:
+            _delete_thread_via_independent_connection(normalized, thread_id)
+
+
+class TestRecoveryRebuildTerminal:
+    """D3: COMPLETED, no ReviewDecision → REBUILD_TERMINAL."""
+
+    def test_rebuild_terminal_with_postgres_saver(self, test_database_url: str) -> None:
+        normalized = normalize_postgres_dsn(test_database_url)
+        setup_postgres_checkpointer(normalized)
+
+        pid = uuid4()
+        rid = uuid4()
+        wid = uuid4()
+        gen = 0
+        thread_id = build_checkpoint_thread_id(pid, wid, gen)
+
+        try:
+            svc = _FakeExecuteService()
+            with open_postgres_checkpointer(normalized) as saver:
+                graph = build_review_workflow(
+                    execute_review_run_service=svc,
+                    checkpointer=saver,
+                )
+                rr_svc = _make_rr_svc_for_checkpoint_test(graph)
+
+                claim = CheckpointSyncClaim(
+                    workflow_execution_id=wid,
+                    project_id=pid,
+                    review_run_id=rid,
+                    checkpoint_generation=gen,
+                    sync_token=uuid4(),
+                    sync_worker_id="w1",
+                    expected_execution_status=WorkflowExecutionStatus.COMPLETED,
+                    action=CheckpointRecoveryAction.REBUILD_TERMINAL,
+                )
+
+                rr_svc._phase2_rebuild_terminal(claim)
+
+                cfg = build_workflow_config(pid, wid, gen)
+                snap = graph.get_state(cfg)
+                assert snap is not None
+                assert snap.next == ()
+                values = snap.values
+                assert isinstance(values, dict)
+                assert values.get("decision_id") is None
+                assert values.get("review_run_status") == ReviewRunStatus.COMPLETED.value
+                assert values.get("workflow_status") == WorkflowExecutionStatus.COMPLETED.value
+        finally:
+            _delete_thread_via_independent_connection(normalized, thread_id)
