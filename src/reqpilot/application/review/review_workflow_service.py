@@ -15,6 +15,7 @@ from reqpilot.ai.graph.checkpoint_sync_claim import (
     CheckpointRecoveryAction,
     CheckpointSyncClaim,
 )
+from reqpilot.ai.graph.interrupt_validation import validate_interrupt_state
 from reqpilot.ai.graph.review_context import WorkflowRuntimeContext
 from reqpilot.ai.graph.review_state import ReviewWorkflowState
 from reqpilot.ai.graph.review_workflow import build_workflow_config
@@ -158,13 +159,15 @@ class ReviewWorkflowService:
                 we_token = uuid4()
                 started_at = datetime.now(UTC)
                 stale_before = datetime.now(UTC) - self._stale_timeout
-                uow.review_runs.claim_for_execution(pid, rid, rr_token, stale_before)
-                claimed_we = uow.workflow_executions.claim_queued(
-                    project_id=pid,
-                    execution_id=wid,
-                    processing_token=we_token,
-                    worker_id=self._worker_id,
-                    started_at=started_at,
+                claim_data = self._claim_pending_in_uow(
+                    uow,
+                    pid,
+                    rid,
+                    wid,
+                    rr_token,
+                    we_token,
+                    started_at,
+                    stale_before,
                 )
                 uow.commit()
                 return ClaimNextResult(
@@ -175,7 +178,7 @@ class ReviewWorkflowService:
                     resulting_status=WorkflowExecutionStatus.RUNNING,
                     rr_processing_token=rr_token,
                     we_token=we_token,
-                    checkpoint_generation=claimed_we.checkpoint_generation,
+                    checkpoint_generation=claim_data.generation,
                 )
             if rr_status is ReviewRunStatus.AWAITING_REVIEW:
                 adopted = uow.workflow_executions.adopt_queued_awaiting_human(
@@ -339,41 +342,47 @@ class ReviewWorkflowService:
         we_token: UUID
         generation: int
 
-    def _atomic_dual_claim(self, pid: UUID, rid: UUID, wid: UUID) -> _ClaimData:
-        rr_token = uuid4()
-        we_token = uuid4()
-        started_at = datetime.now(UTC)
-        stale_before = datetime.now(UTC) - self._stale_timeout
-        uow = self._uow_factory()
-        with uow:
-            execution = uow.workflow_executions.get_by_id(pid, wid)
-            if execution is None:
-                raise NotFoundError(f"WorkflowExecution {wid} not found")
-            review_run = uow.review_runs.get_by_id(pid, rid)
-            if review_run is None:
-                raise NotFoundError(f"ReviewRun {rid} not found")
-            if execution.review_run_id != rid:
-                raise ValidationError(
-                    f"execution.review_run_id ({execution.review_run_id}) != input ({rid})"
-                )
-            if execution.status is not WorkflowExecutionStatus.QUEUED:
-                raise IllegalStateTransitionError(
-                    f"Execution {wid} not QUEUED: {execution.status.value}"
-                )
-            if review_run.status not in (ReviewRunStatus.PENDING, ReviewRunStatus.FAILED):
-                raise IllegalStateTransitionError(
-                    f"ReviewRun {rid} not claimable: {review_run.status.value}"
-                )
-            uow.review_runs.claim_for_execution(pid, rid, rr_token, stale_before)
-            claimed_we = uow.workflow_executions.claim_queued(
-                project_id=pid,
-                execution_id=wid,
-                processing_token=we_token,
-                worker_id=self._worker_id,
-                started_at=started_at,
+    def _claim_pending_in_uow(
+        self,
+        uow: UnitOfWork,
+        pid: UUID,
+        rid: UUID,
+        wid: UUID,
+        rr_token: UUID,
+        we_token: UUID,
+        started_at: datetime,
+        stale_before: datetime,
+    ) -> _ClaimData:
+        """同一 UoW 内原子 claim ReviewRun(PENDING/FAILED) + WorkflowExecution(QUEUED)。
+
+        不自行创建 UoW，不自行 commit。
+        """
+        execution = uow.workflow_executions.get_by_id(pid, wid)
+        if execution is None:
+            raise NotFoundError(f"WorkflowExecution {wid} not found")
+        review_run = uow.review_runs.get_by_id(pid, rid)
+        if review_run is None:
+            raise NotFoundError(f"ReviewRun {rid} not found")
+        if execution.review_run_id != rid:
+            raise ValidationError(
+                f"execution.review_run_id ({execution.review_run_id}) != input ({rid})"
             )
-            generation = claimed_we.checkpoint_generation
-            uow.commit()
+        if execution.status is not WorkflowExecutionStatus.QUEUED:
+            raise IllegalStateTransitionError(
+                f"Execution {wid} not QUEUED: {execution.status.value}"
+            )
+        if review_run.status not in (ReviewRunStatus.PENDING, ReviewRunStatus.FAILED):
+            raise IllegalStateTransitionError(
+                f"ReviewRun {rid} not claimable: {review_run.status.value}"
+            )
+        uow.review_runs.claim_for_execution(pid, rid, rr_token, stale_before)
+        claimed_we = uow.workflow_executions.claim_queued(
+            project_id=pid,
+            execution_id=wid,
+            processing_token=we_token,
+            worker_id=self._worker_id,
+            started_at=started_at,
+        )
         return self._ClaimData(
             rr_lease=ReviewExecutionLease(
                 project_id=pid,
@@ -381,8 +390,28 @@ class ReviewWorkflowService:
                 processing_token=rr_token,
             ),
             we_token=we_token,
-            generation=generation,
+            generation=claimed_we.checkpoint_generation,
         )
+
+    def _atomic_dual_claim(self, pid: UUID, rid: UUID, wid: UUID) -> _ClaimData:
+        rr_token = uuid4()
+        we_token = uuid4()
+        started_at = datetime.now(UTC)
+        stale_before = datetime.now(UTC) - self._stale_timeout
+        uow = self._uow_factory()
+        with uow:
+            result = self._claim_pending_in_uow(
+                uow,
+                pid,
+                rid,
+                wid,
+                rr_token,
+                we_token,
+                started_at,
+                stale_before,
+            )
+            uow.commit()
+            return result
 
     def _invoke_and_mark(
         self,
@@ -410,45 +439,18 @@ class ReviewWorkflowService:
             self._fail_running_best_effort(pid, wid, claim.we_token, primary)
             raise
 
-        # validate graph state before marking AWAITING_HUMAN
+        # validate graph interrupt state before marking AWAITING_HUMAN
         state_snap = self._graph.get_state(config)
-        if state_snap is None or state_snap.next != ("human_review",):
-            comp_error = RuntimeError("Graph did not reach human_review interrupt")
-            self._fail_running_best_effort(pid, wid, claim.we_token, comp_error)
-            raise comp_error
-
-        values = state_snap.values
-        if not isinstance(values, dict):
-            comp_error = RuntimeError("Graph state values is not a dict")
-            self._fail_running_best_effort(pid, wid, claim.we_token, comp_error)
-            raise comp_error
-
-        if values.get("workflow_execution_id") != wid:
-            comp_error = RuntimeError("Graph state: workflow_execution_id mismatch")
-            self._fail_running_best_effort(pid, wid, claim.we_token, comp_error)
-            raise comp_error
-        if values.get("project_id") != pid:
-            comp_error = RuntimeError("Graph state: project_id mismatch")
-            self._fail_running_best_effort(pid, wid, claim.we_token, comp_error)
-            raise comp_error
-        if values.get("review_run_id") != rid:
-            comp_error = RuntimeError("Graph state: review_run_id mismatch")
-            self._fail_running_best_effort(pid, wid, claim.we_token, comp_error)
-            raise comp_error
-        if values.get("review_run_status") != ReviewRunStatus.AWAITING_REVIEW.value:
-            comp_error = RuntimeError(
-                f"Graph state: review_run_status={values.get('review_run_status')}, "
-                f"expected awaiting_review"
+        try:
+            validate_interrupt_state(
+                state_snap,
+                project_id=pid,
+                review_run_id=rid,
+                workflow_execution_id=wid,
             )
+        except Exception as comp_error:
             self._fail_running_best_effort(pid, wid, claim.we_token, comp_error)
-            raise comp_error
-        if values.get("workflow_status") != WorkflowExecutionStatus.AWAITING_HUMAN.value:
-            comp_error = RuntimeError(
-                f"Graph state: workflow_status={values.get('workflow_status')}, "
-                f"expected awaiting_human"
-            )
-            self._fail_running_best_effort(pid, wid, claim.we_token, comp_error)
-            raise comp_error
+            raise
 
         try:
             uow = self._uow_factory()

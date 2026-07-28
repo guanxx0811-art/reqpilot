@@ -13,6 +13,7 @@ from reqpilot.ai.graph.checkpoint_sync_claim import (
     CheckpointRecoveryAction,
     CheckpointSyncClaim,
 )
+from reqpilot.ai.graph.interrupt_validation import validate_interrupt_state
 from reqpilot.ai.graph.review_state import ReviewWorkflowState
 from reqpilot.ai.graph.review_workflow import build_workflow_config
 from reqpilot.application.ports.unit_of_work import UnitOfWork
@@ -133,10 +134,18 @@ class ReviewWorkflowRecoveryService:
         )
         snap = self._graph.get_state(config)
 
-        if snap is not None and snap.next == ("human_review",):
-            values = snap.values
-            if isinstance(values, dict) and self._is_interrupt_match(values, claim):
+        # correct interrupt → idempotent
+        if snap is not None:
+            try:
+                validate_interrupt_state(
+                    snap,
+                    project_id=claim.project_id,
+                    review_run_id=claim.review_run_id,
+                    workflow_execution_id=claim.workflow_execution_id,
+                )
                 return
+            except RuntimeError:
+                pass
 
         state = ReviewWorkflowState(
             workflow_execution_id=claim.workflow_execution_id,
@@ -149,10 +158,12 @@ class ReviewWorkflowRecoveryService:
         self._graph.invoke(None, config=config)
 
         snap = self._graph.get_state(config)
-        if snap is None or snap.next != ("human_review",):
-            raise RuntimeError("REBUILD_AND_INTERRUPT: not at human_review")
-        if not isinstance(snap.values, dict) or not self._is_interrupt_match(snap.values, claim):
-            raise RuntimeError("REBUILD_AND_INTERRUPT: state mismatch after rebuild")
+        validate_interrupt_state(
+            snap,
+            project_id=claim.project_id,
+            review_run_id=claim.review_run_id,
+            workflow_execution_id=claim.workflow_execution_id,
+        )
 
     def _phase2_ensure_terminal(self, claim: CheckpointSyncClaim) -> None:
         if claim.decision_id is None:
@@ -175,7 +186,20 @@ class ReviewWorkflowRecoveryService:
                     pass
 
         # correct interrupt → resume
-        if snap is not None and snap.next == ("human_review",):
+        has_valid_interrupt = False
+        if snap is not None:
+            try:
+                validate_interrupt_state(
+                    snap,
+                    project_id=claim.project_id,
+                    review_run_id=claim.review_run_id,
+                    workflow_execution_id=claim.workflow_execution_id,
+                )
+                has_valid_interrupt = True
+            except RuntimeError:
+                pass
+
+        if has_valid_interrupt:
             self._graph.invoke(
                 Command(
                     resume={
@@ -262,7 +286,7 @@ class ReviewWorkflowRecoveryService:
                 )
                 uow.commit()
                 return True
-            except (StaleGenerationConflictError, Exception):
+            except StaleGenerationConflictError:
                 return False
 
     def _phase3_mark_pending(self, claim: CheckpointSyncClaim) -> None:
@@ -280,16 +304,6 @@ class ReviewWorkflowRecoveryService:
             uow.commit()
 
     # ── validation ──
-
-    @staticmethod
-    def _is_interrupt_match(values: dict, claim: CheckpointSyncClaim) -> bool:
-        return (
-            values.get("workflow_execution_id") == claim.workflow_execution_id
-            and values.get("project_id") == claim.project_id
-            and values.get("review_run_id") == claim.review_run_id
-            and values.get("review_run_status") == ReviewRunStatus.AWAITING_REVIEW.value
-            and values.get("workflow_status") == WorkflowExecutionStatus.AWAITING_HUMAN.value
-        )
 
     @staticmethod
     def _is_terminal_match(values: object, claim: CheckpointSyncClaim) -> bool:

@@ -138,9 +138,38 @@ class _FakeUoWFactory:
 
 
 @dataclass
+class _FakeInterrupt:
+    value: dict
+
+
+@dataclass
 class _FakeStateSnapshot:
     values: dict
     next: tuple
+    interrupts: tuple = ()
+
+    @classmethod
+    def make_interrupt(cls, pid, rid, wid):
+        return cls(
+            values={
+                "workflow_execution_id": wid,
+                "project_id": pid,
+                "review_run_id": rid,
+                "review_run_status": ReviewRunStatus.AWAITING_REVIEW.value,
+                "workflow_status": WorkflowExecutionStatus.AWAITING_HUMAN.value,
+            },
+            next=("human_review",),
+            interrupts=(
+                _FakeInterrupt(
+                    value={
+                        "workflow_execution_id": str(wid),
+                        "project_id": str(pid),
+                        "review_run_id": str(rid),
+                        "status": ReviewRunStatus.AWAITING_REVIEW.value,
+                    }
+                ),
+            ),
+        )
 
 
 class _FakeGraph:
@@ -158,16 +187,7 @@ class _FakeGraph:
         return {"review_run_status": "awaiting_review"}
 
     def get_state(self, config):
-        return _FakeStateSnapshot(
-            values={
-                "workflow_execution_id": self._wid,
-                "project_id": self._pid,
-                "review_run_id": self._rid,
-                "review_run_status": ReviewRunStatus.AWAITING_REVIEW.value,
-                "workflow_status": WorkflowExecutionStatus.AWAITING_HUMAN.value,
-            },
-            next=("human_review",),
-        )
+        return _FakeStateSnapshot.make_interrupt(self._pid, self._rid, self._wid)
 
 
 class _FakeExecuteSvc:

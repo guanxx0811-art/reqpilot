@@ -236,3 +236,68 @@ class TestRebuildTerminal:
         values = snap.values
         assert isinstance(values, dict)
         assert "processing_token" not in values
+
+
+# ------------------------------------------------------------------ #
+# Tests: Phase 3 exception handling
+# ------------------------------------------------------------------ #
+
+
+class TestPhase3ExceptionHandling:
+    def test_stale_generation_conflict_returns_false(self) -> None:
+        """StaleGenerationConflictError → False。"""
+        from unittest.mock import MagicMock
+
+        claim = _make_claim(
+            uuid4(),
+            uuid4(),
+            uuid4(),
+            0,
+            WorkflowExecutionStatus.AWAITING_HUMAN,
+            CheckpointRecoveryAction.REBUILD_AND_INTERRUPT,
+        )
+        graph = _build_graph()
+        svc = ReviewWorkflowRecoveryService(
+            uow_factory=lambda: MagicMock(),
+            graph=graph,
+            worker_id="w1",
+        )
+        # monkeypatch the repo to raise StaleGenerationConflictError
+        from reqpilot.domain.errors import StaleGenerationConflictError
+
+        fake_uow = MagicMock()
+        fake_uow.__enter__ = MagicMock(return_value=fake_uow)
+        fake_uow.__exit__ = MagicMock(return_value=None)
+        fake_uow.workflow_executions.mark_checkpoint_synchronized.side_effect = (
+            StaleGenerationConflictError("gen mismatch")
+        )
+        svc._uow_factory = lambda: fake_uow
+        result = svc._phase3_mark_synchronized(claim)
+        assert result is False
+
+    def test_runtime_error_propagates(self) -> None:
+        """RuntimeError → 原样抛出。"""
+        from unittest.mock import MagicMock
+
+        claim = _make_claim(
+            uuid4(),
+            uuid4(),
+            uuid4(),
+            0,
+            WorkflowExecutionStatus.AWAITING_HUMAN,
+            CheckpointRecoveryAction.REBUILD_AND_INTERRUPT,
+        )
+        svc = ReviewWorkflowRecoveryService(
+            uow_factory=lambda: MagicMock(),
+            graph=_build_graph(),
+            worker_id="w1",
+        )
+        fake_uow = MagicMock()
+        fake_uow.__enter__ = MagicMock(return_value=fake_uow)
+        fake_uow.__exit__ = MagicMock(return_value=None)
+        fake_uow.workflow_executions.mark_checkpoint_synchronized.side_effect = RuntimeError(
+            "db connection lost"
+        )
+        svc._uow_factory = lambda: fake_uow
+        with pytest.raises(RuntimeError, match="db connection lost"):
+            svc._phase3_mark_synchronized(claim)
