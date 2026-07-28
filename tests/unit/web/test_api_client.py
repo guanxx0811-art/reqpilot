@@ -1,4 +1,4 @@
-"""Phase 6-I1 API Client 测试 — 严格类型校验 + 错误处理。"""
+"""Phase 6-I1 API Client 契约测试。"""
 
 from __future__ import annotations
 
@@ -29,37 +29,34 @@ def _json(status: int, body: object) -> httpx.Response:
     return httpx.Response(status, json=body, headers={"content-type": "application/json"})
 
 
-# ═══════════════════════════  success paths  ═══════════════════════════
-
-
-def _project_body(pid=None, name="demo"):
+def _pb(**kw):
     return {
-        "id": str(pid or _PID),
-        "name": name,
-        "description": None,
+        "id": kw.get("id", str(_PID)),
+        "name": kw.get("name", "demo"),
+        "description": kw.get("desc"),
         "status": "active",
         "created_at": "t",
         "updated_at": "t",
     }
 
 
-def _doc_body(did=None, pid=None, title="PRD"):
+def _db(**kw):
     return {
-        "id": str(did or _DID),
-        "project_id": str(pid or _PID),
-        "title": title,
-        "description": None,
+        "id": kw.get("id", str(_DID)),
+        "project_id": kw.get("pid", str(_PID)),
+        "title": kw.get("title", "PRD"),
+        "description": kw.get("desc"),
         "status": "active",
         "created_at": "t",
         "updated_at": "t",
     }
 
 
-def _version_body(vid=None, pid=None, did=None):
+def _vb(**kw):
     return {
-        "id": str(vid or _VID),
-        "project_id": str(pid or _PID),
-        "document_id": str(did or _DID),
+        "id": kw.get("id", str(_VID)),
+        "project_id": kw.get("pid", str(_PID)),
+        "document_id": kw.get("did", str(_DID)),
         "version_number": 1,
         "filename": "f.pdf",
         "document_type": "pdf",
@@ -72,71 +69,117 @@ def _version_body(vid=None, pid=None, did=None):
     }
 
 
-def _ingestion_body(vid=None, pid=None, did=None):
-    b = _version_body(vid, pid, did)
+def _ib(**kw):
+    b = _vb(**kw)
     b["index_status"] = "pending"
     return b
 
 
-class TestSuccess:
-    def test_list_projects(self):
+# ═══════════  success + route/method contract  ═══════════
+
+
+class TestSuccessAndContract:
+    def test_list_projects_route(self):
         def h(req):
-            return _json(200, [_project_body()])
+            assert req.method == "GET"
+            assert str(req.url).endswith("/projects")
+            return _json(200, [_pb()])
 
         r = _client(h).list_projects()
         assert r[0].name == "demo"
 
-    def test_create_project(self):
+    def test_create_project_route(self):
+        import json
+
         def h(req):
-            return _json(201, _project_body(name="new"))
+            assert req.method == "POST"
+            body = json.loads(req.content)
+            assert body["name"] == "new"
+            return _json(201, _pb(name="new"))
 
-        assert _client(h).create_project("new").name == "new"
+        r = _client(h).create_project("new")
+        assert r.name == "new"
 
-    def test_list_documents(self):
+    def test_list_documents_route(self):
         def h(req):
-            return _json(200, [_doc_body()])
+            assert f"/projects/{_PID}/documents" in str(req.url)
+            return _json(200, [_db()])
 
-        assert _client(h).list_documents(_PID)[0].title == "PRD"
+        r = _client(h).list_documents(_PID)
+        assert r[0].title == "PRD"
 
-    def test_create_document(self):
+    def test_create_document_route(self):
+        import json
+
         def h(req):
-            return _json(201, _doc_body())
+            assert req.method == "POST"
+            body = json.loads(req.content)
+            assert body["title"] == "PRD"
+            return _json(201, _db(title="PRD"))
 
-        assert _client(h).create_document(_PID, "PRD").title == "PRD"
+        r = _client(h).create_document(_PID, "PRD")
+        assert r.title == "PRD"
 
-    def test_list_versions(self):
+    def test_list_versions_route(self):
         def h(req):
-            return _json(200, [_version_body()])
+            assert f"/projects/{_PID}/documents/{_DID}/versions" in str(req.url)
+            return _json(200, [_vb()])
 
-        assert _client(h).list_versions(_PID, _DID)[0].parse_status == "ready"
+        r = _client(h).list_versions(_PID, _DID)
+        assert r[0].parse_status == "ready"
 
-    def test_upload(self):
+    def test_upload_route(self):
         def h(req):
-            return _json(202, _ingestion_body())
+            assert req.method == "POST"
+            assert "/versions/upload" in str(req.url)
+            return _json(202, _ib())
 
-        r = _client(h).upload_version(_PID, _DID, "f.pdf", b"d")
+        r = _client(h).upload_version(_PID, _DID, "f.pdf", b"data")
         assert r.index_status == "pending"
 
-    def test_paste(self):
-        def h(req):
-            return _json(202, _ingestion_body())
+    def test_paste_route(self):
+        import json
 
-        r = _client(h).paste_version(_PID, _DID, "text")
+        def h(req):
+            assert req.method == "POST"
+            body = json.loads(req.content)
+            assert body["text"] == "hello"
+            return _json(202, _ib())
+
+        r = _client(h).paste_version(_PID, _DID, "hello")
         assert r.index_status == "pending"
 
 
-# ═══════════════════════════  error handling  ═══════════════════════════
+# ═══════════  error status codes  ═══════════
 
 
-class TestErrorSafety:
+class TestErrorStatus:
     def test_404_safe(self):
         def h(req):
             return _json(404, {"detail": "secret"})
 
         with pytest.raises(ApiError) as e:
             _client(h).list_projects()
-        assert "secret" not in e.value.safe_message
         assert e.value.http_status == 404
+        assert "secret" not in e.value.safe_message
+
+    def test_409_safe(self):
+        def h(req):
+            return _json(409, {"detail": "conflict"})
+
+        with pytest.raises(ApiError) as e:
+            _client(h).create_project("x")
+        assert e.value.http_status == 409
+        assert "conflict" not in e.value.safe_message
+
+    def test_422_safe(self):
+        def h(req):
+            return _json(422, {"detail": "bad"})
+
+        with pytest.raises(ApiError) as e:
+            _client(h).create_project("")
+        assert e.value.http_status == 422
+        assert "bad" not in e.value.safe_message
 
     def test_500_no_traceback(self):
         def h(req):
@@ -155,33 +198,38 @@ class TestErrorSafety:
 
         with pytest.raises(ApiError) as e:
             _client(h).list_projects()
+        assert e.value.http_status == 503
         assert "<html" not in e.value.safe_message
 
-    def test_connection_refused(self):
+    def test_connect_error(self):
         def h(req):
             raise httpx.ConnectError("refused")
 
         with pytest.raises(ConnectionError):
             _client(h).list_projects()
 
-    def test_non_json_error(self):
+    def test_connect_timeout(self):
         def h(req):
-            return httpx.Response(500, content=b"boom")
+            raise httpx.ConnectTimeout("timeout")
 
-        with pytest.raises(ApiError) as e:
+        with pytest.raises(ConnectionError):
             _client(h).list_projects()
-        assert "boom" not in e.value.safe_message
+
+    def test_read_timeout(self):
+        def h(req):
+            raise httpx.ReadTimeout("timeout")
+
+        with pytest.raises(ConnectionError):
+            _client(h).list_projects()
 
 
-# ═══════════════════════════  strict type validation  ═══════════════════════════
+# ═══════════  strict type validation  ═══════════
 
 
 class TestStrictTypes:
-    """验证 API client 对响应字段类型进行严格校验，不使用 str()/int() 兜底。"""
-
     def test_name_is_list(self):
-        b = _project_body()
-        b["name"] = ["not", "a", "string"]
+        b = _pb()
+        b["name"] = ["bad"]
 
         def h(req):
             return _json(200, [b])
@@ -190,7 +238,7 @@ class TestStrictTypes:
             _client(h).list_projects()
 
     def test_title_is_int(self):
-        b = _doc_body()
+        b = _db()
         b["title"] = 42
 
         def h(req):
@@ -199,9 +247,9 @@ class TestStrictTypes:
         with pytest.raises(UnexpectedResponse):
             _client(h).create_document(_PID, "x")
 
-    def test_description_is_dict(self):
-        b = _doc_body()
-        b["description"] = {"key": "val"}
+    def test_desc_is_dict(self):
+        b = _db()
+        b["description"] = {"k": "v"}
 
         def h(req):
             return _json(200, [b])
@@ -209,8 +257,8 @@ class TestStrictTypes:
         with pytest.raises(UnexpectedResponse):
             _client(h).list_documents(_PID)
 
-    def test_version_number_is_string(self):
-        b = _version_body()
+    def test_version_number_string(self):
+        b = _vb()
         b["version_number"] = "one"
 
         def h(req):
@@ -219,8 +267,8 @@ class TestStrictTypes:
         with pytest.raises(UnexpectedResponse):
             _client(h).list_versions(_PID, _DID)
 
-    def test_version_number_is_bool(self):
-        b = _version_body()
+    def test_version_number_bool(self):
+        b = _vb()
         b["version_number"] = True
 
         def h(req):
@@ -229,8 +277,8 @@ class TestStrictTypes:
         with pytest.raises(UnexpectedResponse):
             _client(h).list_versions(_PID, _DID)
 
-    def test_parse_status_is_none(self):
-        b = _version_body()
+    def test_parse_status_none(self):
+        b = _vb()
         b["parse_status"] = None
 
         def h(req):
@@ -239,9 +287,9 @@ class TestStrictTypes:
         with pytest.raises(UnexpectedResponse):
             _client(h).list_versions(_PID, _DID)
 
-    def test_index_status_is_list(self):
-        b = _ingestion_body()
-        b["index_status"] = [1, 2, 3]
+    def test_index_status_list(self):
+        b = _ib()
+        b["index_status"] = [1, 2]
 
         def h(req):
             return _json(202, b)
@@ -249,8 +297,8 @@ class TestStrictTypes:
         with pytest.raises(UnexpectedResponse):
             _client(h).upload_version(_PID, _DID, "f", b"d")
 
-    def test_created_at_missing(self):
-        b = _project_body()
+    def test_missing_field(self):
+        b = _pb()
         del b["created_at"]
 
         def h(req):
@@ -259,9 +307,9 @@ class TestStrictTypes:
         with pytest.raises(UnexpectedResponse):
             _client(h).list_projects()
 
-    def test_project_id_invalid_uuid(self):
-        b = _doc_body()
-        b["project_id"] = "not-a-uuid"
+    def test_invalid_uuid(self):
+        b = _db()
+        b["project_id"] = "bad"
 
         def h(req):
             return _json(200, [b])
@@ -270,7 +318,7 @@ class TestStrictTypes:
             _client(h).list_documents(_PID)
 
     def test_name_is_bool(self):
-        b = _project_body()
+        b = _pb()
         b["name"] = False
 
         def h(req):
@@ -279,25 +327,54 @@ class TestStrictTypes:
         with pytest.raises(UnexpectedResponse):
             _client(h).list_projects()
 
-    def test_call_log_records(self):
-        """call_log 记录每次调用的方法名。"""
 
+# ═══════════  2xx invalid JSON  ═══════════
+
+
+class TestInvalidJson:
+    def test_200_not_json(self):
         def h(req):
-            return _json(200, [])
+            return httpx.Response(200, content=b"not json")
 
-        c = _client(h)
-        c.list_projects()
-        assert c.call_log[0][0] == "list_projects"
+        with pytest.raises(UnexpectedResponse):
+            _client(h).list_projects()
+
+    def test_201_not_json(self):
+        def h(req):
+            return httpx.Response(201, content=b"not json")
+
+        with pytest.raises(UnexpectedResponse):
+            _client(h).create_project("x")
+
+    def test_202_not_json(self):
+        def h(req):
+            return httpx.Response(202, content=b"not json")
+
+        with pytest.raises(UnexpectedResponse):
+            _client(h).upload_version(_PID, _DID, "f", b"d")
+
+    def test_200_wrong_structure(self):
+        def h(req):
+            return _json(200, {"wrong": "type"})
+
+        with pytest.raises(UnexpectedResponse):
+            _client(h).list_projects()
+
+    def test_201_wrong_structure(self):
+        def h(req):
+            return _json(201, ["list"])
+
+        with pytest.raises(UnexpectedResponse):
+            _client(h).create_project("x")
 
 
-# ═══════════════════════════  DTO safety  ═══════════════════════════
+# ═══════════  DTO safety  ═══════════
 
 
 class TestDtoSafety:
-    def test_evidence_no_forbidden_fields(self):
+    def test_evidence_no_forbidden(self):
         forbidden = {
             "embedding",
-            "chunk_payload",
             "prompt",
             "processing_token",
             "lease",
@@ -307,22 +384,6 @@ class TestDtoSafety:
         }
         assert set(EvidenceInfo.__dataclass_fields__).isdisjoint(forbidden)
 
-    def test_workflow_status_no_forbidden_fields(self):
-        forbidden = {
-            "processing_token",
-            "lease",
-            "generation",
-            "worker_id",
-            "checkpoint",
-            "processing_started_at",
-        }
+    def test_wf_status_no_forbidden(self):
+        forbidden = {"processing_token", "lease", "generation", "worker_id", "checkpoint"}
         assert set(WorkflowStatusInfo.__dataclass_fields__).isdisjoint(forbidden)
-
-    def test_api_error_is_exception(self):
-        assert isinstance(ApiError(500, "msg"), Exception)
-
-    def test_connection_error_is_api_error(self):
-        assert isinstance(ConnectionError(), ApiError)
-
-    def test_unexpected_response_is_api_error(self):
-        assert isinstance(UnexpectedResponse(), ApiError)

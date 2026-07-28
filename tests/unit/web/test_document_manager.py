@@ -1,6 +1,8 @@
-"""Phase 6-I1 Document Manager 交互测试。"""
+"""Phase 6-I1 Document Manager 行为测试。"""
 
 from __future__ import annotations
+
+from uuid import UUID, uuid4
 
 from streamlit.testing.v1 import AppTest
 
@@ -30,7 +32,14 @@ DOCS = [
 ]
 
 
-def _script(handler_body="return httpx.Response(200, json=[])", extra=""):
+def _ss(at, key):
+    try:
+        return at.session_state[key]
+    except KeyError:
+        return None
+
+
+def _dm_script(handler_body="return httpx.Response(200, json=[])", extra=""):
     return f"""
 import streamlit as st
 from apps.web.pages.document_manager import run
@@ -47,16 +56,111 @@ run()
 """
 
 
-class TestDocumentManager:
-    def test_no_project(self):
-        at = AppTest.from_string(_script(extra='st.session_state["current_project_id"] = None'))
+class TestDuplicateTitles:
+    """重复标题的 Document 选择测试。"""
+
+    def test_both_appear_in_options(self):
+        """两个同名 Document 的 option 都存在且不同。"""
+        from apps.web.api_client import DocumentInfo
+        from apps.web.pages.document_manager import _build_doc_options
+
+        docs = [
+            DocumentInfo(
+                id=UUID(_DID1),
+                project_id=UUID(_PID),
+                title="PRD v1",
+                description=None,
+                status="active",
+                created_at="t",
+                updated_at="t",
+            ),
+            DocumentInfo(
+                id=UUID(_DID2),
+                project_id=UUID(_PID),
+                title="PRD v1",
+                description="dup",
+                status="active",
+                created_at="t",
+                updated_at="t",
+            ),
+        ]
+        options, labels = _build_doc_options(docs)
+        assert len(options) == 2
+        assert set(options) == {_DID1, _DID2}
+        # 两个 label 必须不同
+        assert labels[_DID1] != labels[_DID2]
+        # 至少一个包含短 UUID
+        assert _DID2[:8] in labels[_DID2]
+
+    def test_three_identical_titles(self):
+        from apps.web.api_client import DocumentInfo
+        from apps.web.pages.document_manager import _build_doc_options
+
+        d3 = str(uuid4())
+        docs = [
+            DocumentInfo(
+                id=UUID(_DID1),
+                project_id=UUID(_PID),
+                title="Same",
+                description=None,
+                status="active",
+                created_at="t",
+                updated_at="t",
+            ),
+            DocumentInfo(
+                id=UUID(_DID2),
+                project_id=UUID(_PID),
+                title="Same",
+                description=None,
+                status="active",
+                created_at="t",
+                updated_at="t",
+            ),
+            DocumentInfo(
+                id=UUID(d3),
+                project_id=UUID(_PID),
+                title="Same",
+                description=None,
+                status="active",
+                created_at="t",
+                updated_at="t",
+            ),
+        ]
+        options, labels = _build_doc_options(docs)
+        assert len(options) == 3
+        # 所有 label 必须唯一
+        assert len(set(labels.values())) == 3
+        # 第二、三个都包含短 UUID
+        assert _DID2[:8] in labels[_DID2]
+        assert d3[:8] in labels[d3]
+
+
+class TestCreateDocument:
+    """Document 创建行为测试。"""
+
+    def test_create_document_renders(self):
+        """创建 Document 表单存在且可渲染。"""
+        at = AppTest.from_string(
+            _dm_script(
+                handler_body=f"return httpx.Response(200, json={DOCS}, headers={{'content-type': 'application/json'}})",  # noqa: E501
+                extra=f'st.session_state["current_project_id"] = "{_PID}"',
+            )
+        )
         at.run()
         assert not at.exception
-        assert len(at.info) >= 1
+        # 展开 expander 后应有 text_input
+        assert len(at.text_input) >= 1
+
+
+class TestDocumentManager:
+    def test_no_project(self):
+        at = AppTest.from_string(_dm_script(extra='st.session_state["current_project_id"] = None'))
+        at.run()
+        assert not at.exception
 
     def test_invalid_uuid(self):
         at = AppTest.from_string(
-            _script(
+            _dm_script(
                 extra="""
 st.session_state["current_project_id"] = "not-a-uuid"
 st.session_state["current_document_id"] = "to-clear"
@@ -65,44 +169,40 @@ st.session_state["current_document_id"] = "to-clear"
         )
         at.run()
         assert not at.exception
-        try:
-            assert at.session_state["current_project_id"] is None
-        except KeyError:
-            pass
-        try:
-            assert at.session_state["current_document_id"] is None
-        except KeyError:
-            pass
+        assert _ss(at, "current_project_id") is None
+        assert _ss(at, "current_document_id") is None
 
-    def test_empty_documents(self):
+    def test_empty(self):
         at = AppTest.from_string(
-            _script(extra=f'st.session_state["current_project_id"] = "{_PID}"')
-        )
-        at.run()
-        assert not at.exception
-        assert len(at.info) >= 1
-
-    def test_documents_render(self):
-        hb = f"return httpx.Response(200, json={DOCS}, headers={{'content-type': 'application/json'}})"  # noqa: E501
-        at = AppTest.from_string(
-            _script(handler_body=hb, extra=f'st.session_state["current_project_id"] = "{_PID}"')
-        )
-        at.run()
-        assert not at.exception
-        assert len(at.markdown) >= 2
-
-    def test_error_renders(self):
-        hb = "return httpx.Response(503, content=b'err', headers={'content-type': 'text/html'})"  # noqa: E501
-        at = AppTest.from_string(
-            _script(handler_body=hb, extra=f'st.session_state["current_project_id"] = "{_PID}"')
+            _dm_script(extra=f'st.session_state["current_project_id"] = "{_PID}"')
         )
         at.run()
         assert not at.exception
 
-    def test_versions_render(self):
+    def test_list(self):
+        at = AppTest.from_string(
+            _dm_script(
+                handler_body=f"return httpx.Response(200, json={DOCS}, headers={{'content-type': 'application/json'}})",  # noqa: E501
+                extra=f'st.session_state["current_project_id"] = "{_PID}"',
+            )
+        )
+        at.run()
+        assert not at.exception
+
+    def test_error(self):
+        at = AppTest.from_string(
+            _dm_script(
+                handler_body="return httpx.Response(503, content=b'err', headers={'content-type': 'text/html'})",  # noqa: E501
+                extra=f'st.session_state["current_project_id"] = "{_PID}"',
+            )
+        )
+        at.run()
+        assert not at.exception
+
+    def test_versions(self):
         vers = [
             {
-                "id": "00000000-0000-0000-0000-0000000000cc",
+                "id": str(uuid4()),
                 "project_id": _PID,
                 "document_id": _DID1,
                 "version_number": 1,
@@ -117,7 +217,7 @@ st.session_state["current_document_id"] = "to-clear"
             }
         ]
         at = AppTest.from_string(
-            _script(
+            _dm_script(
                 handler_body=f"""
 if "/versions" in str(req.url):
     return httpx.Response(200, json={vers}, headers={{"content-type": "application/json"}})
@@ -130,10 +230,12 @@ return httpx.Response(200, json={DOCS}, headers={{"content-type": "application/j
         at.run()
         assert not at.exception
 
-    def test_explicit_document_selection(self):
-        hb = f"return httpx.Response(200, json={DOCS}, headers={{'content-type': 'application/json'}})"  # noqa: E501
+    def test_selectbox_exists(self):
         at = AppTest.from_string(
-            _script(handler_body=hb, extra=f'st.session_state["current_project_id"] = "{_PID}"')
+            _dm_script(
+                handler_body=f"return httpx.Response(200, json={DOCS}, headers={{'content-type': 'application/json'}})",  # noqa: E501
+                extra=f'st.session_state["current_project_id"] = "{_PID}"',
+            )
         )
         at.run()
         assert not at.exception

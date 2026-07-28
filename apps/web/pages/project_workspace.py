@@ -18,8 +18,8 @@ _API_CLIENT_KEY = "_reqpilot_api_client"
 _CURRENT_PROJECT_ID_KEY = "current_project_id"
 _CURRENT_PROJECT_INFO_KEY = "_current_project_info"
 _PROJECT_LIST_KEY = "_project_list"
+_FLASH_KEY = "_flash_message"
 
-# 切换 Project 时必须清理的全部 key
 _PROJECT_SCOPED_KEYS = (
     "current_document_id",
     "current_version_id",
@@ -36,7 +36,27 @@ _PROJECT_SCOPED_KEYS = (
 def _get_client() -> ReqPilotApiClient:
     if _API_CLIENT_KEY not in st.session_state:
         st.session_state[_API_CLIENT_KEY] = ReqPilotApiClient()
-    return st.session_state[_API_CLIENT_KEY]  # type: ignore[no-any-return]
+    result = st.session_state[_API_CLIENT_KEY]
+    assert isinstance(result, ReqPilotApiClient)
+    return result
+
+
+def _flash(message: str, kind: str = "success") -> None:
+    st.session_state[_FLASH_KEY] = (kind, message)
+
+
+def _consume_flash() -> None:
+    """读取并清除 flash 消息。"""
+    msg = st.session_state.pop(_FLASH_KEY, None)
+    if msg is None:
+        return
+    kind, text = msg
+    if kind == "success":
+        st.success(text)
+    elif kind == "warning":
+        st.warning(text)
+    elif kind == "error":
+        st.error(text)
 
 
 def _clear_downstream_state() -> None:
@@ -51,13 +71,25 @@ def _clear_project_selection() -> None:
 
 
 def safe_parse_uuid(value: object) -> UUID | None:
-    """安全解析 UUID 字符串，非字符串或非法值返回 None。"""
     if not isinstance(value, str):
         return None
     try:
         return UUID(value)
     except (ValueError, AttributeError):
         return None
+
+
+def select_project(project_info: dict[str, object]) -> None:
+    """纯状态函数：选择 Project 并清理下游。"""
+    pid = project_info["id"]
+    st.session_state[_CURRENT_PROJECT_ID_KEY] = pid
+    st.session_state[_CURRENT_PROJECT_INFO_KEY] = {
+        "id": pid,
+        "name": project_info["name"],
+        "description": project_info.get("description"),
+        "status": project_info.get("status", "active"),
+    }
+    _clear_downstream_state()
 
 
 # ── 页面入口 ──
@@ -69,13 +101,15 @@ def run(client: ReqPilotApiClient | None = None) -> None:
     st.header("项目工作区")
     st.caption("管理您的需求分析项目")
 
-    # ── 校验当前 project_id ──
+    _consume_flash()
+
+    # 校验当前 project_id
     current_id_raw = st.session_state.get(_CURRENT_PROJECT_ID_KEY)
     if current_id_raw is not None and safe_parse_uuid(current_id_raw) is None:
         _clear_project_selection()
         st.warning("项目 ID 无效，已重置选择。请重新选择项目。")
 
-    # ── 加载 Project 列表 ──
+    # 加载列表
     with show_loading("加载项目列表…"):
         try:
             projects = api.list_projects()
@@ -91,7 +125,6 @@ def run(client: ReqPilotApiClient | None = None) -> None:
 
     st.session_state[_PROJECT_LIST_KEY] = projects
 
-    # ── 列表为空时清理 ──
     if not projects:
         show_empty("暂无项目，请创建一个新项目")
         _clear_project_selection()
@@ -99,11 +132,10 @@ def run(client: ReqPilotApiClient | None = None) -> None:
             _create_project_form(api)
         return
 
-    # ── 创建 Project ──
     with st.expander("＋ 创建新项目", expanded=False):
         _create_project_form(api)
 
-    # ── 验证当前选择的 project 仍在列表中 ──
+    # 验证当前 project 仍在列表中
     current_id = st.session_state.get(_CURRENT_PROJECT_ID_KEY)
     if current_id is not None:
         pid = safe_parse_uuid(current_id)
@@ -111,7 +143,6 @@ def run(client: ReqPilotApiClient | None = None) -> None:
             _clear_project_selection()
             st.warning("当前选择的项目已不存在，请重新选择。")
 
-    # ── Project 列表 ──
     st.divider()
     st.subheader("项目列表")
 
@@ -123,8 +154,8 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         with st.container(border=True):
             col_main, col_btn = st.columns([8, 2])
             with col_main:
-                status_tag = "🟢" if project.status == "active" else "📦"
-                st.markdown(f"{status_tag} **{project.name}**")
+                tag = "🟢" if project.status == "active" else "📦"
+                st.markdown(f"{tag} **{project.name}**")
                 if project.description:
                     st.caption(project.description)
                 st.caption(f"创建于 {project.created_at[:10]}")
@@ -133,24 +164,23 @@ def run(client: ReqPilotApiClient | None = None) -> None:
                     st.success("已选择", icon="✅")
                 else:
                     if st.button("选择", key=f"select_{pid_str}"):
-                        st.session_state[_CURRENT_PROJECT_ID_KEY] = pid_str
-                        st.session_state[_CURRENT_PROJECT_INFO_KEY] = {
-                            "id": pid_str,
-                            "name": project.name,
-                            "description": project.description,
-                            "status": project.status,
-                        }
-                        _clear_downstream_state()
+                        select_project(
+                            {
+                                "id": pid_str,
+                                "name": project.name,
+                                "description": project.description,
+                                "status": project.status,
+                            }
+                        )
                         st.rerun()
 
-    # ── 当前选中 Project 信息 ──
     current_id = st.session_state.get(_CURRENT_PROJECT_ID_KEY)
     if current_id:
         st.divider()
         info = st.session_state.get(_CURRENT_PROJECT_INFO_KEY, {})
         st.subheader(f"当前项目：{info.get('name', current_id[:8])}")
         if info.get("description"):
-            st.caption(info["description"])
+            st.caption(str(info["description"]))
         st.caption(f"状态：{info.get('status', '—')}　|　ID：{current_id[:8]}…")
 
 
@@ -165,15 +195,18 @@ def _create_project_form(api: ReqPilotApiClient) -> None:
                     new_project = api.create_project(
                         name=name.strip(), description=description.strip() or None
                     )
-                    st.success(f"项目「{new_project.name}」创建成功")
-                    st.session_state[_PROJECT_LIST_KEY] = api.list_projects()
-                    st.rerun()
                 except ConnectionError as e:
                     show_error_safe(e.http_status, e.safe_message)
+                    return
                 except UnexpectedResponse as e:
                     show_unexpected_error(e.safe_message)
+                    return
                 except ApiError as e:
                     show_error_safe(e.http_status, e.safe_message)
+                    return
+            # 创建成功 —— 不在此处刷新列表，由 rerun 后正常加载
+            _flash(f"项目「{new_project.name}」创建成功")
+            st.rerun()
 
 
 if __name__ == "__main__":

@@ -1,11 +1,11 @@
 """ReqPilot API HTTP client。
 
 只通过 HTTP 调用 apps/api，不直接访问数据库、Qdrant 或模型。
-所有 project-scoped 请求必须携带实际 API 要求的 project_id。
 """
 
 from __future__ import annotations
 
+import json as _json
 import os
 from dataclasses import dataclass
 from typing import Any
@@ -38,7 +38,7 @@ class UnexpectedResponse(ApiError):
         super().__init__(http_status=0, safe_message=message)
 
 
-# ── Safe error messages by HTTP status ──
+# ── Safe error messages ──
 
 _SAFE_STATUS_MESSAGES: dict[int, str] = {
     404: "未找到请求的资源",
@@ -49,7 +49,7 @@ _SAFE_STATUS_MESSAGES: dict[int, str] = {
 }
 
 
-# ── Strict field parsing helpers ──
+# ── Strict field parsing ──
 
 
 def _require_dict(data: object) -> dict[str, Any]:
@@ -64,8 +64,8 @@ def _require_list(data: object) -> list[Any]:
     return data
 
 
-def _require_str(value: object, field: str) -> str:
-    if not isinstance(value, str) or isinstance(value, bool):
+def _require_str(value: object) -> str:
+    if isinstance(value, bool) or not isinstance(value, str):
         raise UnexpectedResponse()
     return value
 
@@ -73,23 +73,19 @@ def _require_str(value: object, field: str) -> str:
 def _require_opt_str(value: object) -> str | None:
     if value is None:
         return None
-    if isinstance(value, bool):
+    if isinstance(value, bool) or not isinstance(value, str):
         raise UnexpectedResponse()
-    if isinstance(value, str):
-        return value
-    raise UnexpectedResponse()
+    return value
 
 
-def _require_int(value: object, field: str) -> int:
-    if isinstance(value, bool):
+def _require_int(value: object) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
         raise UnexpectedResponse()
-    if isinstance(value, int):
-        return value
-    raise UnexpectedResponse()
+    return value
 
 
 def _require_uuid(value: object) -> UUID:
-    if not isinstance(value, str) or isinstance(value, bool):
+    if isinstance(value, bool) or not isinstance(value, str):
         raise UnexpectedResponse()
     try:
         return UUID(value)
@@ -114,11 +110,11 @@ class ProjectInfo:
         d = _require_dict(item)
         return cls(
             id=_require_uuid(d.get("id")),
-            name=_require_str(d.get("name"), "name"),
+            name=_require_str(d.get("name")),
             description=_require_opt_str(d.get("description")),
-            status=_require_str(d.get("status"), "status"),
-            created_at=_require_str(d.get("created_at"), "created_at"),
-            updated_at=_require_str(d.get("updated_at"), "updated_at"),
+            status=_require_str(d.get("status")),
+            created_at=_require_str(d.get("created_at")),
+            updated_at=_require_str(d.get("updated_at")),
         )
 
 
@@ -138,11 +134,11 @@ class DocumentInfo:
         return cls(
             id=_require_uuid(d.get("id")),
             project_id=_require_uuid(d.get("project_id")),
-            title=_require_str(d.get("title"), "title"),
+            title=_require_str(d.get("title")),
             description=_require_opt_str(d.get("description")),
-            status=_require_str(d.get("status"), "status"),
-            created_at=_require_str(d.get("created_at"), "created_at"),
-            updated_at=_require_str(d.get("updated_at"), "updated_at"),
+            status=_require_str(d.get("status")),
+            created_at=_require_str(d.get("created_at")),
+            updated_at=_require_str(d.get("updated_at")),
         )
 
 
@@ -168,15 +164,15 @@ class DocumentVersionInfo:
             id=_require_uuid(d.get("id")),
             project_id=_require_uuid(d.get("project_id")),
             document_id=_require_uuid(d.get("document_id")),
-            version_number=_require_int(d.get("version_number"), "version_number"),
+            version_number=_require_int(d.get("version_number")),
             filename=_require_opt_str(d.get("filename")),
-            document_type=_require_str(d.get("document_type"), "document_type"),
-            source_kind=_require_str(d.get("source_kind"), "source_kind"),
+            document_type=_require_str(d.get("document_type")),
+            source_kind=_require_str(d.get("source_kind")),
             document_date=_require_opt_str(d.get("document_date")),
             content_hash=_require_opt_str(d.get("content_hash")),
             storage_path=_require_opt_str(d.get("storage_path")),
-            parse_status=_require_str(d.get("parse_status"), "parse_status"),
-            created_at=_require_str(d.get("created_at"), "created_at"),
+            parse_status=_require_str(d.get("parse_status")),
+            created_at=_require_str(d.get("created_at")),
         )
 
 
@@ -202,15 +198,15 @@ class IngestionVersionInfo:
             id=_require_uuid(d.get("id")),
             project_id=_require_uuid(d.get("project_id")),
             document_id=_require_uuid(d.get("document_id")),
-            version_number=_require_int(d.get("version_number"), "version_number"),
+            version_number=_require_int(d.get("version_number")),
             filename=_require_opt_str(d.get("filename")),
-            document_type=_require_str(d.get("document_type"), "document_type"),
-            source_kind=_require_str(d.get("source_kind"), "source_kind"),
+            document_type=_require_str(d.get("document_type")),
+            source_kind=_require_str(d.get("source_kind")),
             content_hash=_require_opt_str(d.get("content_hash")),
             storage_path=_require_opt_str(d.get("storage_path")),
-            parse_status=_require_str(d.get("parse_status"), "parse_status"),
-            index_status=_require_str(d.get("index_status"), "index_status"),
-            created_at=_require_str(d.get("created_at"), "created_at"),
+            parse_status=_require_str(d.get("parse_status")),
+            index_status=_require_str(d.get("index_status")),
+            created_at=_require_str(d.get("created_at")),
         )
 
 
@@ -259,20 +255,15 @@ class ReqPilotApiClient:
         read_timeout: float = DEFAULT_READ_TIMEOUT,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
-        resolved = base_url or os.getenv("REQPILOT_API_BASE_URL", DEFAULT_API_BASE_URL)
-        self._base_url = resolved.rstrip("/")  # type: ignore[union-attr]
+        resolved: str = base_url or os.getenv("REQPILOT_API_BASE_URL", DEFAULT_API_BASE_URL) or ""
+        self._base_url = resolved.rstrip("/")
         self._timeout = httpx.Timeout(connect_timeout, read=read_timeout)
         self._transport = transport
-        # 可记录调用用于测试
-        self.call_log: list[tuple[str, dict[str, object]]] = []
 
     def _client(self) -> httpx.Client:
         if self._transport is not None:
             return httpx.Client(transport=self._transport, timeout=self._timeout)
         return httpx.Client(timeout=self._timeout)
-
-    def _log_call(self, method: str, **kwargs: object) -> None:
-        self.call_log.append((method, kwargs))
 
     @staticmethod
     def _safe_error(http_status: int) -> ApiError:
@@ -280,24 +271,40 @@ class ReqPilotApiClient:
         return ApiError(http_status=http_status, safe_message=msg)
 
     @staticmethod
-    def _parse_json(response: httpx.Response) -> Any:
-        ct = response.headers.get("content-type", "")
-        if "application/json" not in ct and response.status_code >= 400:
-            raise ApiError(
-                http_status=response.status_code,
-                safe_message=_SAFE_STATUS_MESSAGES.get(
-                    response.status_code, f"请求失败（{response.status_code}）"
-                ),
-            )
-        try:
-            return response.json()
-        except Exception:
-            raise ApiError(
-                http_status=response.status_code,
-                safe_message=_SAFE_STATUS_MESSAGES.get(
-                    response.status_code, "API 返回了非预期响应，请稍后重试"
-                ),
-            ) from None
+    def _handle_response(response: httpx.Response, expected_status: int) -> dict[str, Any]:
+        """处理 dict 响应：非预期状态码 → ApiError；2xx 非法 JSON → UnexpectedResponse。"""
+        if response.status_code == expected_status:
+            ct = response.headers.get("content-type", "")
+            if "application/json" not in ct:
+                raise UnexpectedResponse()
+            try:
+                data = response.json()
+            except (_json.JSONDecodeError, ValueError, TypeError):
+                raise UnexpectedResponse() from None
+            if not isinstance(data, dict):
+                raise UnexpectedResponse()
+            return data
+        if response.status_code >= 400:
+            raise ReqPilotApiClient._safe_error(response.status_code)
+        raise UnexpectedResponse()
+
+    @staticmethod
+    def _parse_list_response(response: httpx.Response, expected_status: int) -> list[Any]:
+        """处理 list 响应。"""
+        if response.status_code == expected_status:
+            ct = response.headers.get("content-type", "")
+            if "application/json" not in ct:
+                raise UnexpectedResponse()
+            try:
+                data = response.json()
+            except (_json.JSONDecodeError, ValueError, TypeError):
+                raise UnexpectedResponse() from None
+            if not isinstance(data, list):
+                raise UnexpectedResponse()
+            return data
+        if response.status_code >= 400:
+            raise ReqPilotApiClient._safe_error(response.status_code)
+        raise UnexpectedResponse()
 
     def _get(self, path: str) -> httpx.Response:
         try:
@@ -320,32 +327,24 @@ class ReqPilotApiClient:
     # ── Projects ──
 
     def list_projects(self) -> list[ProjectInfo]:
-        self._log_call("list_projects")
         response = self._get("/projects")
-        if response.status_code == 200:
-            items = _require_list(self._parse_json(response))
-            return [ProjectInfo.from_response(item) for item in items]
-        raise self._safe_error(response.status_code)
+        items = self._parse_list_response(response, 200)
+        return [ProjectInfo.from_response(item) for item in items]
 
     def create_project(self, name: str, description: str | None = None) -> ProjectInfo:
         body: dict[str, object] = {"name": name}
         if description:
             body["description"] = description
-        self._log_call("create_project", name=name, description=description)
         response = self._post("/projects", body)
-        if response.status_code == 201:
-            return ProjectInfo.from_response(self._parse_json(response))
-        raise self._safe_error(response.status_code)
+        data = self._handle_response(response, 201)
+        return ProjectInfo.from_response(data)
 
     # ── Documents ──
 
     def list_documents(self, project_id: UUID) -> list[DocumentInfo]:
-        self._log_call("list_documents", project_id=str(project_id))
         response = self._get(f"/projects/{project_id}/documents")
-        if response.status_code == 200:
-            items = _require_list(self._parse_json(response))
-            return [DocumentInfo.from_response(item) for item in items]
-        raise self._safe_error(response.status_code)
+        items = self._parse_list_response(response, 200)
+        return [DocumentInfo.from_response(item) for item in items]
 
     def create_document(
         self, project_id: UUID, title: str, description: str | None = None
@@ -353,47 +352,33 @@ class ReqPilotApiClient:
         body: dict[str, object] = {"title": title}
         if description:
             body["description"] = description
-        self._log_call("create_document", project_id=str(project_id), title=title)
         response = self._post(f"/projects/{project_id}/documents", body)
-        if response.status_code == 201:
-            return DocumentInfo.from_response(self._parse_json(response))
-        raise self._safe_error(response.status_code)
+        data = self._handle_response(response, 201)
+        return DocumentInfo.from_response(data)
 
     # ── Document Versions ──
 
     def list_versions(self, project_id: UUID, document_id: UUID) -> list[DocumentVersionInfo]:
-        self._log_call("list_versions", project_id=str(project_id), document_id=str(document_id))
         response = self._get(f"/projects/{project_id}/documents/{document_id}/versions")
-        if response.status_code == 200:
-            items = _require_list(self._parse_json(response))
-            return [DocumentVersionInfo.from_response(item) for item in items]
-        raise self._safe_error(response.status_code)
+        items = self._parse_list_response(response, 200)
+        return [DocumentVersionInfo.from_response(item) for item in items]
 
     # ── Upload / Paste ──
 
     def upload_version(
         self, project_id: UUID, document_id: UUID, filename: str, data: bytes
     ) -> IngestionVersionInfo:
-        self._log_call(
-            "upload_version",
-            project_id=str(project_id),
-            document_id=str(document_id),
-            filename=filename,
-        )
         response = self._post(
             f"/projects/{project_id}/documents/{document_id}/versions/upload",
             files={"file": (filename, data)},
         )
-        if response.status_code == 202:
-            return IngestionVersionInfo.from_response(self._parse_json(response))
-        raise self._safe_error(response.status_code)
+        resp_data: dict[str, Any] = self._handle_response(response, 202)
+        return IngestionVersionInfo.from_response(resp_data)
 
     def paste_version(self, project_id: UUID, document_id: UUID, text: str) -> IngestionVersionInfo:
-        self._log_call("paste_version", project_id=str(project_id), document_id=str(document_id))
         response = self._post(
             f"/projects/{project_id}/documents/{document_id}/versions/paste",
             body={"text": text},
         )
-        if response.status_code == 202:
-            return IngestionVersionInfo.from_response(self._parse_json(response))
-        raise self._safe_error(response.status_code)
+        data = self._handle_response(response, 202)
+        return IngestionVersionInfo.from_response(data)
