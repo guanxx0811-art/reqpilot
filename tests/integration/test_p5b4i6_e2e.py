@@ -306,6 +306,64 @@ def _snapshot_business_data(
     )
 
 
+# ── Workflow control snapshot (ReviewRun + WorkflowExecution) ──
+
+
+@dataclass(frozen=True, slots=True)
+class _WorkflowControlSnapshot:
+    rr_id: UUID
+    rr_status: str
+    rr_processing_token: UUID | None
+    rr_processing_started_at: object | None  # datetime | None, but no import
+    rr_completed_at: object | None
+    rr_error_code: str | None
+    we_id: UUID
+    we_status: str
+    we_processing_token: UUID | None
+    we_processing_started_at: object | None
+    we_worker_id: str | None
+    we_checkpoint_generation: int
+    we_checkpoint_synchronized: bool
+    we_checkpoint_sync_token: UUID | None
+    we_checkpoint_sync_started_at: object | None
+    we_checkpoint_sync_worker_id: str | None
+
+
+def _snapshot_workflow_control(
+    uow_factory: Callable[[], SqlAlchemyUnitOfWork],
+    pid: UUID,
+    rid: UUID,
+    wid: UUID,
+) -> _WorkflowControlSnapshot:
+    """Read-only control state snapshot of ReviewRun + WorkflowExecution."""
+    with uow_factory() as uow:
+        rr = uow.review_runs.get_by_id(pid, rid)
+        we = uow.workflow_executions.get_by_id(pid, wid)
+        # read-only: do NOT call uow.commit()
+    if rr is None:
+        raise RuntimeError(f"ReviewRun {rid} not found")
+    if we is None:
+        raise RuntimeError(f"WorkflowExecution {wid} not found")
+    return _WorkflowControlSnapshot(
+        rr_id=rr.id,
+        rr_status=rr.status.value,
+        rr_processing_token=rr.processing_token,
+        rr_processing_started_at=rr.processing_started_at,
+        rr_completed_at=rr.completed_at,
+        rr_error_code=rr.error_code,
+        we_id=we.id,
+        we_status=we.status.value,
+        we_processing_token=we.processing_token,
+        we_processing_started_at=we.processing_started_at,
+        we_worker_id=we.worker_id,
+        we_checkpoint_generation=we.checkpoint_generation,
+        we_checkpoint_synchronized=we.checkpoint_synchronized,
+        we_checkpoint_sync_token=we.checkpoint_sync_token,
+        we_checkpoint_sync_started_at=we.checkpoint_sync_started_at,
+        we_checkpoint_sync_worker_id=we.checkpoint_sync_worker_id,
+    )
+
+
 # ==================================================================
 # P5-B4-I6 Group E: retry does not duplicate business data
 # ==================================================================
@@ -471,6 +529,12 @@ class TestE2EFullBusinessCycle:
             snapshot_b_before = _snapshot_business_data(
                 _uow, seed_b.project_id, seed_b.review_run_id
             )
+            ctrl_b_before = _snapshot_workflow_control(
+                _uow,
+                seed_b.project_id,
+                seed_b.review_run_id,
+                seed_b.workflow_execution_id,
+            )
 
             fake_retrieval_a = _FakeOrchestratedRetrieval(
                 project_id=pid_a,
@@ -606,6 +670,15 @@ class TestE2EFullBusinessCycle:
             )
             assert snapshot_b_after == snapshot_b_before, (
                 "project B business data must not change during project A workflow"
+            )
+            ctrl_b_after = _snapshot_workflow_control(
+                _uow,
+                seed_b.project_id,
+                seed_b.review_run_id,
+                seed_b.workflow_execution_id,
+            )
+            assert ctrl_b_after == ctrl_b_before, (
+                "project B workflow control state must not change during project A workflow"
             )
 
             # cross-project access denied
