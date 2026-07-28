@@ -26,3 +26,9 @@ class AnalysisDecisionRepository(Protocol):
     def link_issues(self, links: Sequence[AnalysisDecisionIssueLink]) -> None: ...
 
     def list_issue_ids(self, project_id: UUID, analysis_decision_id: UUID) -> frozenset[UUID]: ...
+
+    def list_by_issue_ids(
+        self, project_id: UUID, issue_ids: frozenset[UUID]
+    ) -> list[AnalysisDecision]:
+        """列出与任一 Issue 关联的 AnalysisDecision（去重）。"""
+        ...

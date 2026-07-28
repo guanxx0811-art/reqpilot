@@ -145,6 +145,32 @@ class SqlAlchemyIssueRepository:
         ).all()
         return frozenset(r.evidence_id for r in rows)
 
+    def list_by_requirement_id(self, project_id: UUID, requirement_id: UUID) -> list[Issue]:
+        from reqpilot.infrastructure.database.models.requirement_version import (
+            RequirementVersionRecord,
+        )
+
+        stmt = (
+            select(IssueRecord)
+            .join(
+                IssueRequirementVersionRecord,
+                IssueRequirementVersionRecord.issue_id == IssueRecord.id,
+            )
+            .join(
+                RequirementVersionRecord,
+                RequirementVersionRecord.id == IssueRequirementVersionRecord.requirement_version_id,
+            )
+            .where(
+                IssueRecord.project_id == project_id,
+                IssueRequirementVersionRecord.project_id == project_id,
+                RequirementVersionRecord.requirement_id == requirement_id,
+            )
+            .order_by(IssueRecord.created_at.desc())
+            .distinct()
+        )
+        records = self._session.execute(stmt).scalars().all()
+        return [_record_to_entity(r) for r in records]
+
 
 def _record_to_entity(record: IssueRecord) -> Issue:
     return Issue(

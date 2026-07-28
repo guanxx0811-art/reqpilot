@@ -4,10 +4,70 @@
 
 ## Git 基线
 
-- 当前分支：`phase-5-review-workflow`。
-- P5-B4 最终封板基线：`09b783d`（I6 项目隔离验收）。
-- P5-B5 最终封板基线：I1=`9343dee`，I2=`203a710`，I3=待提交。
+- 当前分支：`phase-8-product-closure`。
+- Phase 7 最终封板基线：`c2024b5`（分支 `phase-7-evaluation`）。
 - 未配置 remote，未执行 push。
+
+## Phase 8 完成状态
+
+Phase 8：Backend Completion & Product Closure，已完成。
+
+### 新增文件
+
+- `apps/api/schemas/requirement.py`：Requirement API Schema
+- `apps/api/routers/requirements.py`：Requirement 只读 API router
+- `apps/api/routers/evaluations.py`：Evaluation Baseline API router
+- `src/reqpilot/application/requirement/requirement_read_service.py`：Requirement 只读查询服务
+- `tests/unit/api/test_phase8_requirement_api.py`：Requirement API 契约测试
+- `tests/unit/api/test_phase8_evaluation_api.py`：Evaluation API 契约测试
+- `tests/unit/web/test_phase8_api_client.py`：Web Client DTO 契约测试
+- `tests/unit/infrastructure/test_phase8_issue_repository.py`：IssueRepository 查询测试
+
+### 修改文件
+
+- `src/reqpilot/domain/issues/repository.py`：新增 `list_by_requirement_id`
+- `src/reqpilot/domain/analysis_decisions/repository.py`：新增 `list_by_issue_ids`
+- `src/reqpilot/domain/action_items/repository.py`：新增 `list_by_source_issue_ids`
+- `src/reqpilot/infrastructure/database/repositories/issue_repository.py`：实现新方法
+- `src/reqpilot/infrastructure/database/repositories/analysis_decision_repository.py`：实现新方法
+- `src/reqpilot/infrastructure/database/repositories/action_item_repository.py`：实现新方法
+- `apps/api/dependencies.py`：新增 `get_requirement_read_service`
+- `apps/api/main.py`：注册 requirements 和 evaluations router
+- `apps/web/api_client.py`：新增 Requirement 和 Evaluation DTO + client 方法
+- `apps/web/pages/requirement_registry.py`：激活页面（移除 backend-blocked）
+- `apps/web/pages/evaluation_dashboard.py`：激活页面（移除 backend-blocked）
+- `tests/unit/web/test_review.py`：更新 AppTest（3 项 skip，页面已激活需 HTTP）
+
+### 能力清单
+
+- Requirement 列表 API：`GET /projects/{pid}/requirements?type=&status=&limit=&offset=`
+- Requirement 详情 API：`GET /projects/{pid}/requirements/{rid}`（含 Evidence、Issue、Decision、ActionItem 关联）
+- Evaluation Baseline API：`GET /evaluations/phase7/baseline`
+- Requirement Registry 页面：只读，真实数据，移除 backend-blocked
+- Evaluation Dashboard 页面：展示 Phase 7 deterministic baseline，移除 backend-blocked
+
+### 不变量
+
+- 不新增 migration（Alembic current: 0006，heads: 0006）
+- 不修改 Domain Entity
+- 不修改 Graph topology
+- 不修改 ModelGateway Protocol
+- 不修改 Review Workflow 语义
+- 不调用真实模型
+- 不新增依赖
+
+### 质量门
+
+- Phase 8 测试：20 passed
+- non-real_model 全量回归：2268 passed，0 failed，0 errors，7 skipped，3 deselected
+- Ruff Check：All checks passed
+- Ruff Format Check：19 files already formatted
+- Mypy：Success（219 source files）
+
+## 上一阶段（Phase 7）摘要
+
+- Phase 7 最终封板基线：`c2024b5`（分支 `phase-7-evaluation`）
+- 22 Evaluation Cases、5 Metrics、Deterministic Baseline、5 Demo Scenarios
 
 ## P5-B5 验收提交链
 

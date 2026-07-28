@@ -404,3 +404,38 @@ def get_review_workflow_service() -> Any:
         worker_id="api-worker",
         stale_timeout=stale_td,
     )
+
+
+# ------------------------------------------------------------------ #
+# Phase 8：Requirement Read Service
+# ------------------------------------------------------------------ #
+
+
+def get_requirement_read_service(session: SessionDep) -> Any:
+    """构造 RequirementReadService——只读查询，不写数据库。"""
+    from reqpilot.application.requirement.requirement_read_service import (
+        RequirementReadService,
+    )
+    from reqpilot.infrastructure.database.repositories.action_item_repository import (
+        SqlAlchemyActionItemRepository,
+    )
+    from reqpilot.infrastructure.database.repositories.analysis_decision_repository import (
+        SqlAlchemyAnalysisDecisionRepository,
+    )
+    from reqpilot.infrastructure.database.repositories.evidence_repository import (
+        SqlAlchemyEvidenceRepository,
+    )
+    from reqpilot.infrastructure.database.repositories.issue_repository import (
+        SqlAlchemyIssueRepository,
+    )
+    from reqpilot.infrastructure.database.repositories.requirement_repository import (
+        SqlAlchemyRequirementRepository,
+    )
+
+    return RequirementReadService(
+        requirement_repo=SqlAlchemyRequirementRepository(session),
+        evidence_repo=SqlAlchemyEvidenceRepository(session),
+        issue_repo=SqlAlchemyIssueRepository(session),
+        decision_repo=SqlAlchemyAnalysisDecisionRepository(session),
+        action_item_repo=SqlAlchemyActionItemRepository(session),
+    )

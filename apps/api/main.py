@@ -4,7 +4,16 @@ from fastapi import FastAPI
 
 from apps.api.error_handlers import register_retrieval_error_handlers
 from apps.api.request_context import RequestIdMiddleware
-from apps.api.routers import document_versions, documents, ingestion, projects, retrieval, reviews
+from apps.api.routers import (
+    document_versions,
+    documents,
+    evaluations,
+    ingestion,
+    projects,
+    requirements,
+    retrieval,
+    reviews,
+)
 
 app = FastAPI(title="ReqPilot API", version="0.0.0")
 
@@ -18,6 +27,8 @@ app.include_router(document_versions.router)
 app.include_router(ingestion.router)
 app.include_router(retrieval.router)
 app.include_router(reviews.router)
+app.include_router(requirements.router)
+app.include_router(evaluations.router)
 
 # Error handlers（B6 retrieval 相关）
 register_retrieval_error_handlers(app)

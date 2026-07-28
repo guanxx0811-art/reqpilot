@@ -14,7 +14,7 @@ from uuid import UUID
 import httpx
 
 DEFAULT_API_BASE_URL = "http://localhost:8000"
-DEFAULT_CONNECT_TIMEOUT = 5.0
+DEFAULT_CONNECT_TIMEOUT = 2.0
 DEFAULT_READ_TIMEOUT = 30.0
 
 
@@ -362,6 +362,45 @@ def _require_bool(value: object) -> bool:
     raise UnexpectedResponse()
 
 
+def _require_float(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise UnexpectedResponse()
+    return float(value)
+
+
+def _require_opt_float(value: object) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise UnexpectedResponse()
+    return float(value)
+
+
+def _require_opt_int(value: object) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise UnexpectedResponse()
+    return value
+
+
+def _require_opt_uuid(value: object) -> UUID | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, str):
+        raise UnexpectedResponse()
+    try:
+        return UUID(value)
+    except (ValueError, AttributeError):
+        raise UnexpectedResponse() from None
+
+
+def _require_str_tuple(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        raise UnexpectedResponse()
+    return tuple(_require_str(item) for item in value)
+
+
 # ── API Client ──
 
 
@@ -563,3 +602,343 @@ class ReqPilotApiClient:
         )
         data = self._handle_response(response, 200)
         return HumanDecisionInfo.from_response(data)
+
+    # ── Requirements ──
+
+    def list_requirements(
+        self,
+        project_id: UUID,
+        requirement_type: str | None = None,
+        status: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[RequirementSummaryInfo]:
+        params: dict[str, str] = {"limit": str(limit), "offset": str(offset)}
+        if requirement_type:
+            params["requirement_type"] = requirement_type
+        if status:
+            params["status"] = status
+        qs = "&".join(f"{k}={v}" for k, v in params.items())
+        response = self._get(f"/projects/{project_id}/requirements?{qs}")
+        items = self._parse_list_response(response, 200)
+        return [RequirementSummaryInfo.from_response(item) for item in items]
+
+    def get_requirement(self, project_id: UUID, requirement_id: UUID) -> RequirementDetailInfo:
+        response = self._get(f"/projects/{project_id}/requirements/{requirement_id}")
+        data = self._handle_response(response, 200)
+        return RequirementDetailInfo.from_response(data)
+
+    # ── Evaluation ──
+
+    def get_phase7_baseline(self) -> EvaluationBaselineInfo:
+        response = self._get("/evaluations/phase7/baseline")
+        data = self._handle_response(response, 200)
+        return EvaluationBaselineInfo.from_response(data)
+
+
+# ── Requirement DTO ──
+
+
+@dataclass(frozen=True, slots=True)
+class RequirementSummaryInfo:
+    id: UUID
+    project_id: UUID
+    origin_key: str
+    status: str
+    requirement_type: str | None
+    title: str | None
+    risk_level: str | None
+    current_version: int
+    created_at: str
+
+    @classmethod
+    def from_response(cls, item: object) -> RequirementSummaryInfo:
+        d = _require_dict(item)
+        return cls(
+            id=_require_uuid(d.get("id")),
+            project_id=_require_uuid(d.get("project_id")),
+            origin_key=_require_str(d.get("origin_key")),
+            status=_require_str(d.get("status")),
+            requirement_type=_require_opt_str(d.get("requirement_type")),
+            title=_require_opt_str(d.get("title")),
+            risk_level=_require_opt_str(d.get("risk_level")),
+            current_version=_require_int(d.get("current_version")),
+            created_at=_require_str(d.get("created_at")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceSummaryInfo:
+    evidence_id: UUID
+    relation: str
+    text_snippet: str
+    reference: str
+    chunk_index: int
+
+    @classmethod
+    def from_response(cls, item: object) -> EvidenceSummaryInfo:
+        d = _require_dict(item)
+        return cls(
+            evidence_id=_require_uuid(d.get("evidence_id")),
+            relation=_require_str(d.get("relation")),
+            text_snippet=_require_str(d.get("text_snippet")),
+            reference=_require_str(d.get("reference")),
+            chunk_index=_require_int(d.get("chunk_index")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class IssueSummaryInfo:
+    issue_id: UUID
+    category: str
+    severity: str
+    status: str
+    title: str
+    origin_key: str
+
+    @classmethod
+    def from_response(cls, item: object) -> IssueSummaryInfo:
+        d = _require_dict(item)
+        return cls(
+            issue_id=_require_uuid(d.get("issue_id")),
+            category=_require_str(d.get("category")),
+            severity=_require_str(d.get("severity")),
+            status=_require_str(d.get("status")),
+            title=_require_str(d.get("title")),
+            origin_key=_require_str(d.get("origin_key")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class DecisionSummaryInfo:
+    decision_id: UUID
+    summary: str
+    risk_level: str
+    recommendation: str | None
+
+    @classmethod
+    def from_response(cls, item: object) -> DecisionSummaryInfo:
+        d = _require_dict(item)
+        return cls(
+            decision_id=_require_uuid(d.get("decision_id")),
+            summary=_require_str(d.get("summary")),
+            risk_level=_require_str(d.get("risk_level")),
+            recommendation=_require_opt_str(d.get("recommendation")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ActionItemSummaryInfo:
+    action_item_id: UUID
+    description: str
+    status: str
+    source_issue_id: UUID | None
+
+    @classmethod
+    def from_response(cls, item: object) -> ActionItemSummaryInfo:
+        d = _require_dict(item)
+        return cls(
+            action_item_id=_require_uuid(d.get("action_item_id")),
+            description=_require_str(d.get("description")),
+            status=_require_str(d.get("status")),
+            source_issue_id=_require_opt_uuid(d.get("source_issue_id")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RequirementDetailInfo:
+    id: UUID
+    project_id: UUID
+    origin_key: str
+    status: str
+    current_version: int
+    created_at: str
+    title: str | None
+    description: str | None
+    requirement_type: str | None
+    user_role: str | None
+    scenario: str | None
+    expected_behavior: str | None
+    business_rules: tuple[str, ...] = ()
+    acceptance_criteria: tuple[str, ...] = ()
+    risk_level: str | None = None
+    confidence: float | None = None
+    evidence: tuple[EvidenceSummaryInfo, ...] = ()
+    issues: tuple[IssueSummaryInfo, ...] = ()
+    analysis_decisions: tuple[DecisionSummaryInfo, ...] = ()
+    action_items: tuple[ActionItemSummaryInfo, ...] = ()
+
+    @classmethod
+    def from_response(cls, data: object) -> RequirementDetailInfo:
+        d = _require_dict(data)
+        ev_raw = d.get("evidence")
+        if not isinstance(ev_raw, list):
+            raise UnexpectedResponse()
+        iss_raw = d.get("issues")
+        if not isinstance(iss_raw, list):
+            raise UnexpectedResponse()
+        dec_raw = d.get("analysis_decisions")
+        if not isinstance(dec_raw, list):
+            raise UnexpectedResponse()
+        ai_raw = d.get("action_items")
+        if not isinstance(ai_raw, list):
+            raise UnexpectedResponse()
+        return cls(
+            id=_require_uuid(d.get("id")),
+            project_id=_require_uuid(d.get("project_id")),
+            origin_key=_require_str(d.get("origin_key")),
+            status=_require_str(d.get("status")),
+            current_version=_require_int(d.get("current_version")),
+            created_at=_require_str(d.get("created_at")),
+            title=_require_opt_str(d.get("title")),
+            description=_require_opt_str(d.get("description")),
+            requirement_type=_require_opt_str(d.get("requirement_type")),
+            user_role=_require_opt_str(d.get("user_role")),
+            scenario=_require_opt_str(d.get("scenario")),
+            expected_behavior=_require_opt_str(d.get("expected_behavior")),
+            business_rules=_require_str_tuple(d.get("business_rules")),
+            acceptance_criteria=_require_str_tuple(d.get("acceptance_criteria")),
+            risk_level=_require_opt_str(d.get("risk_level")),
+            confidence=_require_opt_float(d.get("confidence")),
+            evidence=tuple(EvidenceSummaryInfo.from_response(e) for e in ev_raw),
+            issues=tuple(IssueSummaryInfo.from_response(i) for i in iss_raw),
+            analysis_decisions=tuple(DecisionSummaryInfo.from_response(dc) for dc in dec_raw),
+            action_items=tuple(ActionItemSummaryInfo.from_response(a) for a in ai_raw),
+        )
+
+
+# ── Evaluation DTO ──
+
+
+@dataclass(frozen=True, slots=True)
+class EvalMetricSet:
+    all_correct_rate: float
+    avg_citation_completeness: float
+    avg_field_completeness: float
+    category_match_rate: float
+    human_decision_match_rate: float
+    schema_valid_rate: float
+
+    @classmethod
+    def from_response(cls, data: object) -> EvalMetricSet:
+        d = _require_dict(data)
+        return cls(
+            all_correct_rate=_require_float(d.get("all_correct_rate")),
+            avg_citation_completeness=_require_float(d.get("avg_citation_completeness")),
+            avg_field_completeness=_require_float(d.get("avg_field_completeness")),
+            category_match_rate=_require_float(d.get("category_match_rate")),
+            human_decision_match_rate=_require_float(d.get("human_decision_match_rate")),
+            schema_valid_rate=_require_float(d.get("schema_valid_rate")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class EvalConfiguration:
+    model_role: str
+    prompt_version: str
+    evidence_max_items: int
+    evidence_max_chars: int
+    successful_cases: int
+    failed_cases: int
+    latency_total_ms: float
+    metrics: EvalMetricSet
+
+    @classmethod
+    def from_response(cls, item: object) -> EvalConfiguration:
+        d = _require_dict(item)
+        m_raw = d.get("aggregate_metrics")
+        if not isinstance(m_raw, dict):
+            raise UnexpectedResponse()
+        return cls(
+            model_role=_require_str(d.get("model_role")),
+            prompt_version=_require_str(d.get("prompt_version")),
+            evidence_max_items=_require_int(d.get("evidence_max_items")),
+            evidence_max_chars=_require_int(d.get("evidence_max_chars")),
+            successful_cases=_require_int(d.get("successful_cases")),
+            failed_cases=_require_int(d.get("failed_cases")),
+            latency_total_ms=_require_float(d.get("latency_total_ms")),
+            metrics=EvalMetricSet.from_response(m_raw),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class EvalCaseResult:
+    case_id: str
+    schema_valid: bool
+    citation_completeness: float
+    category_match: bool
+    required_field_completeness: float
+    human_decision_match: bool | None
+    all_correct: bool
+    prediction_source: str
+
+    @classmethod
+    def from_response(cls, item: object) -> EvalCaseResult:
+        d = _require_dict(item)
+        metrics = d.get("metrics")
+        if not isinstance(metrics, dict):
+            raise UnexpectedResponse()
+        details = d.get("details")
+        if not isinstance(details, dict):
+            raise UnexpectedResponse()
+        hm = metrics.get("human_decision_match")
+        if hm is not None and not isinstance(hm, bool):
+            raise UnexpectedResponse()
+        return cls(
+            case_id=_require_str(d.get("case_id")),
+            schema_valid=_require_bool(metrics.get("schema_valid")),
+            citation_completeness=_require_float(metrics.get("citation_completeness")),
+            category_match=_require_bool(metrics.get("category_match")),
+            required_field_completeness=_require_float(metrics.get("required_field_completeness")),
+            human_decision_match=hm,
+            all_correct=_require_bool(metrics.get("all_correct")),
+            prediction_source=_require_str(details.get("prediction_source")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class EvaluationBaselineInfo:
+    dataset_version: str
+    generated_at: str
+    total_cases: int
+    executed_cases: int
+    failed_cases: int
+    real_model_used: bool
+    token_usage_available: bool
+    token_usage_note: str | None
+    recommendation: str | None
+    aggregate_metrics: EvalMetricSet
+    configurations: tuple[EvalConfiguration, ...]
+    per_case_results: tuple[EvalCaseResult, ...]
+    errors: tuple[str, ...]
+
+    @classmethod
+    def from_response(cls, data: object) -> EvaluationBaselineInfo:
+        d = _require_dict(data)
+        am_raw = d.get("aggregate_metrics")
+        if not isinstance(am_raw, dict):
+            raise UnexpectedResponse()
+        cfgs_raw = d.get("configurations")
+        if not isinstance(cfgs_raw, list):
+            raise UnexpectedResponse()
+        pcr_raw = d.get("per_case_results")
+        if not isinstance(pcr_raw, list):
+            raise UnexpectedResponse()
+        errs_raw = d.get("errors")
+        if not isinstance(errs_raw, list):
+            raise UnexpectedResponse()
+        return cls(
+            dataset_version=_require_str(d.get("dataset_version")),
+            generated_at=_require_str(d.get("generated_at")),
+            total_cases=_require_int(d.get("total_cases")),
+            executed_cases=_require_int(d.get("executed_cases")),
+            failed_cases=_require_int(d.get("failed_cases")),
+            real_model_used=_require_bool(d.get("real_model_used")),
+            token_usage_available=_require_bool(d.get("token_usage_available")),
+            token_usage_note=_require_opt_str(d.get("token_usage_note")),
+            recommendation=_require_opt_str(d.get("recommendation")),
+            aggregate_metrics=EvalMetricSet.from_response(am_raw),
+            configurations=tuple(EvalConfiguration.from_response(c) for c in cfgs_raw),
+            per_case_results=tuple(EvalCaseResult.from_response(c) for c in pcr_raw),
+            errors=tuple(_require_str(e) for e in errs_raw),
+        )

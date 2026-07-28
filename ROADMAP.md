@@ -2,11 +2,12 @@
 
 ## 当前状态
 
-- 当前阶段：Phase 7 已完成。Phase 8 未开始。
+- 当前阶段：Phase 8 已完成。Phase 9 未开始。
 - P5-B4-I6 最终验收基线：`09b783d`（分支 `phase-5-review-workflow`）。
 - P5-B5 最终验收基线：`203a710`（分支 `phase-5-review-workflow`，单次封板提交）。
 - Phase 6 最终封板基线：`35049d2`（分支 `phase-6-streamlit-ui`）。
-- Phase 7 工作在分支 `phase-7-evaluation`。
+- Phase 7 最终封板基线：`c2024b5`（分支 `phase-7-evaluation`）。
+- Phase 8 工作在分支 `phase-8-product-closure`。
 - 本地目标目录：`D:/开发/reqpilot`
 - Phase 2 完成基线 commit：`965572b`（分支 `phase-2-ingestion-foundation`，B1–B6 全部提交，最终全量质量门通过）。
 - Phase 3 工作分支：`phase-3-hybrid-retrieval`，从 `965572b` 创建，已全部完成。
@@ -495,7 +496,23 @@ python -m evals.phase7.run_phase7_eval import-manual-scores --scores scores.json
 
 完成标准：至少 20 个可重复 Case，核心指标可展示，模型选择有数据依据。
 
-## Phase 8：发布准备
+## Phase 8：Backend Completion & Product Closure
+
+- [x] Requirement Registry 只读 API（列表 + 详情，含 Evidence / Issue / Decision / ActionItem 关联）。
+- [x] Evaluation Dashboard API（Phase 7 deterministic baseline 只读接口）。
+- [x] Requirement Registry 页面激活（通过 HTTP API 展示真实需求数据，移除 backend-blocked 占位）。
+- [x] Evaluation Dashboard 页面激活（展示 Phase 7 baseline 聚合指标、配置、per-case 结果、recommendation）。
+- [x] 不新增 migration；不修改 Domain Entity、Graph topology、ModelGateway Protocol；不调用真实模型。
+
+完成标准：
+
+- Requirement Registry 和 Evaluation Dashboard 页面不再 backend-blocked。
+- 两个页面通过 HTTP API 获取真实数据，不使用假数据。
+- Phase 8 相关测试全部通过（20 tests）。
+- non-real_model 全量回归通过（2268 passed, 0 failed, 0 errors）。
+- Ruff Check、Format Check、Mypy 全部通过。
+
+## Phase 9：发布准备
 
 暂不执行。功能稳定后再建立中文 GitHub README、仓库描述、License、Security、Contributing、CI、Release Checklist、截图和 Secret Scan。
 
@@ -523,5 +540,6 @@ python -m evals.phase7.run_phase7_eval import-manual-scores --scores scores.json
 
 1. Phase 5 已完成并正式封板。
 2. Phase 6 已完成并正式封板（branch: `phase-6-streamlit-ui`，HEAD: `35049d2`）。
-3. Phase 7 已完成（branch: `phase-7-evaluation`）。
-4. Phase 8（发布准备）暂不执行。
+3. Phase 7 已完成（branch: `phase-7-evaluation`，HEAD: `c2024b5`）。
+4. Phase 8 已完成（branch: `phase-8-product-closure`）。
+5. Phase 9（发布准备）未开始。

@@ -61,6 +61,22 @@ class SqlAlchemyActionItemRepository:
         records = self._session.execute(stmt).scalars().all()
         return [_record_to_entity(r) for r in records]
 
+    def list_by_source_issue_ids(
+        self, project_id: UUID, issue_ids: frozenset[UUID]
+    ) -> list[ActionItem]:
+        if not issue_ids:
+            return []
+        stmt = (
+            select(ActionItemRecord)
+            .where(
+                ActionItemRecord.project_id == project_id,
+                ActionItemRecord.source_issue_id.in_(issue_ids),
+            )
+            .order_by(ActionItemRecord.created_at.desc())
+        )
+        records = self._session.execute(stmt).scalars().all()
+        return [_record_to_entity(r) for r in records]
+
 
 def _record_to_entity(record: ActionItemRecord) -> ActionItem:
     return ActionItem(

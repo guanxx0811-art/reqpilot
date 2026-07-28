@@ -17,3 +17,9 @@ class ActionItemRepository(Protocol):
     ) -> ActionItem | None: ...
 
     def list_by_review_run(self, project_id: UUID, review_run_id: UUID) -> list[ActionItem]: ...
+
+    def list_by_source_issue_ids(
+        self, project_id: UUID, issue_ids: frozenset[UUID]
+    ) -> list[ActionItem]:
+        """列出 source_issue_id 匹配任一 Issue 的 ActionItem。"""
+        ...

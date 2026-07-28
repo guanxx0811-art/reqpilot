@@ -94,6 +94,28 @@ class SqlAlchemyAnalysisDecisionRepository:
         ).all()
         return frozenset(r.issue_id for r in rows)
 
+    def list_by_issue_ids(
+        self, project_id: UUID, issue_ids: frozenset[UUID]
+    ) -> list[AnalysisDecision]:
+        if not issue_ids:
+            return []
+        stmt = (
+            select(AnalysisDecisionRecord)
+            .join(
+                AnalysisDecisionIssueRecord,
+                AnalysisDecisionIssueRecord.analysis_decision_id == AnalysisDecisionRecord.id,
+            )
+            .where(
+                AnalysisDecisionRecord.project_id == project_id,
+                AnalysisDecisionIssueRecord.project_id == project_id,
+                AnalysisDecisionIssueRecord.issue_id.in_(issue_ids),
+            )
+            .order_by(AnalysisDecisionRecord.created_at.desc())
+            .distinct()
+        )
+        records = self._session.execute(stmt).scalars().all()
+        return [_record_to_entity(r) for r in records]
+
 
 def _record_to_entity(record: AnalysisDecisionRecord) -> AnalysisDecision:
     return AnalysisDecision(
