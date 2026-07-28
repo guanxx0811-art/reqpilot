@@ -12,7 +12,12 @@ from uuid import uuid4
 
 import pytest
 
-from reqpilot.domain.errors import ValidationError
+from reqpilot.domain.errors import (
+    IllegalStateTransitionError,
+    StaleGenerationConflictError,
+    StaleProcessingConflictError,
+    ValidationError,
+)
 from reqpilot.domain.projects.entity import Project
 from reqpilot.domain.reviews.entity import ReviewRun
 from reqpilot.domain.reviews.workflow_execution import (
@@ -57,6 +62,7 @@ def _make_running_record(pid, rid, req_id=None, worker="w1", age_minutes=10):
         processing_token=uuid4(),
         processing_started_at=datetime.now(UTC) - timedelta(minutes=age_minutes),
         worker_id=worker,
+        checkpoint_generation=0,
     )
 
 
@@ -100,6 +106,7 @@ def _make_queued_record(pid, rid, req_id=None):
         request_id=req_id or uuid4(),
         attempt_number=1,
         status=WorkflowExecutionStatus.QUEUED.value,
+        checkpoint_generation=0,
     )
 
 
@@ -676,6 +683,351 @@ class TestSkipLocked:
         finally:
             conn_b.close()
             conn_a.close()
+
+
+# -- E. claim_queued (generation +1) --
+
+
+class TestClaimQueued:
+    def test_normal_claim(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        rec = _make_queued_record(pid, rid1)
+        eid, orig_gen = rec.id, rec.checkpoint_generation
+        with uow_factory() as uow:
+            uow._session.add(rec)
+            uow.commit()
+        token = uuid4()
+        started = datetime.now(UTC)
+        with uow_factory() as uow:
+            result = uow.workflow_executions.claim_queued(
+                pid,
+                eid,
+                token,
+                "worker-1",
+                started,
+            )
+            uow.commit()
+        assert result.status == WorkflowExecutionStatus.RUNNING
+        assert result.checkpoint_generation == orig_gen + 1
+
+    def test_not_queued_raises(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        rec = _make_running_record(pid, rid1, age_minutes=10)
+        eid = rec.id
+        with uow_factory() as uow:
+            uow._session.add(rec)
+            uow.commit()
+        with uow_factory() as uow:
+            with pytest.raises(IllegalStateTransitionError):
+                uow.workflow_executions.claim_queued(pid, eid, uuid4(), "w", datetime.now(UTC))
+
+    def test_double_claim_rejected(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        rec = _make_queued_record(pid, rid1)
+        eid = rec.id
+        with uow_factory() as uow:
+            uow._session.add(rec)
+            uow.commit()
+        with uow_factory() as uow:
+            uow.workflow_executions.claim_queued(pid, eid, uuid4(), "w1", datetime.now(UTC))
+            uow.commit()
+        with uow_factory() as uow:
+            with pytest.raises(IllegalStateTransitionError):
+                uow.workflow_executions.claim_queued(pid, eid, uuid4(), "w2", datetime.now(UTC))
+
+
+# -- F. takeover_stale_running + renew_running --
+
+
+class TestTakeoverStaleRunning:
+    def test_takeover_stale(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        rec = _make_running_record(pid, rid1, age_minutes=10)
+        eid, orig_gen = rec.id, rec.checkpoint_generation
+        with uow_factory() as uow:
+            uow._session.add(rec)
+            uow.commit()
+        token = uuid4()
+        started = datetime.now(UTC)
+        with uow_factory() as uow:
+            result = uow.workflow_executions.takeover_stale_running(
+                pid,
+                eid,
+                token,
+                "new-w",
+                started,
+                _stale_before(),
+            )
+            uow.commit()
+        assert result.status == WorkflowExecutionStatus.RUNNING
+        assert result.processing_token == token
+        assert result.checkpoint_generation == orig_gen + 1
+
+    def test_not_stale_raises(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        rec = _make_running_record(pid, rid1, age_minutes=1)
+        eid = rec.id
+        with uow_factory() as uow:
+            uow._session.add(rec)
+            uow.commit()
+        with uow_factory() as uow:
+            with pytest.raises(IllegalStateTransitionError):
+                uow.workflow_executions.takeover_stale_running(
+                    pid,
+                    eid,
+                    uuid4(),
+                    "w",
+                    datetime.now(UTC),
+                    _stale_before(),
+                )
+
+
+class TestRenewRunning:
+    def test_renew_refreshes(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        rec = _make_running_record(pid, rid1, age_minutes=3)
+        eid, token = rec.id, rec.processing_token
+        with uow_factory() as uow:
+            uow._session.add(rec)
+            uow.commit()
+        with uow_factory() as uow:
+            result = uow.workflow_executions.renew_running(pid, eid, token)
+            uow.commit()
+        assert result.processing_token == token
+        assert result.processing_started_at is not None
+
+    def test_token_mismatch(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        rec = _make_running_record(pid, rid1, age_minutes=3)
+        eid = rec.id
+        with uow_factory() as uow:
+            uow._session.add(rec)
+            uow.commit()
+        with uow_factory() as uow:
+            with pytest.raises(StaleProcessingConflictError):
+                uow.workflow_executions.renew_running(pid, eid, uuid4())
+
+
+# -- G. mark_awaiting_human + fail_running --
+
+
+class TestMarkAwaitingHuman:
+    def test_normal(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        rec = _make_running_record(pid, rid1, age_minutes=3)
+        eid, token, orig_gen = rec.id, rec.processing_token, rec.checkpoint_generation
+        with uow_factory() as uow:
+            uow._session.add(rec)
+            uow.commit()
+        with uow_factory() as uow:
+            result = uow.workflow_executions.mark_awaiting_human(
+                pid,
+                eid,
+                token,
+                datetime.now(UTC),
+            )
+            uow.commit()
+        assert result.status == WorkflowExecutionStatus.AWAITING_HUMAN
+        assert result.checkpoint_generation == orig_gen
+
+    def test_token_mismatch(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        rec = _make_running_record(pid, rid1, age_minutes=3)
+        eid = rec.id
+        with uow_factory() as uow:
+            uow._session.add(rec)
+            uow.commit()
+        with uow_factory() as uow:
+            with pytest.raises(StaleProcessingConflictError):
+                uow.workflow_executions.mark_awaiting_human(pid, eid, uuid4(), datetime.now(UTC))
+
+
+class TestFailRunning:
+    def test_normal(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        rec = _make_running_record(pid, rid1, age_minutes=3)
+        eid, token = rec.id, rec.processing_token
+        with uow_factory() as uow:
+            uow._session.add(rec)
+            uow.commit()
+        with uow_factory() as uow:
+            result = uow.workflow_executions.fail_running(pid, eid, token, "err", "msg")
+            uow.commit()
+        assert result.status == WorkflowExecutionStatus.FAILED
+        assert result.processing_token is None
+
+
+# -- H. adopt / reconciliation --
+
+
+class TestAdoption:
+    def test_adopt_queued_awaiting_human(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        rec = _make_queued_record(pid, rid1)
+        eid = rec.id
+        with uow_factory() as uow:
+            uow._session.add(rec)
+            uow.commit()
+        with uow_factory() as uow:
+            result = uow.workflow_executions.adopt_queued_awaiting_human(
+                pid,
+                eid,
+                "recovery",
+                datetime.now(UTC),
+            )
+            uow.commit()
+        assert result.status == WorkflowExecutionStatus.AWAITING_HUMAN
+
+    def test_adopt_queued_completed(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        rec = _make_queued_record(pid, rid1)
+        eid = rec.id
+        with uow_factory() as uow:
+            uow._session.add(rec)
+            uow.commit()
+        with uow_factory() as uow:
+            result = uow.workflow_executions.adopt_queued_completed(
+                pid,
+                eid,
+                "recovery",
+                datetime.now(UTC),
+            )
+            uow.commit()
+        assert result.status == WorkflowExecutionStatus.COMPLETED
+
+    def test_recover_awaiting_human(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        rec = _make_awaiting_human_record(pid, rid1, sync=False)
+        eid = rec.id
+        with uow_factory() as uow:
+            uow._session.add(rec)
+            uow.commit()
+        with uow_factory() as uow:
+            result = uow.workflow_executions.recover_awaiting_human(pid, eid, "recovery-w")
+            uow.commit()
+        assert result.status == WorkflowExecutionStatus.AWAITING_HUMAN
+
+
+class TestReconcile:
+    def test_reconcile_awaiting_human_completed(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        rec = _make_awaiting_human_record(pid, rid1, sync=False)
+        eid = rec.id
+        with uow_factory() as uow:
+            uow._session.add(rec)
+            uow.commit()
+        with uow_factory() as uow:
+            result = uow.workflow_executions.reconcile_awaiting_human_completed(
+                pid,
+                eid,
+                uuid4(),
+                datetime.now(UTC),
+            )
+            uow.commit()
+        assert result.status == WorkflowExecutionStatus.COMPLETED
+        assert result.checkpoint_synchronized is False
+
+
+# -- I. checkpoint sync ownership --
+
+
+class TestCheckpointSyncOwnership:
+    @staticmethod
+    def _seed_ah(uow_factory, pid, rid1):
+        rec = _make_awaiting_human_record(pid, rid1, sync=False)
+        eid = rec.id
+        with uow_factory() as uow:
+            uow._session.add(rec)
+            uow.commit()
+        return eid
+
+    def test_claim_idle(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        eid = self._seed_ah(uow_factory, pid, rid1)
+        sync_token = uuid4()
+        with uow_factory() as uow:
+            result = uow.workflow_executions.claim_checkpoint_sync_idle(
+                pid,
+                eid,
+                sync_token,
+                "sync-w",
+            )
+            uow.commit()
+        assert result.checkpoint_sync_token == sync_token
+        assert result.checkpoint_sync_worker_id == "sync-w"
+
+    def test_mark_synchronized_cas(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        eid = self._seed_ah(uow_factory, pid, rid1)
+        sync_token = uuid4()
+        with uow_factory() as uow:
+            uow.workflow_executions.claim_checkpoint_sync_idle(pid, eid, sync_token, "w")
+            uow.commit()
+        with uow_factory() as uow:
+            result = uow.workflow_executions.mark_checkpoint_synchronized(
+                pid,
+                eid,
+                sync_token,
+                datetime.now(UTC),
+                expected_status=WorkflowExecutionStatus.AWAITING_HUMAN.value,
+                expected_generation=0,
+            )
+            uow.commit()
+        assert result.checkpoint_synchronized is True
+        assert result.checkpoint_sync_token is None
+
+    def test_mark_synchronized_wrong_generation(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        eid = self._seed_ah(uow_factory, pid, rid1)
+        sync_token = uuid4()
+        with uow_factory() as uow:
+            uow.workflow_executions.claim_checkpoint_sync_idle(pid, eid, sync_token, "w")
+            uow.commit()
+        with uow_factory() as uow:
+            with pytest.raises(StaleGenerationConflictError):
+                uow.workflow_executions.mark_checkpoint_synchronized(
+                    pid,
+                    eid,
+                    sync_token,
+                    datetime.now(UTC),
+                    expected_status=WorkflowExecutionStatus.AWAITING_HUMAN.value,
+                    expected_generation=99,
+                )
+
+    def test_mark_sync_pending(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        eid = self._seed_ah(uow_factory, pid, rid1)
+        sync_token = uuid4()
+        with uow_factory() as uow:
+            uow.workflow_executions.claim_checkpoint_sync_idle(pid, eid, sync_token, "w")
+            uow.commit()
+        with uow_factory() as uow:
+            result = uow.workflow_executions.mark_checkpoint_sync_pending(
+                pid,
+                eid,
+                sync_token,
+                expected_status=WorkflowExecutionStatus.AWAITING_HUMAN.value,
+                expected_generation=0,
+            )
+            uow.commit()
+        assert result.checkpoint_synchronized is False
+        assert result.checkpoint_sync_token is None
+
+    def test_select_next_checkpoint_sync_pending(
+        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+    ) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        eid = self._seed_ah(uow_factory, pid, rid1)
+        with uow_factory() as uow:
+            result = uow.workflow_executions.select_next_checkpoint_sync_pending()
+            assert result is not None
+            assert result.id == eid
 
 
 # -- helpers --

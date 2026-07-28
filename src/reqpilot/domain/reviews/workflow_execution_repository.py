@@ -1,8 +1,4 @@
-"""WorkflowExecutionRepository Protocol --- basic create/query/select.
-
-State transition primitives (claim_queued, takeover_stale_running, etc.)
-are deferred to later batches.
-"""
+"""WorkflowExecutionRepository Protocol — 创建、查询、ownership 转换与 checkpoint sync。"""
 
 from __future__ import annotations
 
@@ -14,11 +10,11 @@ from reqpilot.domain.reviews.workflow_execution import ReviewWorkflowExecution
 
 
 class WorkflowExecutionRepository(Protocol):
-    # -- create --
+    # ── create ──
 
     def enqueue(self, execution: ReviewWorkflowExecution) -> ReviewWorkflowExecution: ...
 
-    # -- query by id --
+    # ── query by id ──
 
     def get_by_id(self, project_id: UUID, execution_id: UUID) -> ReviewWorkflowExecution | None: ...
 
@@ -30,35 +26,273 @@ class WorkflowExecutionRepository(Protocol):
         self, project_id: UUID, review_run_id: UUID
     ) -> ReviewWorkflowExecution | None: ...
 
-    # -- scheduling selects --
+    # ── scheduling selects ──
 
     def select_next_queued_for_update(self) -> ReviewWorkflowExecution | None: ...
 
     def select_stale_running_for_update(
-        self,
-        project_id: UUID,
-        execution_id: UUID,
-        stale_before: datetime,
+        self, project_id: UUID, execution_id: UUID, stale_before: datetime
     ) -> ReviewWorkflowExecution | None: ...
 
     def list_stale_running(
-        self,
-        stale_before: datetime,
-        limit: int,
+        self, stale_before: datetime, limit: int
     ) -> list[ReviewWorkflowExecution]: ...
-
-    def list_checkpoint_sync_pending(
-        self,
-        limit: int,
-    ) -> list[ReviewWorkflowExecution]: ...
-
-    # -- human review finalization --
 
     def select_awaiting_human_for_update(
+        self, project_id: UUID, execution_id: UUID
+    ) -> ReviewWorkflowExecution | None: ...
+
+    # ── execution ownership ──
+
+    def claim_queued(
         self,
         project_id: UUID,
         execution_id: UUID,
-    ) -> ReviewWorkflowExecution | None: ...
+        processing_token: UUID,
+        worker_id: str,
+        started_at: datetime,
+    ) -> ReviewWorkflowExecution:
+        """CAS: QUEUED → RUNNING，checkpoint_generation +1。
+
+        WHERE status='queued'。SET status='running', processing lease, started_at。
+        checkpoint_generation 递增 1。
+        Fail: IllegalStateTransitionError。
+        """
+        ...
+
+    def takeover_stale_running(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        processing_token: UUID,
+        worker_id: str,
+        started_at: datetime,
+        stale_before: datetime,
+    ) -> ReviewWorkflowExecution:
+        """CAS: stale RUNNING → RUNNING，checkpoint_generation +1。
+
+        WHERE status='running' AND processing_started_at < stale_before。
+        SET 新 processing lease，checkpoint_generation +1，清除旧错误。
+        Fail: NotFoundError（不在 RUNNING）/ IllegalStateTransitionError（不 stale）。
+        """
+        ...
+
+    def renew_running(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        processing_token: UUID,
+    ) -> ReviewWorkflowExecution:
+        """刷新 RUNNING lease 的 processing_started_at。
+
+        WHERE status='running' AND processing_token=match。
+        SET processing_started_at=now。
+        Fail: StaleProcessingConflictError | IllegalStateTransitionError。
+        """
+        ...
+
+    def mark_awaiting_human(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        processing_token: UUID,
+        awaiting_human_at: datetime,
+    ) -> ReviewWorkflowExecution:
+        """RUNNING → AWAITING_HUMAN，checkpoint_generation 不变。
+
+        WHERE status='running' AND processing_token=match。
+        SET status='awaiting_human', awaiting_human_at, 清除 processing lease。
+        """
+        ...
+
+    def fail_running(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        processing_token: UUID,
+        error_code: str,
+        error_message: str,
+    ) -> ReviewWorkflowExecution:
+        """RUNNING → FAILED，checkpoint_generation 不变。
+
+        WHERE status='running' AND processing_token=match。
+        SET status='failed', last_error_code, last_error_message, 清除 processing lease。
+        """
+        ...
+
+    # ── adopt / reconciliation ──
+
+    def adopt_queued_awaiting_human(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        worker_id: str,
+        awaiting_human_at: datetime,
+    ) -> ReviewWorkflowExecution:
+        """adopt QUEUED → AWAITING_HUMAN，checkpoint_generation +1。
+
+        用于恢复已由其他路径完成的 graph interrupt 场景。
+        """
+        ...
+
+    def adopt_queued_completed(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        worker_id: str,
+        completed_at: datetime,
+    ) -> ReviewWorkflowExecution:
+        """adopt QUEUED → COMPLETED，checkpoint_generation +1。
+
+        用于恢复已由其他路径完成的 workflow 场景。
+        """
+        ...
+
+    def recover_awaiting_human(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        worker_id: str,
+    ) -> ReviewWorkflowExecution:
+        """recover AWAITING_HUMAN 供 recovery service 使用，checkpoint_generation +1。
+
+        WHERE status='awaiting_human'。
+        SET worker_id, updated_at。不设 processing lease。
+        """
+        ...
+
+    def recover_stale_running_completed(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        stale_before: datetime,
+    ) -> ReviewWorkflowExecution:
+        """stale RUNNING → COMPLETED，checkpoint_generation +1。
+
+        WHERE status='running' AND processing_started_at < stale_before。
+        SET status='completed', completed_at，清除 lease 和错误。
+        """
+        ...
+
+    def reconcile_failed_from_stale_running(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        error_code: str,
+        error_message: str,
+        stale_before: datetime,
+    ) -> ReviewWorkflowExecution:
+        """stale RUNNING → FAILED，checkpoint_generation +1。
+
+        WHERE status='running' AND processing_started_at < stale_before。
+        SET status='failed', error fields, 清除 lease。
+        """
+        ...
+
+    def reconcile_awaiting_human_completed(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        decision_id: UUID,
+        completed_at: datetime,
+    ) -> ReviewWorkflowExecution:
+        """AWAITING_HUMAN → COMPLETED，checkpoint_generation +1。
+
+        WHERE status='awaiting_human'。
+        SET status='completed', completed_at, checkpoint_synchronized=false,
+        清除 sync lease。
+        """
+        ...
+
+    # ── checkpoint sync ownership ──
+
+    def claim_checkpoint_sync_idle(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        sync_token: UUID,
+        sync_worker_id: str,
+    ) -> ReviewWorkflowExecution:
+        """CAS 获取 idle checkpoint sync lease。
+
+        WHERE status IN ('awaiting_human','completed')
+            AND checkpoint_synchronized=false AND checkpoint_sync_token IS NULL。
+        SET sync_token, sync_started_at, sync_worker_id。
+        checkpoint_generation 不变。
+        """
+        ...
+
+    def takeover_stale_checkpoint_sync(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        sync_token: UUID,
+        sync_worker_id: str,
+        stale_before: datetime,
+    ) -> ReviewWorkflowExecution:
+        """takeover stale checkpoint sync lease，checkpoint_generation +1。
+
+        WHERE status IN ('awaiting_human','completed')
+            AND checkpoint_synchronized=false
+            AND checkpoint_sync_token IS NOT NULL
+            AND checkpoint_sync_started_at < stale_before。
+        SET 新 sync_token, sync_started_at, sync_worker_id，
+        checkpoint_generation +1，清除 sync_error_code。
+        """
+        ...
+
+    def mark_checkpoint_synchronized(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        sync_token: UUID,
+        synced_at: datetime,
+        expected_status: str,
+        expected_generation: int,
+    ) -> ReviewWorkflowExecution:
+        """CAS 标记 checkpoint 同步完成。
+
+        WHERE checkpoint_sync_token=match AND status=expected_status
+            AND checkpoint_generation=expected_generation。
+        SET checkpoint_synchronized=true, checkpoint_synced_at, 清除 sync lease。
+        Fail: StaleGenerationConflictError（任一 CAS 不匹配）。
+        """
+        ...
+
+    def mark_checkpoint_sync_pending(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        sync_token: UUID,
+        expected_status: str,
+        expected_generation: int,
+    ) -> ReviewWorkflowExecution:
+        """CAS 标记 checkpoint sync 待重试（保留 synchronized=false）。
+
+        WHERE checkpoint_sync_token=match AND status=expected_status
+            AND checkpoint_generation=expected_generation。
+        SET checkpoint_sync_error_code, 清除 sync lease。
+        不改变 checkpoint_synchronized。
+        Fail: StaleGenerationConflictError。
+        """
+        ...
+
+    # ── checkpoint sync pending query ──
+
+    def list_checkpoint_sync_pending(self, limit: int) -> list[ReviewWorkflowExecution]: ...
+
+    def select_next_checkpoint_sync_pending(
+        self,
+    ) -> ReviewWorkflowExecution | None:
+        """SELECT FOR UPDATE SKIP LOCKED next pending checkpoint sync。
+
+        WHERE status IN ('awaiting_human','completed')
+            AND checkpoint_synchronized=false AND checkpoint_sync_token IS NULL。
+        ORDER BY updated_at ASC, id ASC。
+        """
+        ...
+
+    # ── human review finalization ──
 
     def complete_awaiting_human(
         self,
@@ -66,4 +300,10 @@ class WorkflowExecutionRepository(Protocol):
         execution_id: UUID,
         decision_id: UUID,
         completed_at: datetime,
-    ) -> ReviewWorkflowExecution: ...
+    ) -> ReviewWorkflowExecution:
+        """AWAITING_HUMAN → COMPLETED，checkpoint_generation +1。
+
+        SELECT FOR UPDATE。SET status='completed', completed_at,
+        checkpoint_generation +1, checkpoint_synchronized=false, 清除 sync lease。
+        """
+        ...

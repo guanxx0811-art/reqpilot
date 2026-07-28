@@ -27,6 +27,10 @@ class StaleProcessingConflictError(DomainError):
     """processing_token 不匹配，当前状态已被更新任务覆盖。"""
 
 
+class StaleGenerationConflictError(DomainError):
+    """checkpoint_generation CAS 失败，执行已被另一 claimant 获取。"""
+
+
 class StorageError(DomainError):
     """文件存储错误基类。"""
 

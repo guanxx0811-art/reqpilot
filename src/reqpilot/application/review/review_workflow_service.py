@@ -1,0 +1,455 @@
+"""ReviewWorkflowService — 正向 workflow 操作。
+
+start_workflow：原子 dual claim（同一 UoW）→ graph invoke → mark AWAITING_HUMAN。
+apply_human_decision：委托 I2 service → checkpoint sync claim → 三阶段 recovery。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
+from uuid import UUID, uuid4
+
+from langgraph.graph.state import CompiledStateGraph
+
+from reqpilot.ai.graph.checkpoint_sync_claim import (
+    CheckpointRecoveryAction,
+    CheckpointSyncClaim,
+)
+from reqpilot.ai.graph.review_context import WorkflowRuntimeContext
+from reqpilot.ai.graph.review_state import ReviewWorkflowState
+from reqpilot.ai.graph.review_workflow import build_workflow_config
+from reqpilot.application.ports.unit_of_work import UnitOfWork
+from reqpilot.application.review.apply_human_review_decision import (
+    ApplyHumanReviewDecisionInput,
+    ApplyHumanReviewDecisionResult,
+    ApplyHumanReviewDecisionService,
+)
+from reqpilot.application.review.execute_review_run_service import (
+    ExecuteReviewRunService,
+    ReviewExecutionLease,
+)
+from reqpilot.domain.enums import ReviewRunStatus
+from reqpilot.domain.errors import (
+    ConflictError,
+    IllegalStateTransitionError,
+    NotFoundError,
+    ValidationError,
+)
+from reqpilot.domain.reviews.review_decision import HumanReviewDecision
+from reqpilot.domain.reviews.workflow_execution import (
+    ReviewWorkflowExecution,
+    WorkflowExecutionStatus,
+)
+
+if TYPE_CHECKING:
+    from reqpilot.application.review.review_workflow_recovery_service import (
+        ReviewWorkflowRecoveryService,
+    )
+
+# ── error codes ──
+
+ERROR_CODE_GRAPH_FAILED = "workflow_graph_failed"
+ERROR_CODE_STATE_UPDATE_FAILED = "workflow_state_update_failed"
+_SAFE_MSG_GRAPH_FAILED = "Graph invoke failed"
+_SAFE_MSG_STATE_UPDATE_FAILED = "Failed to update execution state"
+
+
+# ── DTOs ──
+
+
+@dataclass(frozen=True, slots=True)
+class StartWorkflowInput:
+    project_id: UUID
+    review_run_id: UUID
+    workflow_execution_id: UUID
+
+    def __post_init__(self) -> None:
+        for name, val in [
+            ("project_id", self.project_id),
+            ("review_run_id", self.review_run_id),
+            ("workflow_execution_id", self.workflow_execution_id),
+        ]:
+            if not isinstance(val, UUID):
+                raise ValueError(f"{name} must be UUID")
+
+
+@dataclass(frozen=True, slots=True)
+class StartWorkflowResult:
+    workflow_execution_id: UUID
+    execution_status: WorkflowExecutionStatus
+    review_run_status: ReviewRunStatus
+    interrupt_payload: dict[str, str] | None
+    safe_error_code: str | None
+    checkpoint_generation: int
+
+
+@dataclass(frozen=True, slots=True)
+class ApplyDecisionAndSyncResult:
+    decision: ApplyHumanReviewDecisionResult
+    checkpoint_synchronized: bool
+
+
+@dataclass(frozen=True, slots=True)
+class WorkflowStatus:
+    workflow_execution_id: UUID
+    execution_status: WorkflowExecutionStatus
+    review_run_status: ReviewRunStatus | None
+    checkpoint_generation: int
+    checkpoint_synchronized: bool
+
+
+# ── dual claim result ──
+
+
+@dataclass(frozen=True, slots=True)
+class _DualClaimResult:
+    rr_lease: ReviewExecutionLease
+    we_token: UUID
+    generation: int
+
+
+# ── Service ──
+
+
+class ReviewWorkflowService:
+    def __init__(
+        self,
+        *,
+        uow_factory: Callable[[], UnitOfWork],
+        graph: CompiledStateGraph,  # type: ignore[type-arg]
+        execute_review_run_service: ExecuteReviewRunService,
+        apply_decision_service: ApplyHumanReviewDecisionService,
+        recovery_service: ReviewWorkflowRecoveryService,
+        worker_id: str,
+        stale_timeout: timedelta = timedelta(minutes=5),
+    ) -> None:
+        if not worker_id or not worker_id.strip():
+            raise ValueError("worker_id must not be blank")
+        if stale_timeout <= timedelta(0):
+            raise ValueError("stale_timeout must be > 0")
+        self._uow_factory = uow_factory
+        self._graph = graph
+        self._execute_review_run_service = execute_review_run_service
+        self._apply_decision_service = apply_decision_service
+        self._recovery = recovery_service
+        self._worker_id = worker_id.strip()
+        self._stale_timeout = stale_timeout
+
+    # ── start_workflow ──
+
+    def start_workflow(self, input: StartWorkflowInput) -> StartWorkflowResult:
+        pid, rid, wid = input.project_id, input.review_run_id, input.workflow_execution_id
+
+        # ── 1. atomic dual claim ──
+        claim_result = self._atomic_dual_claim(pid, rid, wid)
+
+        # ── 2. graph invoke ──
+        config = build_workflow_config(pid, wid, claim_result.generation)
+        context = WorkflowRuntimeContext(
+            processing_token=claim_result.rr_lease.processing_token,
+            project_id=pid,
+            review_run_id=rid,
+        )
+        initial_state = ReviewWorkflowState(
+            workflow_execution_id=wid,
+            project_id=pid,
+            review_run_id=rid,
+            review_run_status=ReviewRunStatus.RUNNING.value,
+            workflow_status=WorkflowExecutionStatus.RUNNING.value,
+        )
+        try:
+            self._graph.invoke(initial_state, config=config, context=context)  # type: ignore[call-overload]
+        except Exception:
+            self._fail_running_best_effort(pid, wid, claim_result.we_token)
+            raise
+
+        # ── 3. mark AWAITING_HUMAN ──
+        try:
+            uow = self._uow_factory()
+            with uow:
+                uow.workflow_executions.mark_awaiting_human(
+                    project_id=pid,
+                    execution_id=wid,
+                    processing_token=claim_result.we_token,
+                    awaiting_human_at=datetime.now(UTC),
+                )
+                uow.commit()
+        except Exception:
+            self._fail_running_best_effort(pid, wid, claim_result.we_token)
+            raise
+
+        # ── 4. interrupt payload ──
+        interrupt_payload: dict[str, str] = {
+            "workflow_execution_id": str(wid),
+            "project_id": str(pid),
+            "review_run_id": str(rid),
+            "status": ReviewRunStatus.AWAITING_REVIEW.value,
+        }
+
+        return StartWorkflowResult(
+            workflow_execution_id=wid,
+            execution_status=WorkflowExecutionStatus.AWAITING_HUMAN,
+            review_run_status=ReviewRunStatus.AWAITING_REVIEW,
+            interrupt_payload=interrupt_payload,
+            safe_error_code=None,
+            checkpoint_generation=claim_result.generation,
+        )
+
+    # ── claim_next_execution ──
+
+    def claim_next_execution(self) -> ReviewWorkflowExecution | None:
+        uow = self._uow_factory()
+        with uow:
+            execution = uow.workflow_executions.select_next_queued_for_update()
+            if execution is None:
+                uow.commit()
+                return None
+            claimed = uow.workflow_executions.claim_queued(
+                project_id=execution.project_id,
+                execution_id=execution.id,
+                processing_token=uuid4(),
+                worker_id=self._worker_id,
+                started_at=datetime.now(UTC),
+            )
+            uow.commit()
+            return claimed
+
+    # ── apply_human_decision ──
+
+    def apply_human_decision(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        workflow_execution_id: UUID,
+        submission_id: UUID,
+        decision: HumanReviewDecision,
+        comment: str | None = None,
+        actor_id: str | None = None,
+    ) -> ApplyDecisionAndSyncResult:
+        result = self._apply_decision_service(
+            ApplyHumanReviewDecisionInput(
+                project_id=project_id,
+                review_run_id=review_run_id,
+                workflow_execution_id=workflow_execution_id,
+                submission_id=submission_id,
+                decision=decision,
+                comment=comment,
+                actor_id=actor_id,
+            )
+        )
+
+        claim = self.claim_checkpoint_sync_for_execution(
+            project_id=project_id,
+            workflow_execution_id=workflow_execution_id,
+            decision_id=result.decision_id,
+        )
+
+        synced = False
+        if claim is not None:
+            synced = self._recovery.recover_checkpoint(claim)
+
+        return ApplyDecisionAndSyncResult(decision=result, checkpoint_synchronized=synced)
+
+    # ── get_status ──
+
+    def get_status(self, project_id: UUID, workflow_execution_id: UUID) -> WorkflowStatus | None:
+        uow = self._uow_factory()
+        with uow:
+            execution = uow.workflow_executions.get_by_id(project_id, workflow_execution_id)
+            if execution is None:
+                uow.commit()
+                return None
+            review_run = uow.review_runs.get_by_id(project_id, execution.review_run_id)
+            uow.commit()
+
+        return WorkflowStatus(
+            workflow_execution_id=execution.id,
+            execution_status=execution.status,
+            review_run_status=review_run.status if review_run else None,
+            checkpoint_generation=execution.checkpoint_generation,
+            checkpoint_synchronized=execution.checkpoint_synchronized,
+        )
+
+    # ── claim_checkpoint_sync_for_execution ──
+
+    def claim_checkpoint_sync_for_execution(
+        self,
+        project_id: UUID,
+        workflow_execution_id: UUID,
+        decision_id: UUID | None = None,
+    ) -> CheckpointSyncClaim | None:
+        sync_token = uuid4()
+        uow = self._uow_factory()
+        with uow:
+            try:
+                execution = uow.workflow_executions.claim_checkpoint_sync_idle(
+                    project_id=project_id,
+                    execution_id=workflow_execution_id,
+                    sync_token=sync_token,
+                    sync_worker_id=self._worker_id,
+                )
+            except ConflictError:
+                uow.commit()
+                return None
+
+            review_run = uow.review_runs.get_by_id(project_id, execution.review_run_id)
+            review_run_status = review_run.status if review_run else None
+
+            decision = None
+            if decision_id is not None:
+                decision = uow.review_decisions.get_by_id(project_id, decision_id)
+            elif execution.review_run_id is not None:
+                decision = uow.review_decisions.get_for_review_run(
+                    project_id, execution.review_run_id
+                )
+
+            claim = CheckpointSyncClaim(
+                workflow_execution_id=execution.id,
+                project_id=execution.project_id,
+                review_run_id=execution.review_run_id,
+                checkpoint_generation=execution.checkpoint_generation,
+                sync_token=sync_token,
+                sync_worker_id=self._worker_id,
+                expected_execution_status=execution.status,
+                action=self._determine_action(execution, decision),
+                decision_id=decision.id if decision else None,
+                review_run_status=review_run_status,
+                workflow_status=execution.status.value,
+            )
+            uow.commit()
+            return claim
+
+    # ── claim_next_checkpoint_sync ──
+
+    def claim_next_checkpoint_sync(self) -> CheckpointSyncClaim | None:
+        sync_token = uuid4()
+        stale_before = datetime.now(UTC) - self._stale_timeout
+        uow = self._uow_factory()
+        with uow:
+            execution = uow.workflow_executions.select_next_checkpoint_sync_pending()
+            if execution is None:
+                uow.commit()
+                return None
+            try:
+                execution = uow.workflow_executions.claim_checkpoint_sync_idle(
+                    project_id=execution.project_id,
+                    execution_id=execution.id,
+                    sync_token=sync_token,
+                    sync_worker_id=self._worker_id,
+                )
+            except ConflictError:
+                try:
+                    execution = uow.workflow_executions.takeover_stale_checkpoint_sync(
+                        project_id=execution.project_id,
+                        execution_id=execution.id,
+                        sync_token=sync_token,
+                        sync_worker_id=self._worker_id,
+                        stale_before=stale_before,
+                    )
+                except ConflictError:
+                    uow.commit()
+                    return None
+
+            decision = uow.review_decisions.get_for_review_run(
+                execution.project_id, execution.review_run_id
+            )
+            review_run = uow.review_runs.get_by_id(execution.project_id, execution.review_run_id)
+
+            claim = CheckpointSyncClaim(
+                workflow_execution_id=execution.id,
+                project_id=execution.project_id,
+                review_run_id=execution.review_run_id,
+                checkpoint_generation=execution.checkpoint_generation,
+                sync_token=sync_token,
+                sync_worker_id=self._worker_id,
+                expected_execution_status=execution.status,
+                action=self._determine_action(execution, decision),
+                decision_id=decision.id if decision else None,
+                review_run_status=review_run.status if review_run else None,
+                workflow_status=execution.status.value,
+            )
+            uow.commit()
+            return claim
+
+    # ── internals ──
+
+    def _atomic_dual_claim(self, pid: UUID, rid: UUID, wid: UUID) -> _DualClaimResult:
+        rr_token = uuid4()
+        we_token = uuid4()
+        started_at = datetime.now(UTC)
+        stale_before = datetime.now(UTC) - self._stale_timeout
+
+        uow = self._uow_factory()
+        with uow:
+            execution = uow.workflow_executions.get_by_id(pid, wid)
+            if execution is None:
+                raise NotFoundError(f"WorkflowExecution {wid} not found")
+            review_run = uow.review_runs.get_by_id(pid, rid)
+            if review_run is None:
+                raise NotFoundError(f"ReviewRun {rid} not found")
+            if execution.review_run_id != rid:
+                raise ValidationError(
+                    f"execution.review_run_id ({execution.review_run_id}) != input ({rid})"
+                )
+            if execution.status is not WorkflowExecutionStatus.QUEUED:
+                raise IllegalStateTransitionError(
+                    f"Execution {wid} not QUEUED: {execution.status.value}"
+                )
+            if review_run.status not in (ReviewRunStatus.PENDING, ReviewRunStatus.FAILED):
+                raise IllegalStateTransitionError(
+                    f"ReviewRun {rid} not claimable: {review_run.status.value}"
+                )
+
+            uow.review_runs.claim_for_execution(pid, rid, rr_token, stale_before)
+            uow.workflow_executions.claim_queued(
+                project_id=pid,
+                execution_id=wid,
+                processing_token=we_token,
+                worker_id=self._worker_id,
+                started_at=started_at,
+            )
+
+            claimed_we = uow.workflow_executions.get_by_id(pid, wid)
+            assert claimed_we is not None
+            generation = claimed_we.checkpoint_generation
+
+            uow.commit()
+
+        return _DualClaimResult(
+            rr_lease=ReviewExecutionLease(
+                project_id=pid,
+                review_run_id=rid,
+                processing_token=rr_token,
+            ),
+            we_token=we_token,
+            generation=generation,
+        )
+
+    def _fail_running_best_effort(self, pid: UUID, wid: UUID, we_token: UUID) -> None:
+        try:
+            uow = self._uow_factory()
+            with uow:
+                uow.workflow_executions.fail_running(
+                    project_id=pid,
+                    execution_id=wid,
+                    processing_token=we_token,
+                    error_code=ERROR_CODE_GRAPH_FAILED,
+                    error_message=_SAFE_MSG_GRAPH_FAILED,
+                )
+                uow.commit()
+        except Exception:
+            pass
+
+    @staticmethod
+    def _determine_action(
+        execution: ReviewWorkflowExecution,
+        decision: object | None,
+    ) -> CheckpointRecoveryAction:
+        if decision is not None:
+            return CheckpointRecoveryAction.ENSURE_TERMINAL
+        if execution.status is WorkflowExecutionStatus.COMPLETED:
+            return CheckpointRecoveryAction.REBUILD_TERMINAL
+        return CheckpointRecoveryAction.REBUILD_AND_INTERRUPT
