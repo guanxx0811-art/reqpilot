@@ -84,6 +84,14 @@ class Settings(BaseSettings):
     rerank_max_documents: int = 128
     rerank_max_document_chars: int = 4096
 
+    # P5-B4-I5: Worker 配置
+    worker_id: str = "reqpilot-worker-1"
+    worker_poll_interval: float = 10.0
+    worker_max_idle_backoff: float = 60.0
+    worker_heartbeat_interval: float = 30.0
+    worker_stale_timeout: float = 300.0
+    worker_heartbeat_failure_threshold: int = 3
+
     @field_validator(
         "model_fast_max_tokens",
         "model_standard_max_tokens",

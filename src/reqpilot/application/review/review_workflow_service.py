@@ -138,6 +138,54 @@ class ReviewWorkflowService:
         claim = self._atomic_dual_claim(pid, rid, wid)
         return self._invoke_and_mark(pid, rid, wid, claim)
 
+    def execute_claimed_workflow(self, result: ClaimNextResult) -> StartWorkflowResult:
+        """Worker 入口：使用已 claim 的 outcome 执行 graph。
+
+        不再次 claim。校验 token 和 generation 均存在。
+        """
+        if result.outcome is not ClaimNextOutcome.CLAIMED:
+            raise ValidationError(f"Expected CLAIMED outcome, got {result.outcome.value}")
+        pid = result.project_id
+        rid = result.review_run_id
+        wid = result.execution_id
+        if pid is None or rid is None or wid is None:
+            raise ValidationError("CLAIMED outcome missing project_id/review_run_id/execution_id")
+        if result.rr_processing_token is None or result.we_token is None:
+            raise ValidationError("CLAIMED outcome missing processing tokens")
+        rr_lease = ReviewExecutionLease(
+            project_id=pid,
+            review_run_id=rid,
+            processing_token=result.rr_processing_token,
+        )
+        claim = self._ClaimData(
+            rr_lease=rr_lease,
+            we_token=result.we_token,
+            generation=result.checkpoint_generation,
+        )
+        return self._invoke_and_mark(pid, rid, wid, claim)
+
+    def renew_claimed_workflow(self, result: ClaimNextResult) -> None:
+        """在一个短 UoW 内 renew WorkflowExecution + ReviewRun 租约。
+
+        两个 token 都必须匹配，任一失败整体回滚。
+        """
+        pid = result.project_id
+        wid = result.execution_id
+        rid = result.review_run_id
+        we_token = result.we_token
+        rr_token = result.rr_processing_token
+        if pid is None or wid is None or rid is None or we_token is None or rr_token is None:
+            raise ValidationError("renew_claimed_workflow requires full claim data")
+        uow = self._uow_factory()
+        with uow:
+            uow.workflow_executions.renew_running(
+                project_id=pid,
+                execution_id=wid,
+                processing_token=we_token,
+            )
+            uow.review_runs.renew_execution_lease(pid, rid, rr_token)
+            uow.commit()
+
     # ── claim_next_execution ──
 
     def claim_next_execution(self) -> ClaimNextResult:

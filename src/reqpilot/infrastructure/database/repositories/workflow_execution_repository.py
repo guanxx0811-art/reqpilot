@@ -172,6 +172,25 @@ class SqlAlchemyWorkflowExecutionRepository:
         records = self._session.execute(stmt).scalars().all()
         return [_record_to_execution(r) for r in records]
 
+    def select_next_stale_running_for_update(
+        self, stale_before: datetime
+    ) -> ReviewWorkflowExecution | None:
+        stmt = (
+            select(ReviewWorkflowExecutionRecord)
+            .where(
+                ReviewWorkflowExecutionRecord.status == WorkflowExecutionStatus.RUNNING.value,
+                ReviewWorkflowExecutionRecord.processing_started_at < stale_before,
+            )
+            .order_by(
+                ReviewWorkflowExecutionRecord.processing_started_at.asc(),
+                ReviewWorkflowExecutionRecord.id.asc(),
+            )
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        record = self._session.execute(stmt).scalar_one_or_none()
+        return _record_to_execution(record) if record else None
+
     def select_awaiting_human_for_update(
         self, project_id: UUID, execution_id: UUID
     ) -> ReviewWorkflowExecution | None:

@@ -17,6 +17,10 @@ from reqpilot.ai.graph.interrupt_validation import validate_interrupt_state
 from reqpilot.ai.graph.review_state import ReviewWorkflowState
 from reqpilot.ai.graph.review_workflow import build_workflow_config
 from reqpilot.application.ports.unit_of_work import UnitOfWork
+from reqpilot.application.review.review_workflow_service import (
+    ClaimNextOutcome,
+    ClaimNextResult,
+)
 from reqpilot.domain.enums import ReviewRunStatus
 from reqpilot.domain.errors import (
     StaleGenerationConflictError,
@@ -108,6 +112,59 @@ class ReviewWorkflowRecoveryService:
             )
             uow.commit()
             return execution
+
+    # ── claim_next_stale_execution ──
+
+    def claim_next_stale_execution(
+        self,
+    ) -> ClaimNextResult | None:
+        """选择一个 stale RUNNING，在同一 UoW 内原子 takeover + claim ReviewRun。"""
+        stale_before = datetime.now(UTC) - self._stale_timeout
+        rr_token = uuid4()
+        we_token = uuid4()
+        started_at = datetime.now(UTC)
+        uow = self._uow_factory()
+        with uow:
+            execution = uow.workflow_executions.select_next_stale_running_for_update(stale_before)
+            if execution is None:
+                uow.commit()
+                return None
+
+            pid = execution.project_id
+            wid = execution.id
+            rid = execution.review_run_id
+
+            review_run = uow.review_runs.get_by_id(pid, rid)
+            if review_run is None:
+                uow.commit()
+                return None
+
+            if review_run.status is not ReviewRunStatus.RUNNING:
+                uow.commit()
+                return None
+
+            uow.review_runs.claim_for_execution(pid, rid, rr_token, stale_before)
+            taken = uow.workflow_executions.takeover_stale_running(
+                project_id=pid,
+                execution_id=wid,
+                processing_token=we_token,
+                worker_id=self._worker_id,
+                started_at=started_at,
+                stale_before=stale_before,
+            )
+            gen = taken.checkpoint_generation
+            uow.commit()
+
+        return ClaimNextResult(
+            outcome=ClaimNextOutcome.CLAIMED,
+            execution_id=wid,
+            review_run_id=rid,
+            project_id=pid,
+            resulting_status=WorkflowExecutionStatus.RUNNING,
+            rr_processing_token=rr_token,
+            we_token=we_token,
+            checkpoint_generation=gen,
+        )
 
     # ── recover_checkpoint ──
 

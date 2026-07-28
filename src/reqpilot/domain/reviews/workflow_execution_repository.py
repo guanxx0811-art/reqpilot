@@ -42,6 +42,17 @@ class WorkflowExecutionRepository(Protocol):
         self, project_id: UUID, execution_id: UUID
     ) -> ReviewWorkflowExecution | None: ...
 
+    def select_next_stale_running_for_update(
+        self, stale_before: datetime
+    ) -> ReviewWorkflowExecution | None:
+        """SELECT FOR UPDATE SKIP LOCKED next stale RUNNING execution。
+
+        WHERE status='running' AND processing_started_at < stale_before。
+        ORDER BY processing_started_at ASC, id ASC。
+        不自行 commit。
+        """
+        ...
+
     # ── execution ownership ──
 
     def claim_queued(
