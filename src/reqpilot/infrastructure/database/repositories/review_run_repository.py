@@ -276,15 +276,11 @@ class SqlAlchemyReviewRunRepository:
         record = self._get_for_update(project_id, review_run_id)
         current = ReviewRunStatus(record.status)
         if current is not ReviewRunStatus.RUNNING:
-            raise IllegalStateTransitionError(
-                f"takeover 仅允许 RUNNING，当前: {record.status}"
-            )
+            raise IllegalStateTransitionError(f"takeover 仅允许 RUNNING，当前: {record.status}")
         if record.processing_started_at is None:
             raise IllegalStateTransitionError("takeover 不允许无 processing_started_at")
         if record.processing_started_at >= stale_before:
-            raise IllegalStateTransitionError(
-                f"ReviewRun {review_run_id} 不 stale"
-            )
+            raise IllegalStateTransitionError(f"ReviewRun {review_run_id} 不 stale")
         record.processing_token = processing_token
         record.processing_started_at = datetime.now(UTC)
         self._session.flush()
