@@ -31,11 +31,14 @@ _PROJECT_SCOPED_KEYS = (
     "current_version_id",
     "current_review_run_id",
     "current_workflow_execution_id",
+    "current_requirement_id",
     "_document_list",
     "_version_list",
     "upload_target_doc",
     "paste_target_doc",
     "upload_submitted",
+    "enqueue_submitted",
+    "decision_submitted",
 )
 
 

@@ -394,39 +394,38 @@ I1 提交链：`d47e0ba` → `e32f777` → `74250b2` → `099f0d5` → `182626b`
 
 - [x] AI Requirement Review（workflow 入队 + 状态查询 + 证据检索）。
 - [x] Human Review（状态展示 + decision 提交）。
-- [x] Requirement Registry（API 缺口说明 + 筛选器预览）。
-- [x] Evaluation Dashboard（API 缺口说明 + 指标占位）。
-- [x] 页面导航更新（6 个页面全部标记为已完成）。
-- [x] 新增 API client 方法：enqueue_workflow、get_workflow_status、submit_decision、search_evidence。
-- [x] RetrievalResult + EvidenceInfo 严格 DTO 解析。
-- [x] I2 测试（6 skipped 来自 AppTest 已知限制）。
+- [x] Requirement Registry — backend-blocked（无 HTTP API）。
+- [x] Evaluation Dashboard — backend-blocked（无 HTTP API）。
+- [x] 页面导航更新（6 个页面）。
+- [x] 新增严格 DTO：WorkflowEnqueueInfo、WorkflowStatusInfo（from_response）、HumanDecisionInfo。
+- [x] 新增 production handler：_process_enqueue_submission、_process_decision_submission。
+- [x] API client：enqueue_workflow、get_workflow_status、submit_decision、search_evidence。
+- [x] I2 测试：100 passed, 4 skipped（均为 I1 AppTest expander/form 限制）。
 - [ ] Demo 用户路径测试（API 缺口阻塞完整 E2E）。
 
-I2 commit：待提交。
+I2 commit 链：`71521bf`（初始）→ corrective commit（本轮）。
 
 ### 已知 API 缺口
 
 - 无 `POST /projects/{pid}/review-runs`——无法创建 ReviewRun。
 - 无 `GET /projects/{pid}/review-runs`——无法列出 ReviewRun。
-- 无 Requirement API（列表、详情、版本）。
+- 无 Requirement API（列表、详情、版本）→ Registry backend-blocked。
 - 无持久化 Evidence API（仅检索 search 可用）。
 - 无 Issue / AnalysisDecision / ActionItem API。
-- 无 Evaluation HTTP API。
+- 无 Evaluation HTTP API → Dashboard backend-blocked。
 - 版本列表 API 不返回 `index_status`。
 
 ### AppTest 已知限制
 
-- Streamlit 1.60 `st.form` 在 `st.expander` 内不受 AppTest 支持（4 项 skip）。
-- `st.button` 与 `st.form` 上下文冲突（2 项 skip）。
-- `file_uploader` 无法注入 bytes。
+- Streamlit 1.60 `st.form` 在 `st.expander` 内不受 AppTest 支持（4 项 skip，均为 I1 Project Workspace 页面）。
 
 ### Phase 6 质量门
 
 - Ruff Check：All checks passed。
 - Ruff Format Check：20 files already formatted。
 - Mypy src apps：Success（215 source files）。
-- Phase 6 Web 测试：91 passed, 6 skipped, 0 failed。
-- non-real_model 回归：Phase 6 未引入新回归失败；Qdrant/PostgreSQL 环境错误为既定。
+- Phase 6 Web 测试：100 passed, 4 skipped, 0 failed。
+- non-real_model 回归：2145 passed, 4 skipped, 3 deselected, 26 errors（全部为 Qdrant/Storage 环境问题，Phase 6 无新增失败）。
 
 ## Phase 7：Evaluation 和 Demo 数据
 

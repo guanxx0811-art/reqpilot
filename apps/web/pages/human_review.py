@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import streamlit as st
 
-from apps.web.api_client import ApiError, ConnectionError, ReqPilotApiClient, UnexpectedResponse
+from apps.web.api_client import (
+    ApiError,
+    ConnectionError,
+    HumanDecisionInfo,
+    ReqPilotApiClient,
+    UnexpectedResponse,
+    WorkflowStatusInfo,
+)
 from apps.web.components.evidence_card import evidence_list
 from apps.web.components.loading_states import (
+    show_empty,
     show_error_safe,
     show_loading,
     show_no_selection,
@@ -70,33 +78,17 @@ def run(client: ReqPilotApiClient | None = None) -> None:
     wf_id = safe_parse_uuid(wf_id_str)
 
     if not review_run_id or not wf_id:
-        st.info("请先从「AI 需求评审」页面发起评审并记下 Workflow ID。")
-        st.caption(
-            "路径：项目工作区 → AI 需求评审 → 入队执行 → 等待状态变为 awaiting_human → 进入本页面"
-        )
+        st.info("请先从「AI 需求评审」页面输入 ReviewRun ID 并入队执行。")
         return
 
     # ── 刷新状态 ──
     if st.button("刷新状态", key="refresh_hr"):
         st.rerun()
 
+    info: WorkflowStatusInfo | None = None
     with show_loading("加载工作流状态…"):
         try:
-            data = api.get_workflow_status(project_id, review_run_id, wf_id)
-            wf_status = str(data.get("workflow_status", ""))
-            rr_status = str(data.get("review_run_status", ""))
-            requires = bool(data.get("requires_human_review", False))
-            error_code = data.get("safe_error_code")
-
-            from apps.web.api_client import WorkflowStatusInfo
-
-            info = WorkflowStatusInfo(
-                workflow_execution_id=wf_id,
-                workflow_status=wf_status,
-                review_run_status=rr_status,
-                requires_human_review=requires,
-                safe_error_code=str(error_code) if error_code else None,
-            )
+            info = api.get_workflow_status(project_id, review_run_id, wf_id)
             workflow_status_badge(info)
         except ConnectionError as e:
             show_error_safe(e.http_status, e.safe_message)
@@ -105,49 +97,35 @@ def run(client: ReqPilotApiClient | None = None) -> None:
             show_error_safe(e.http_status, e.safe_message)
             return
 
+    if info is None:
+        return
+
     # ── 提交审核决定 ──
-    if wf_status == "awaiting_human":
+    if info.workflow_status == "awaiting_human":
         st.divider()
         st.subheader("提交审核决定")
 
+        locked = bool(st.session_state.get("decision_submitted", False))
         with st.form("decision_form", clear_on_submit=True):
             decision = st.radio("决定", ["approve", "reject"], horizontal=True)
             comment = st.text_area("备注（可选）", placeholder="审核意见", max_chars=2000)
-            submitted = st.form_submit_button("提交决定")
+            submitted = st.form_submit_button("提交决定", disabled=locked)
 
             if submitted:
-                submission_id = uuid4()
-                st.session_state["decision_submitted"] = True
-                try:
-                    result = api.submit_decision(
-                        project_id,
-                        review_run_id,
-                        wf_id,
-                        submission_id,
-                        decision,
-                        comment.strip() or None,
-                    )
-                    dec = str(result.get("decision", decision))
-                    _flash(f"审核决定已提交：{dec}")
-                except ConnectionError as e:
-                    show_error_safe(e.http_status, e.safe_message)
-                except UnexpectedResponse as e:
-                    show_unexpected_error(e.safe_message)
-                except ApiError as e:
-                    if e.http_status == 409:
-                        st.warning("状态冲突：该审核项可能已被处理，请刷新。")
-                    elif e.http_status == 422:
-                        st.error("输入不合法，请检查后重试。")
-                    else:
-                        show_error_safe(e.http_status, e.safe_message)
-                finally:
-                    st.session_state["decision_submitted"] = False
-                st.rerun()
-    elif wf_status == "completed":
+                _process_decision_submission(
+                    api,
+                    project_id,
+                    review_run_id,
+                    wf_id,
+                    decision,
+                    comment.strip() or None,
+                    rerun=st.rerun,
+                )
+    elif info.workflow_status == "completed":
         st.success("此工作流已完成")
-    elif wf_status == "failed":
-        error_code = data.get("safe_error_code", "")
-        st.error(f"工作流执行失败（{error_code}）" if error_code else "工作流执行失败")
+    elif info.workflow_status == "failed":
+        ec = info.safe_error_code
+        st.error(f"工作流执行失败（{ec}）" if ec else "工作流执行失败")
 
     # ── Evidence ──
     st.divider()
@@ -156,15 +134,60 @@ def run(client: ReqPilotApiClient | None = None) -> None:
     if st.button("检索", disabled=not query.strip(), key="hr_search"):
         with show_loading("检索中…"):
             try:
-                sr_result = api.search_evidence(project_id, query.strip(), limit=5)
-                evidence_list(list(sr_result.evidence))
+                result = api.search_evidence(project_id, query.strip(), limit=5)
+                if result.evidence:
+                    evidence_list(list(result.evidence))
+                else:
+                    show_empty("未找到相关证据")
             except ConnectionError as e:
                 show_error_safe(e.http_status, e.safe_message)
             except ApiError as e:
                 show_error_safe(e.http_status, e.safe_message)
 
-    st.divider()
-    st.caption("提示：当前 API 不支持列出所有待审核项。请通过 AI 需求评审页面进入。")
+
+# ── Production handler ──
+
+
+def _process_decision_submission(
+    api: ReqPilotApiClient,
+    project_id: UUID,
+    review_run_id: UUID,
+    wf_id: UUID,
+    decision: str,
+    comment: str | None,
+    *,
+    rerun: object,
+) -> bool:
+    """Production decision handler。成功则 rerun；失败不 rerun。"""
+    st.session_state["decision_submitted"] = True
+    success = False
+    try:
+        result: HumanDecisionInfo = api.submit_decision(
+            project_id,
+            review_run_id,
+            wf_id,
+            uuid4(),
+            decision,
+            comment,
+        )
+        _flash(f"审核决定已提交：{result.decision}")
+        success = True
+    except ConnectionError as e:
+        show_error_safe(e.http_status, e.safe_message)
+    except UnexpectedResponse as e:
+        show_unexpected_error(e.safe_message)
+    except ApiError as e:
+        if e.http_status == 409:
+            st.warning("状态冲突：该审核项可能已被处理，请刷新。")
+        elif e.http_status == 422:
+            st.error("输入不合法，请检查后重试。")
+        else:
+            show_error_safe(e.http_status, e.safe_message)
+    finally:
+        st.session_state["decision_submitted"] = False
+    if success:
+        rerun()  # type: ignore[operator]
+    return success
 
 
 if __name__ == "__main__":

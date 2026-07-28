@@ -301,6 +301,62 @@ class WorkflowStatusInfo:
     decision_id: UUID | None = None
     safe_error_code: str | None = None
 
+    @classmethod
+    def from_response(cls, data: dict[str, object]) -> WorkflowStatusInfo:
+        d = _require_dict(data)
+        did = d.get("decision_id")
+        err = d.get("safe_error_code")
+        return cls(
+            workflow_execution_id=_require_uuid(d.get("workflow_execution_id")),
+            workflow_status=_require_str(d.get("workflow_status")),
+            review_run_status=_require_str(d.get("review_run_status")),
+            requires_human_review=_require_bool(d.get("requires_human_review")),
+            decision_id=_require_uuid(did) if did is not None else None,
+            safe_error_code=_require_str(err) if isinstance(err, str) else None,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class WorkflowEnqueueInfo:
+    workflow_execution_id: UUID
+    status: str
+    idempotent: bool
+
+    @classmethod
+    def from_response(cls, data: dict[str, object]) -> WorkflowEnqueueInfo:
+        d = _require_dict(data)
+        return cls(
+            workflow_execution_id=_require_uuid(d.get("workflow_execution_id")),
+            status=_require_str(d.get("status")),
+            idempotent=_require_bool(d.get("idempotent")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class HumanDecisionInfo:
+    decision_id: UUID
+    submission_id: UUID
+    decision: str
+    idempotent: bool
+    workflow_status: str
+
+    @classmethod
+    def from_response(cls, data: dict[str, object]) -> HumanDecisionInfo:
+        d = _require_dict(data)
+        return cls(
+            decision_id=_require_uuid(d.get("decision_id")),
+            submission_id=_require_uuid(d.get("submission_id")),
+            decision=_require_str(d.get("decision")),
+            idempotent=_require_bool(d.get("idempotent")),
+            workflow_status=_require_str(d.get("workflow_status")),
+        )
+
+
+def _require_bool(value: object) -> bool:
+    if isinstance(value, bool):
+        return value
+    raise UnexpectedResponse()
+
 
 # ── API Client ──
 
@@ -460,24 +516,26 @@ class ReqPilotApiClient:
         project_id: UUID,
         review_run_id: UUID,
         request_id: UUID,
-    ) -> dict[str, object]:
+    ) -> WorkflowEnqueueInfo:
         response = self._post(
             f"/projects/{project_id}/review-runs/{review_run_id}/workflow-executions",
             body={"request_id": str(request_id)},
         )
-        return self._handle_response(response, 202)
+        data = self._handle_response(response, 202)
+        return WorkflowEnqueueInfo.from_response(data)
 
     def get_workflow_status(
         self,
         project_id: UUID,
         review_run_id: UUID,
         workflow_execution_id: UUID,
-    ) -> dict[str, object]:
+    ) -> WorkflowStatusInfo:
         response = self._get(
             f"/projects/{project_id}/review-runs/{review_run_id}"
             f"/workflow-executions/{workflow_execution_id}"
         )
-        return self._handle_response(response, 200)
+        data = self._handle_response(response, 200)
+        return WorkflowStatusInfo.from_response(data)
 
     def submit_decision(
         self,
@@ -487,7 +545,7 @@ class ReqPilotApiClient:
         submission_id: UUID,
         decision: str,
         comment: str | None = None,
-    ) -> dict[str, object]:
+    ) -> HumanDecisionInfo:
         body: dict[str, object] = {
             "submission_id": str(submission_id),
             "decision": decision,
@@ -499,4 +557,5 @@ class ReqPilotApiClient:
             f"/workflow-executions/{workflow_execution_id}/decisions",
             body=body,
         )
-        return self._handle_response(response, 200)
+        data = self._handle_response(response, 200)
+        return HumanDecisionInfo.from_response(data)
