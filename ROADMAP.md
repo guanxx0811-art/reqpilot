@@ -2,14 +2,15 @@
 
 ## 当前状态
 
-- 当前阶段：Phase 5 已开始。P5-B1（核心评审领域与持久化）已完成。P5-B2 尚未开始。
+- 当前阶段：Phase 5 进行中。P5-B1、P5-B2、P5-B3 已完成。P5-B4-I1、P5-B4-I2 已完成并正式验收。P5-B4-I3 正在进行。
+- 当前实现基线：`36cfbc5`（分支 `phase-5-review-workflow`）。
 - 本地目标目录：`D:/开发/reqpilot`
 - Phase 2 完成基线 commit：`965572b`（分支 `phase-2-ingestion-foundation`，B1–B6 全部提交，最终全量质量门通过）。
-- Phase 3 工作分支：`phase-3-hybrid-retrieval`，从 `965572b` 创建。
-- Phase 4 工作分支：`phase-4-model-gateway`，从 `5d75cb9` 创建，已完成（HEAD: `561a49c`）。
+- Phase 3 工作分支：`phase-3-hybrid-retrieval`，从 `965572b` 创建，已全部完成。
+- Phase 4 工作分支：`phase-4-model-gateway`，从 `5d75cb9` 创建，已全部完成（HEAD: `561a49c`）。
 - Phase 5 工作分支：`phase-5-review-workflow`，从 `561a49c` 创建。
 - 已确定：产品定位、MVP 范围、总体架构、目录设计、AI 工作流，以及 GLM-5.2 单一生成模型策略。
-- 待执行：Phase 3 剩余批次（B2–B6）；孤儿源文件清理策略与 Qdrant 清理失败重试机制作为已知后续风险保留。
+- 真实遗留项：孤儿源文件清理策略、Qdrant 清理失败重试机制。
 - GitHub 发布材料：暂不生成，项目准备发布后单独处理。
 
 ## 状态定义
@@ -168,50 +169,230 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 
 批次计划：
 
-- [x] P5-B1：核心评审领域模型、ReviewRun 状态机、Requirement/Evidence 不可变快照与 PostgreSQL 持久化（四轮加固验收）。
-  - [x] 并发测试使用 pg_backend_pid() 证明不同 physical connection，WorkerResult frozen dataclass 严格异常处理。
-  - [x] RVE link INSERT ... ON CONFLICT + savepoint 兜底双约束并发安全（PK + UNIQUE 同时保护）。
-  - [x] Metadata FK 列/远端表验证 + create_all/drop_all 空schema/幂等。
-  - [x] 真并发 5 次重复全部稳定通过。
-  - [x] 全量回归：1269 passed，3 deselected（real_model），3 skipped（external）。
+### P5-B1：核心评审领域模型与 PostgreSQL 持久化
 
-- [x] P5-B2：Structured Output Schemas 与 Citation Contract。
-  - 提交：c727ad7、cd66063、7f1ff68（封板）。
-  - [x] Pydantic 输出 schema：RequirementExtractionOutput（顶层 evidence_sufficient StrictBool、candidate 必填 citation、insufficient reason 空白拒绝）。
-  - [x] CitationCatalog：E1..En handle 分配、CitationBinding（ID only）/PromptCitation（repr=False）、handle 对齐 + 连续性验证。
-  - [x] RequirementCandidateCatalog：R1..Rn handle 系统分配、project/run 从 CitationCatalog 派生、canonical JSON fingerprint 去重、直接构造 full invariant。
-  - [x] ModelGateway contract tests：_SequencedGatewayStub + _SecondaryOutput 多 Schema 验证、static typing contract（mypy 通过）。
-  - [x] Issue schema 延后到 P5-B3/P5-B4。
-  - [x] AI contract tests 49 + static typing 1 + 全量回归 1315 passed。
-- [x] P5-B3：确定性 Application Review Pipeline（无 LangGraph）。
-  - [x] P5-B3a：Prompt Builder（`bef2165`）。纯函数、E handle + text 展示、reference_snapshot 不进模型、UUID 防泄漏。
-  - [x] P5-B3b：Retrieval Document-Version Scope（`4397998`）。RetrievalQuery 增加 `document_version_ids`、Qdrant 服务端 `MatchAny` 过滤、RetrievalService fusion 前防线、Orchestrated 最终防线。
-  - [x] P5-B3c：ExtractRequirementCandidatesService（`fdd1661`）。PrepareReviewEvidenceService + ReviewRunSource scope mapping + Evidence 持久化与规范化 + CitationCatalog + Prompt Builder + ModelGateway STANDARD 提取 + RequirementCandidateCatalog。
-  - [x] P5-B3d：PersistRequirementCandidatesService（`9a37e57`）。review-run-scoped origin_key + 完整 snapshot + link set精确 equality + 批次原子性 + concurrent loser ConflictError。
-  - [x] P5-B3e：ExecuteReviewRunService 集成协调服务（`34db1cc`、`36de935`、当前 HEAD）。两阶段执行租约（claim → execute_claimed → AWAITING_REVIEW）、renew/fence/ensure 三种 repository 执行租约方法、P5-B3d 事务内 token fencing、atomic ensure_awaiting_review 幂等终结。
-- [ ] P5-B4：LangGraph Workflow 与后台执行。
-- [ ] P5-B5：API、E2E、Evaluation 与 Phase 5 验收。
+- [x] ReviewRun 领域实体与状态机。
+- [x] ReviewRunSource 不可变快照。
+- [x] Requirement 领域实体、RequirementVersion 与 Evidence 关系。
+- [x] Repository Protocol（ReviewRun、Requirement、Evidence）。
+- [x] SQLAlchemy ORM Model 与 Migration 0003。
+- [x] 并发测试使用 pg_backend_pid() 证明不同 physical connection，WorkerResult frozen dataclass 严格异常处理。
+- [x] RVE link INSERT ... ON CONFLICT + savepoint 兜底双约束并发安全（PK + UNIQUE 同时保护）。
+- [x] Metadata FK 列/远端表验证 + create_all/drop_all 空 schema/幂等。
+- [x] 真并发 5 次重复全部稳定通过。
+- [x] 最终验收 commit：`0031e35`。
+- [x] 全量回归：1269 passed，3 deselected（real_model），3 skipped（external）。
 
-LangGraph 节点（待 P5-B4）：
+### P5-B2：Structured Output Schemas 与 Citation Contract
+
+- [x] Pydantic 输出 schema：RequirementExtractionOutput（顶层 evidence_sufficient StrictBool、candidate 必填 citation、insufficient reason 空白拒绝）。
+- [x] CitationCatalog：E1..En handle 分配、CitationBinding（ID only）/PromptCitation（repr=False）、handle 对齐 + 连续性验证。
+- [x] RequirementCandidateCatalog：R1..Rn handle 系统分配、project/run 从 CitationCatalog 派生、canonical JSON fingerprint 去重、直接构造 full invariant。
+- [x] ModelGateway contract tests：_SequencedGatewayStub + _SecondaryOutput 多 Schema 验证、static typing contract（mypy 通过）。
+- [x] Issue schema 延后到 P5-B3/P5-B4。
+- [x] AI contract tests 49 + static typing 1 + 全量回归 1315 passed。
+- [x] 最终验收 commit：`c7c289b`。
+
+### P5-B3：确定性 Application Review Pipeline（无 LangGraph）
+
+- [x] P5-B3a：Prompt Builder（commit `bd73154`）。纯函数、E handle + text 展示、reference_snapshot 不进模型、UUID 防泄漏。
+- [x] P5-B3b：Retrieval Document-Version Scope（commit `addb069`）。RetrievalQuery 增加 `document_version_ids`、Qdrant 服务端 `MatchAny` 过滤、RetrievalService fusion 前防线、Orchestrated 最终防线。
+- [x] P5-B3c：ExtractRequirementCandidatesService（最终验收边界 `1cdd7df`）。PrepareReviewEvidenceService + ReviewRunSource scope mapping + Evidence 持久化与规范化 + CitationCatalog + Prompt Builder + ModelGateway STANDARD 提取 + RequirementCandidateCatalog。
+- [x] P5-B3d：PersistRequirementCandidatesService（最终验收边界 `cf20af1`）。review-run-scoped origin_key + 完整 snapshot + link set 精确 equality + 批次原子性 + concurrent loser ConflictError。
+- [x] P5-B3e：ExecuteReviewRunService 集成协调服务（commits: `34db1cc`、`36de935`、`6081934`、`c1fcc8e`、`5ef1f43`）。两阶段执行租约（claim → execute_claimed → AWAITING_REVIEW）、renew/fence/ensure 三种 repository 执行租约方法、P5-B3d 事务内 token fencing、atomic ensure_awaiting_review 幂等终结。
+
+### P5-B4：LangGraph Workflow、持久化 Checkpoint 与后台执行
+
+#### P5-B4-I1：WorkflowExecution durable queue
+
+- [x] ReviewWorkflowExecution entity 与 WorkflowExecutionStatus（queued / running / awaiting_human / completed / failed）。
+- [x] durable queue 与 request_id 幂等。
+- [x] processing lease 三字段一致性（processing_token + processing_started_at + worker_id）。
+- [x] checkpoint_generation 所有权字段。
+- [x] checkpoint_synchronized 状态与 checkpoint sync lease。
+- [x] WorkflowExecutionRepository Protocol。
+- [x] SQLAlchemy ORM Model（ReviewWorkflowExecutionRecord）与 Repository 实现。
+- [x] Migration 0004（review_workflow_executions 表，含完整 CHECK 约束与部分唯一索引）。
+- [x] UnitOfWork 接入。
+- [x] 真实 PostgreSQL repository、schema 与并发测试。
+- [x] 提交：`48ff0c1`。
+
+#### P5-B4-I2：ReviewDecision 与原子人工审核终结
+
+- [x] HumanReviewDecision（approve / reject）。
+- [x] immutable ReviewDecision 领域实体。
+- [x] ReviewDecisionRepository Protocol。
+- [x] SQLAlchemy ORM Model（ReviewDecisionRecord）与 Repository 实现。
+- [x] Migration 0005（review_decisions 表）。
+- [x] ApplyHumanReviewDecisionService：approve/reject 原子终结。
+- [x] submission_id 幂等。
+- [x] 真实并发 winner/loser 收敛。
+- [x] 未知 IntegrityError 原样传播。
+- [x] Decision flush 后中途失败的事务回滚验证。
+- [x] 测试数据库隔离收口。
+- [x] 提交：`f90e86f`（主体实现）、`f548390`（并发与原子回滚纠偏）、`36cfbc5`（全量回归测试隔离）。
+- [x] 最终验证：1733 passed、0 failed、0 errors、3 deselected（real_model）、2 个已记录 SAWarning。
+
+#### P5-B4-I3：LangGraph 与 PostgresSaver
+
+- [-] 进行中——当前只完成代码库探索与实施计划，尚无实现 commit。实现基线为 `36cfbc5`。
+
+任务清单：
+
+- [ ] 添加 LangGraph 与 langgraph-checkpoint-postgres 依赖，更新 lock。
+- [ ] 建立 `src/reqpilot/ai/graph/` 模块边界。
+- [ ] 定义 ReviewState（TypedDict，对齐 AI_WORKFLOW.md）。
+- [ ] 实现 graph builder：StateGraph 构建、确定性路由与条件边。
+- [ ] 实现 `prepare_review` 节点。
+- [ ] 实现 `retrieve_evidence` 节点。
+- [ ] 实现 `extract_requirements` 节点。
+- [ ] 实现 `validate_requirements` 节点。
+- [ ] 实现 `compare_versions` 节点。
+- [ ] 实现 `detect_issues` 节点。
+- [ ] 实现 `assess_risk` 节点。
+- [ ] 实现 `human_review` interrupt（LangGraph interrupt 暂停，恢复后继续下游）。
+- [ ] 实现 `save_results` 节点。
+- [ ] 实现 `generate_report` 节点。
+- [ ] 实现 structured-output 失败修复或重试路径（按 AI_WORKFLOW.md 要求）。
+- [ ] 集成 PostgreSQL PostgresSaver。
+- [ ] 实现 thread/config ownership（thread_id ↔ review_run_id 映射）。
+- [ ] 定义 interrupt/resume graph contract。
+- [ ] 编写 checkpoint 持久化测试。
+- [ ] 编写 graph 节点单元测试。
+- [ ] 编写真实 PostgreSQL 集成测试。
+
+I3 不包含：
+
+- 独立 worker。
+- API route。
+- Streamlit UI。
+- 完整 application orchestration（延后到 I4）。
+- Phase 5 最终验收。
+
+LangGraph 节点清单（与 I3 对齐，I3 完成前全部 `[ ]`）：
 
 - [ ] ReviewState。
 - [ ] `prepare_review`。
 - [ ] `retrieve_evidence`。
 - [ ] `extract_requirements`。
 - [ ] `validate_requirements`。
+- [ ] `repair_structured_output`（按 AI_WORKFLOW.md 要求）。
 - [ ] `compare_versions`。
 - [ ] `detect_issues`。
 - [ ] `assess_risk`。
 - [ ] `human_review` interrupt。
-- [ ] PostgreSQL Checkpointer。
+- [ ] PostgreSQL PostgresSaver / Checkpointer。
 - [ ] `save_results`。
 - [ ] `generate_report`。
-- [ ] 节点和 E2E 测试。
+- [ ] 节点单元测试与 graph E2E 测试。
 
 完成标准：正常路径完整；高风险强制暂停；人工操作后恢复；重试不产生重复 Requirement。
 
-尚未实现：Issue/Decision/ActionItem 实体表、ModelCall 持久化、LangGraph/checkpointer 依赖、
-structured output schema、prompt、API route、background task、真实模型调用。
+#### P5-B4-I4：Application Services
+
+- [ ] 未开始。
+
+任务清单：
+
+- [ ] 启动或恢复 WorkflowExecution 的 application service。
+- [ ] graph invoke / resume 协调。
+- [ ] ReviewRun 与 WorkflowExecution 状态协调。
+- [ ] checkpoint_generation 所有权管理。
+- [ ] checkpoint sync claim。
+- [ ] generation + token + worker + expected status CAS（Compare-And-Swap）。
+- [ ] AWAITING_HUMAN 与 COMPLETED reconciliation。
+- [ ] 人工 Decision 与 graph resume 的桥接。
+- [ ] 幂等、项目隔离和事务边界。
+- [ ] 不得在本批实现常驻 worker。
+
+#### P5-B4-I5：独立后台 Worker
+
+- [ ] 未开始。
+
+任务清单：
+
+- [ ] queued execution claim。
+- [ ] stale RUNNING takeover。
+- [ ] processing lease renew / heartbeat。
+- [ ] fencing。
+- [ ] graph 执行。
+- [ ] checkpoint sync。
+- [ ] retry / backoff。
+- [ ] 优雅停止。
+- [ ] 独立进程或 CLI 入口。
+- [ ] 不得依赖 API 进程内 BackgroundTasks 作为持久执行保证。
+
+#### P5-B4-I6：并发、恢复与 E2E 验收
+
+- [ ] 未开始。
+
+任务清单：
+
+- [ ] 两个 worker 竞争同一 execution。
+- [ ] stale processing lease takeover。
+- [ ] generation ownership fencing。
+- [ ] stale checkpoint sync takeover。
+- [ ] interrupt 后崩溃恢复。
+- [ ] 人工决定后恢复。
+- [ ] COMPLETED checkpoint reconciliation。
+- [ ] retry 不重复 Requirement。
+- [ ] crash window 验证。
+- [ ] 真实 PostgreSQL E2E。
+- [ ] 全量非 real_model 回归。
+- [ ] 外部模型测试默认跳过。
+
+#### P5-B4-I7：文档与最终封板
+
+- [ ] 未开始。
+
+任务清单：
+
+- [ ] 更新 ROADMAP 至 P5-B4 完成状态。
+- [ ] 更新 ARCHITECTURE 以反映 LangGraph 实现细节。
+- [ ] 更新 AI_WORKFLOW 以匹配实际 graph 结构。
+- [ ] 更新 PROJECT_STRUCTURE 以反映 ai/graph/ 目录。
+- [ ] 更新 development checkpoint。
+- [ ] 补充运行和恢复说明。
+- [ ] 整理最终提交链。
+- [ ] 确认 Migration 状态。
+- [ ] 全仓 Ruff、Format、Mypy。
+- [ ] 完整非 real_model 测试。
+- [ ] P5-B4 最终验收结论。
+
+### P5-B5：API、E2E、Evaluation 与 Phase 5 验收
+
+- [ ] 未开始。
+
+任务清单：
+
+领域与持久化：
+
+- [ ] Issue 领域实体（状态/分类/严重程度）、Repository Protocol、ORM Model 与 Migration。
+- [ ] Decision 结果实体与持久化（区别于 ReviewDecision 的人工审核记录）。
+- [ ] ActionItem 实体与持久化。
+- [ ] ModelCall 脱敏持久化（tokens/latency/status/schema_valid/error_type）。
+
+API：
+
+- [ ] Review workflow enqueue API。
+- [ ] Workflow status 查询 API。
+- [ ] Human decision API。
+- [ ] Retry / recovery API。
+- [ ] project_id 隔离。
+- [ ] OpenAPI error contract。
+
+Evaluation：
+
+- [ ] Phase 5 E2E dataset（虚构脱敏、固定 UUID）。
+- [ ] Requirement extraction evaluation（字段准确率、漏提率、误提率）。
+- [ ] Issue / conflict detection evaluation（Conflict Recall）。
+- [ ] HITL resume evaluation。
+- [ ] Checkpoint recovery E2E。
+- [ ] 真实 PostgreSQL + Qdrant 集成。
+- [ ] 真实模型测试独立 marker，默认不运行（`REQPILOT_RUN_REAL_MODEL_TESTS=1`）。
+- [ ] Phase 5 最终完整质量门（ruff、format、mypy、pytest 全量）。
+
+Phase 5 完成标准：正常路径完整；高风险强制暂停；人工操作后恢复；重试不产生重复 Requirement。
 
 ## Phase 6：Streamlit 产品界面
 
@@ -240,6 +421,20 @@ structured output schema、prompt、API route、background task、真实模型�
 
 暂不执行。功能稳定后再建立中文 GitHub README、仓库描述、License、Security、Contributing、CI、Release Checklist、截图和 Secret Scan。
 
+## 结构化 Backlog
+
+以下项目已确认但尚未实现：
+
+- P5-B4-I3～I7 全部未完成项。
+- Issue 领域实体与持久化。
+- Decision 结果实体与持久化（非 ReviewDecision）。
+- ActionItem 实体与持久化。
+- ModelCall 脱敏持久化。
+- Phase 5 API route。
+- Phase 5 evaluation 与真实模型联调。
+- 孤儿源文件清理策略。
+- Qdrant 清理失败重试机制。
+
 ## 待用户授权操作
 
 下列操作不随任何 Phase 自动执行，需用户明确授权：
@@ -250,9 +445,11 @@ structured output schema、prompt、API route、background task、真实模型�
 ## 当前阻塞
 
 - 暂无已确认阻塞。
-- Phase 0 开始前需要完成本机开发环境只读检查。
-- 如果缺少必要工具，将其记录为阻塞，不要自动安装。
 
 ## 下一步
 
-Phase 2 完成基线 commit `965572b`。Phase 3 已全部完成。Phase 4 已全部完成（P4-B1/P4-B2/P4-B3）。Phase 5（LangGraph 需求评审流程）尚未开始。
+1. 本次 ROADMAP-only docs commit。
+2. 以该 docs commit 为新基线恢复 P5-B4-I3 实施。
+3. I3 完成前不进入 I4。
+4. I3 只运行受影响测试，提交前执行一次统一验收。
+5. 不重新审计或重复验证已封板的 I1/I2，除非 I3 实际修改其代码。
