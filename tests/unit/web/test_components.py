@@ -1,30 +1,51 @@
-"""Phase 6-I1 组件渲染测试。"""
+"""Phase 6-I1 组件渲染测试 — 使用元素 value 断言文本。"""
 
 from __future__ import annotations
 
 from streamlit.testing.v1 import AppTest
 
 
-def _ev_card_script(**overrides):
-    kw = dict(
-        rank=1,
-        reference="prd.pdf v1 p3",
-        text="system shall respond in 2s.",
-        chunk_id="00000000-0000-0000-0000-000000000099",
-        document_id="00000000-0000-0000-0000-000000000098",
-        document_version_id="00000000-0000-0000-0000-000000000097",
-        source_type="paragraph",
-        chunk_index=3,
-        page_number=3,
-        slide_number=None,
-        sheet_name=None,
-        cell_range=None,
-        heading_path=("Perf",),
-        score=0.92,
-        score_type="rerank",
-    )
-    kw.update(overrides)
-    return f"""
+def _visible_text(at) -> str:
+    """收集所有可见文本用于断言。"""
+    parts: list[str] = []
+    for cap in at.caption:
+        parts.append(cap.value or "")
+    for md in at.markdown:
+        parts.append(md.value or "")
+    for info in at.info:
+        parts.append(info.value or "")
+    for warn in at.warning:
+        parts.append(warn.value or "")
+    for err in at.error:
+        parts.append(err.value or "")
+    for succ in at.success:
+        parts.append(succ.value or "")
+    for met in at.metric:
+        parts.append(met.value or "")
+    return " ".join(parts)
+
+
+class TestEvidenceCard:
+    def _at(self, **overrides):
+        kw = dict(
+            rank=1,
+            reference="prd.pdf v1 p3",
+            text="system shall respond in 2s.",
+            chunk_id="00000000-0000-0000-0000-000000000099",
+            document_id="00000000-0000-0000-0000-000000000098",
+            document_version_id="00000000-0000-0000-0000-000000000097",
+            source_type="paragraph",
+            chunk_index=3,
+            page_number=3,
+            slide_number=None,
+            sheet_name=None,
+            cell_range=None,
+            heading_path=("Perf",),
+            score=0.92,
+            score_type="rerank",
+        )
+        kw.update(overrides)
+        return AppTest.from_string(f"""
 import streamlit as st
 from apps.web.api_client import EvidenceInfo
 from apps.web.components.evidence_card import evidence_card
@@ -41,11 +62,60 @@ ev = EvidenceInfo(
     heading_path={kw["heading_path"]}, score={kw["score"]}, score_type="{kw["score_type"]}",
 )
 evidence_card(ev)
-"""
+""")
+
+    def test_renders_reference(self):
+        at = self._at()
+        at.run()
+        assert not at.exception
+        assert "prd.pdf v1 p3" in _visible_text(at)
+
+    def test_renders_text(self):
+        at = self._at()
+        at.run()
+        assert "system shall respond in 2s" in _visible_text(at)
+
+    def test_renders_score(self):
+        at = self._at()
+        at.run()
+        vt = _visible_text(at)
+        assert "0.92" in vt
+        assert "RERANK" in vt
+
+    def test_renders_page_number(self):
+        at = self._at(page_number=5)
+        at.run()
+        assert "第 5 页" in _visible_text(at)
+
+    def test_renders_heading_path(self):
+        at = self._at(heading_path=("Auth", "Login"))
+        at.run()
+        vt = _visible_text(at)
+        assert "Auth" in vt
+        assert "Login" in vt
+
+    def test_hides_chunk_id(self):
+        at = self._at()
+        at.run()
+        vt = _visible_text(at) + str(at.main)
+        assert "00000000-0000-0000-0000-000000000099" not in vt
+
+    def test_hides_document_id(self):
+        at = self._at()
+        at.run()
+        vt = _visible_text(at) + str(at.main)
+        assert "00000000-0000-0000-0000-000000000098" not in vt
+
+    def test_hides_doc_version_id(self):
+        at = self._at()
+        at.run()
+        vt = _visible_text(at) + str(at.main)
+        assert "00000000-0000-0000-0000-000000000097" not in vt
 
 
-def _wf_script(status, review, human, code="None"):
-    return f"""
+class TestWorkflowStatus:
+    def _at(self, status, review, human, code="None"):
+        return AppTest.from_string(f"""
 import streamlit as st
 from apps.web.api_client import WorkflowStatusInfo
 from apps.web.components.workflow_status import workflow_status_badge
@@ -57,82 +127,53 @@ info = WorkflowStatusInfo(
     requires_human_review={human}, decision_id=None, safe_error_code={code},
 )
 workflow_status_badge(info)
-"""
+""")
 
-
-class TestEvidenceCard:
-    def test_renders(self):
-        at = AppTest.from_string(_ev_card_script())
+    def test_queued_visible(self):
+        at = self._at("queued", "pending", "False")
         at.run()
         assert not at.exception
+        assert "queued" in _visible_text(at).lower()
 
-    def test_hides_chunk_id(self):
-        at = AppTest.from_string(_ev_card_script())
+    def test_running_visible(self):
+        at = self._at("running", "running", "False")
         at.run()
-        assert "00000000-0000-0000-0000-000000000099" not in str(at.main)
+        assert "running" in _visible_text(at).lower()
 
-    def test_hides_document_id(self):
-        at = AppTest.from_string(_ev_card_script())
+    def test_awaiting_human_visible(self):
+        at = self._at("awaiting_human", "awaiting_review", "True")
         at.run()
-        assert "00000000-0000-0000-0000-000000000098" not in str(at.main)
+        vt = _visible_text(at)
+        assert "awaiting_human" in vt.lower()
+        # 人工审核提示
+        assert "需要人工审核" in vt
 
-    def test_hides_document_version_id(self):
-        at = AppTest.from_string(_ev_card_script())
+    def test_completed_visible(self):
+        at = self._at("completed", "completed", "False")
         at.run()
-        assert "00000000-0000-0000-0000-000000000097" not in str(at.main)
+        assert "completed" in _visible_text(at).lower()
 
-    def test_renders_with_locations(self):
-        at = AppTest.from_string(
-            _ev_card_script(
-                page_number=5,
-                slide_number=None,
-                sheet_name=None,
-                heading_path=("Auth", "Login"),
-            )
-        )
+    def test_failed_visible(self):
+        at = self._at("failed", "failed", "False", '"ERR_CODE"')
         at.run()
-        assert not at.exception
+        vt = _visible_text(at)
+        assert "failed" in vt.lower()
+        assert "ERR_CODE" in vt
 
-
-class TestWorkflowStatus:
-    def test_queued(self):
-        at = AppTest.from_string(_wf_script("queued", "pending", "False"))
+    def test_unknown_visible(self):
+        at = self._at("unknown_xyz", "unknown", "False")
         at.run()
-        assert not at.exception
-
-    def test_running(self):
-        at = AppTest.from_string(_wf_script("running", "running", "False"))
-        at.run()
-        assert not at.exception
-
-    def test_awaiting_human(self):
-        at = AppTest.from_string(_wf_script("awaiting_human", "awaiting_review", "True"))
-        at.run()
-        assert not at.exception
-
-    def test_completed(self):
-        at = AppTest.from_string(_wf_script("completed", "completed", "False"))
-        at.run()
-        assert not at.exception
-
-    def test_failed(self):
-        at = AppTest.from_string(_wf_script("failed", "failed", "False", '"ERR_CODE"'))
-        at.run()
-        assert not at.exception
-
-    def test_unknown(self):
-        at = AppTest.from_string(_wf_script("unknown_xyz", "unknown", "False"))
-        at.run()
-        assert not at.exception
+        assert "unknown_xyz" in _visible_text(at)
 
     def test_hides_wf_execution_id(self):
-        at = AppTest.from_string(_wf_script("completed", "completed", "False"))
+        at = self._at("completed", "completed", "False")
         at.run()
-        assert "00000000-0000-0000-0000-000000000099" not in str(at.main)
+        vt = _visible_text(at) + str(at.main)
+        assert "00000000-0000-0000-0000-000000000099" not in vt
 
 
 class TestLoading:
-    def test_context_manager_works(self):
+    def test_context_manager(self):
         from apps.web.components.loading_states import show_loading
 
         with show_loading("test"):

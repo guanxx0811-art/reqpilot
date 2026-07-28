@@ -10,6 +10,7 @@ from apps.web.api_client import (
     ApiError,
     ConnectionError,
     DocumentInfo,
+    IngestionVersionInfo,
     ReqPilotApiClient,
     UnexpectedResponse,
 )
@@ -92,19 +93,19 @@ def _build_doc_options(
 ) -> tuple[list[str], dict[str, str]]:
     """使用 UUID 作为 option，title 作为 label。
 
-    所有重复标题都显示短 UUID 或创建日期区分。
+    当标题重复时，所有同名项都显示短 UUID 区分。
     """
+    from collections import Counter
+
+    title_counts: Counter[str] = Counter(d.title for d in documents)
     options: list[str] = []
     labels: dict[str, str] = {}
-    seen: dict[str, int] = {}
     for doc in documents:
         did = str(doc.id)
         title = doc.title
-        if title in seen:
-            seen[title] += 1
+        if title_counts[title] > 1:
             label = f"{title} · {did[:8]}"
         else:
-            seen[title] = 0
             label = title
         options.append(did)
         labels[did] = label
@@ -237,6 +238,7 @@ def _upload_form(
         submit_disabled = bool(st.session_state.get("upload_submitted", False))
         if st.button("上传并解析", key="upload_btn", disabled=submit_disabled):
             st.session_state["upload_submitted"] = True
+            success = False
             try:
                 with show_loading("上传并解析中…"):
                     result = api.upload_version(
@@ -248,6 +250,7 @@ def _upload_form(
                     f"索引状态：{_index_status_label(result.index_status)}"
                     "（来自本次上传响应）"
                 )
+                success = True
             except ConnectionError as e:
                 show_error_safe(e.http_status, e.safe_message)
             except UnexpectedResponse as e:
@@ -256,6 +259,7 @@ def _upload_form(
                 show_error_safe(e.http_status, e.safe_message)
             finally:
                 st.session_state["upload_submitted"] = False
+            if success:
                 st.rerun()
 
 
@@ -338,6 +342,30 @@ def _show_versions(
             with cs:
                 st.caption(f"解析：{_parse_status_label(ver.parse_status)}")
                 st.caption("索引状态请在上传成功后即时查看，版本列表不提供索引状态")
+
+
+# ── 可测试 action 函数 ──
+
+
+def perform_create_document(
+    api: ReqPilotApiClient, project_id: UUID, title: str, description: str | None
+) -> DocumentInfo:
+    """调用 API 创建 Document，异常原样传播。"""
+    return api.create_document(project_id, title, description)
+
+
+def perform_upload_version(
+    api: ReqPilotApiClient, project_id: UUID, document_id: UUID, filename: str, data: bytes
+) -> IngestionVersionInfo:
+    """调用 API 上传版本，异常原样传播。"""
+    return api.upload_version(project_id, document_id, filename, data)
+
+
+def perform_paste_version(
+    api: ReqPilotApiClient, project_id: UUID, document_id: UUID, text: str
+) -> IngestionVersionInfo:
+    """调用 API 粘贴文本版本，异常原样传播。"""
+    return api.paste_version(project_id, document_id, text)
 
 
 if __name__ == "__main__":
