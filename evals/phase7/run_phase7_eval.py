@@ -77,11 +77,19 @@ def cmd_run_deterministic(args: argparse.Namespace) -> int:
         pred_ids = set(predictions.keys())
         case_ids = {c.case_id for c in dataset.cases}
         missing_preds = case_ids - pred_ids
+        unknown_preds = pred_ids - case_ids
+        errors: list[str] = []
         if missing_preds:
-            print(
-                f"[FAIL] Predictions missing for cases: {sorted(missing_preds)}",
-                file=sys.stderr,
+            errors.append(
+                f"Predictions missing for cases: {sorted(missing_preds)}"
             )
+        if unknown_preds:
+            errors.append(
+                f"Predictions contain unknown case_ids: {sorted(unknown_preds)}"
+            )
+        if errors:
+            for err in errors:
+                print(f"[FAIL] {err}", file=sys.stderr)
             return 1
 
         configs: list[EvalConfiguration] = [
@@ -268,13 +276,52 @@ def cmd_aggregate(args: argparse.Namespace) -> int:
         merged_errors.extend(r.get("errors", []))
         merged_per_case.extend(r.get("per_case_results", []))
 
-    aggregate: dict[str, dict[str, float]] = {
-        "from_reports": {
-            "count": len(reports),
-            "total_executed": total_executed,
-            "total_failed": total_failed,
+    # 从 per_case_results 重新计算 aggregate metrics
+    n = len(merged_per_case)
+    if n == 0:
+        aggregate_metrics: dict[str, float] = {}
+    else:
+        schema_valid_count = 0
+        citation_sum = 0.0
+        cat_match_count = 0
+        field_sum = 0.0
+        human_match_count = 0
+        human_total = 0
+        all_correct_count = 0
+
+        for cr in merged_per_case:
+            m = cr.get("metrics")
+            if not isinstance(m, dict):
+                raise ValueError(f"case {cr.get('case_id', '?')}: metrics 不是 dict")
+
+            try:
+                if m.get("schema_valid") is True:
+                    schema_valid_count += 1
+                citation_sum += float(m.get("citation_completeness", 0))
+                if m.get("category_match") is True:
+                    cat_match_count += 1
+                field_sum += float(m.get("required_field_completeness", 0))
+                if m.get("human_decision_match") is not None:
+                    human_total += 1
+                    if m.get("human_decision_match") is True:
+                        human_match_count += 1
+                if m.get("all_correct") is True:
+                    all_correct_count += 1
+            except (TypeError, ValueError) as e:
+                raise ValueError(
+                    f"case {cr.get('case_id', '?')}: invalid metric value: {e}"
+                ) from e
+
+        aggregate_metrics = {
+            "schema_valid_rate": schema_valid_count / n,
+            "avg_citation_completeness": citation_sum / n,
+            "category_match_rate": cat_match_count / n,
+            "avg_field_completeness": field_sum / n,
+            "human_decision_match_rate": (
+                human_match_count / human_total if human_total > 0 else 1.0
+            ),
+            "all_correct_rate": all_correct_count / n,
         }
-    }
 
     recommendation = "review_failed_cases" if total_failed > 0 else "ready_for_demo"
 
@@ -286,7 +333,7 @@ def cmd_aggregate(args: argparse.Namespace) -> int:
         "executed_cases": total_executed,
         "failed_cases": total_failed,
         "configurations": all_configs,
-        "aggregate": aggregate,
+        "aggregate_metrics": aggregate_metrics,
         "per_case_results": merged_per_case,
         "errors": merged_errors,
         "recommendation": recommendation,

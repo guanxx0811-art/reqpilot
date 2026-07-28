@@ -49,6 +49,38 @@ class TestCLIDeterministic:
             Path(output).unlink(missing_ok=True)
 
 
+    def test_unknown_predictions_rejected(self):
+        import tempfile
+
+        with tempfile.NamedTemporaryFile(suffix=".jsonl", delete=False, mode="w") as f:
+            f.write(
+                json.dumps({
+                    "case_id": "unknown-999", "output_valid": True,
+                    "predicted_requirement_types": [], "predicted_issue_categories": [],
+                    "citation_ids": [], "required_fields_total": 0,
+                    "required_fields_valid": 0, "actual_human_review": False,
+                })
+                + "\n"
+            )
+            pred_path = f.name
+        with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as f:
+            output = f.name
+        try:
+            result = subprocess.run(
+                [
+                    sys.executable, "-m", "evals.phase7.run_phase7_eval",
+                    "run-deterministic", "--predictions", pred_path,
+                    "--output", output,
+                ],
+                capture_output=True, text=True, cwd=str(_phase7_dir().parent.parent),
+            )
+            assert result.returncode != 0
+            assert "unknown" in result.stderr.lower()
+        finally:
+            Path(pred_path).unlink(missing_ok=True)
+            Path(output).unlink(missing_ok=True)
+
+
 class TestCLIRealModelGuard:
     def test_real_model_requires_flag(self):
         result = subprocess.run(
@@ -94,6 +126,10 @@ class TestCLIAggregate:
                 agg = json.load(f)
             assert agg["aggregate_version"] == "1.0.0"
             assert len(agg["source_reports"]) == 2
+            # 验证 aggregate_metrics 被计算
+            am = agg.get("aggregate_metrics", {})
+            assert "schema_valid_rate" in am
+            assert "all_correct_rate" in am
         finally:
             Path(r1).unlink(missing_ok=True)
             Path(r2).unlink(missing_ok=True)

@@ -154,3 +154,10 @@ uv run --locked --default-index https://pypi.org/simple \
 2. 展示 baseline report JSON 结构
 3. 说明 real-model runner 的 opt-in 机制
 4. 不演示实际 API 调用
+
+## 当前状态说明
+
+- 已提交的 `phase7_baseline_report.json` 为 deterministic baseline（`real_model_used=false`）
+- 未调用真实 GLM-5.2 API
+- Token usage 不可用（`token_usage_available: false`）
+- Phase 8 未开始

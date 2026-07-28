@@ -175,21 +175,39 @@ def _filter_evidence(
     max_items: int,
     max_chars: int,
 ) -> tuple[list[EvidenceItem], int, int]:
-    """按配置筛选 evidence——稳定顺序，确定性截断。
+    """按配置筛选 evidence——稳定顺序，字符预算确定性截断。
+
+    - max_items 和 max_chars 都必须 > 0
+    - 最多保留 max_items 条
+    - 所有返回 Evidence 的 text 字符总数不超过 max_chars
+    - 第一条 Evidence 超过 max_chars 时截断 text（保留 evidence_id 和 reference）
+    - subsequent items：若剩余 budget 不足以容纳，停止
 
     Returns:
         (filtered_items, actual_count, actual_chars)
     """
+    if max_items <= 0:
+        raise ValueError(f"max_items 必须 > 0，实际: {max_items}")
+    if max_chars <= 0:
+        raise ValueError(f"max_chars 必须 > 0，实际: {max_chars}")
+
     items = evidence[:max_items]
-    total_chars = 0
+    remaining = max_chars
     result: list[EvidenceItem] = []
+
     for item in items:
-        new_total = total_chars + len(item.text)
-        if new_total > max_chars and result:
+        if remaining <= 0:
             break
-        result.append(item)
-        total_chars = new_total
-    return result, len(result), total_chars
+        text = item.text[:remaining]
+        result.append(EvidenceItem(
+            evidence_id=item.evidence_id,
+            text=text,
+            reference=item.reference,
+        ))
+        remaining -= len(text)
+
+    actual_chars = max_chars - remaining
+    return result, len(result), actual_chars
 
 
 # ------------------------------------------------------------------ #

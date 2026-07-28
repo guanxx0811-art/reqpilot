@@ -433,14 +433,19 @@ I2 commit 链：`71521bf` → `6afe0c3` → `08c1115` → `df52193` → `1e92702
 
 Phase 7 工作分支：`phase-7-evaluation`。
 
-实施方式：单 implementation batch。
+提交链：`5d61e2f` → `49c8350` → 本提交（最终封板）。
+
+实施方式：单 implementation batch + 真实性收口。
 
 - [x] 创建虚构项目材料（SmartOrder 智能订单管理系统，`evals/phase7/`）。
-- [x] 准备需求提取、冲突检测和 HITL 测试集。
-- [x] 实现确定性 Evaluator 和人工评分导入。
-- [x] 比较 GLM-5.2 的不同 reasoning effort、Prompt 版本和 Evidence 配置。
-- [x] 记录 Prompt 版本、延迟和 Token。
-- [x] 固定面试 Demo 场景。
+- [x] 准备需求提取、冲突检测和 HITL 测试集（22 cases，每 case 独立 task + evidence）。
+- [x] 实现确定性 Evaluator（版本化 predictions JSONL 加载）和人工评分导入。
+- [x] 比较 GLM-5.2 的不同 reasoning effort（STANDARD/REASONING）、Prompt 版本（v1/v2）和 Evidence 配置（max_items/max_chars 实际生效）。
+- [x] 记录 Prompt 版本、延迟和 Token（token 当前不可用，明确标记 null）。
+- [x] 固定面试 Demo 场景（5 scenarios）。
+- [x] Aggregate CLI 计算真实 aggregate metrics。
+- [x] Deterministic baseline report 已提交（`real_model_used=false`）。
+- [x] 未调用真实模型。
 
 ### Phase 7 交付清单
 

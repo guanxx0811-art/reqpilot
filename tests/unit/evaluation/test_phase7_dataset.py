@@ -100,6 +100,35 @@ class TestPhase7DatasetLoader:
         finally:
             Path(tmp).unlink()
 
+    def test_rejects_duplicate_evidence_id(self):
+        from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
+
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".jsonl", delete=False, encoding="utf-8"
+        ) as f:
+            for i in range(20):
+                f.write(json.dumps(_make_case(i)) + "\n")
+            # 同一个 Case 内两个 E1
+            f.write(
+                json.dumps(
+                    _make_case(
+                        20,
+                        case_id="dup-ev",
+                        evidence=[
+                            {"evidence_id": "E1", "text": "a", "reference": "r1"},
+                            {"evidence_id": "E1", "text": "b", "reference": "r2"},
+                        ],
+                    )
+                )
+                + "\n"
+            )
+            tmp = f.name
+        try:
+            with pytest.raises(ValueError, match="duplicate evidence_id"):
+                load_phase7_eval_dataset(tmp)
+        finally:
+            Path(tmp).unlink()
+
     def test_malformed_json_rejected(self):
         from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
 

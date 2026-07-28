@@ -152,6 +152,15 @@ def load_phase7_eval_dataset(path: str | Path) -> Phase7EvalDataset:
                 raise ValueError(f"duplicate case_id: {case.case_id}")
             seen_ids.add(case.case_id)
 
+            # 交叉校验：case 内 evidence_id 唯一
+            seen_eids: set[str] = set()
+            for ev in case.evidence:
+                if ev.evidence_id in seen_eids:
+                    raise ValueError(
+                        f"case {case.case_id}: duplicate evidence_id: {ev.evidence_id}"
+                    )
+                seen_eids.add(ev.evidence_id)
+
             # 交叉校验：expected_citation_ids 引用必须存在于 case.evidence
             valid_eids = {e.evidence_id for e in case.evidence}
             for expected_cid in case.expected_citation_ids:

@@ -220,13 +220,14 @@ class TestEvidenceFiltering:
         from evals.phase7.phase7_eval_runner import _filter_evidence
 
         evidence = [
-            EvidenceItem(evidence_id="E1", text="a", reference="r1"),
-            EvidenceItem(evidence_id="E2", text="b", reference="r2"),
-            EvidenceItem(evidence_id="E3", text="c", reference="r3"),
+            EvidenceItem(evidence_id="E1", text="aaa", reference="r1"),
+            EvidenceItem(evidence_id="E2", text="bbb", reference="r2"),
+            EvidenceItem(evidence_id="E3", text="ccc", reference="r3"),
         ]
         filtered, count, chars = _filter_evidence(evidence, max_items=2, max_chars=1000)
         assert count == 2
         assert filtered[0].evidence_id == "E1"
+        assert chars == 6
 
     def test_max_chars_cutoff(self):
         from evals.phase7.phase7_eval_dataset import EvidenceItem
@@ -237,9 +238,46 @@ class TestEvidenceFiltering:
             EvidenceItem(evidence_id="E2", text="ghijkl", reference="r2"),
         ]
         filtered, count, chars = _filter_evidence(evidence, max_items=10, max_chars=5)
-        # E1 是 6 chars，超过 max_chars=5 但因为是第一项所以保留；E2 加入后会超，截断
-        assert count >= 1
+        assert count == 1
         assert filtered[0].evidence_id == "E1"
+        assert len(filtered[0].text) <= 5
+        assert chars == 5
+
+    def test_first_item_exceeds_max_chars(self):
+        from evals.phase7.phase7_eval_dataset import EvidenceItem
+        from evals.phase7.phase7_eval_runner import _filter_evidence
+
+        evidence = [
+            EvidenceItem(evidence_id="E1", text="toolongtext", reference="r1"),
+        ]
+        filtered, count, chars = _filter_evidence(evidence, max_items=10, max_chars=5)
+        assert count == 1
+        assert filtered[0].evidence_id == "E1"
+        assert len(filtered[0].text) == 5
+        assert chars == 5
+
+    def test_max_items_and_max_chars_together(self):
+        from evals.phase7.phase7_eval_dataset import EvidenceItem
+        from evals.phase7.phase7_eval_runner import _filter_evidence
+
+        evidence = [
+            EvidenceItem(evidence_id="E1", text="aaaa", reference="r1"),
+            EvidenceItem(evidence_id="E2", text="bbbb", reference="r2"),
+            EvidenceItem(evidence_id="E3", text="cccc", reference="r3"),
+        ]
+        filtered, count, chars = _filter_evidence(evidence, max_items=2, max_chars=6)
+        assert count == 2
+        assert chars == 6
+
+    def test_rejects_non_positive_params(self):
+        from evals.phase7.phase7_eval_dataset import EvidenceItem
+        from evals.phase7.phase7_eval_runner import _filter_evidence
+
+        evidence = [EvidenceItem(evidence_id="E1", text="a", reference="r1")]
+        with pytest.raises(ValueError, match="max_items"):
+            _filter_evidence(evidence, max_items=0, max_chars=100)
+        with pytest.raises(ValueError, match="max_chars"):
+            _filter_evidence(evidence, max_items=10, max_chars=0)
 
 
 class TestPromptVersions:
