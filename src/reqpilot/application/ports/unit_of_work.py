@@ -10,9 +10,13 @@ from types import TracebackType
 from typing import Protocol
 
 from reqpilot.application.ports.chunk_repository import ChunkRepository
+from reqpilot.domain.action_items.repository import ActionItemRepository
+from reqpilot.domain.analysis_decisions.repository import AnalysisDecisionRepository
 from reqpilot.domain.document_versions.repository import DocumentVersionRepository
 from reqpilot.domain.documents.repository import DocumentRepository
 from reqpilot.domain.evidence.repository import EvidenceRepository
+from reqpilot.domain.issues.repository import IssueRepository
+from reqpilot.domain.model_calls.repository import ModelCallRepository
 from reqpilot.domain.projects.repository import ProjectRepository
 from reqpilot.domain.requirements.repository import RequirementRepository
 from reqpilot.domain.reviews.repository import ReviewRunRepository
@@ -53,6 +57,18 @@ class UnitOfWork(Protocol):
 
     @property
     def review_decisions(self) -> ReviewDecisionRepository: ...
+
+    @property
+    def issues(self) -> IssueRepository: ...
+
+    @property
+    def analysis_decisions(self) -> AnalysisDecisionRepository: ...
+
+    @property
+    def action_items(self) -> ActionItemRepository: ...
+
+    @property
+    def model_calls(self) -> ModelCallRepository: ...
 
     def __enter__(self) -> UnitOfWork: ...
 

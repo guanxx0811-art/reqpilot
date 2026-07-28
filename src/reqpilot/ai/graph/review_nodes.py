@@ -60,15 +60,15 @@ def _make_execute_review_run_node(
 
         result: ExecuteReviewRunResult = execute_review_run_service.execute_claimed(lease)
 
-        # 防御性验证：result 的状态必须为 AWAITING_REVIEW
-        if result.resulting_status is not ReviewRunStatus.AWAITING_REVIEW:
-            raise RuntimeError(
-                f"execute_claimed 期望 AWAITING_REVIEW，实际: {result.resulting_status.value}"
-            )
+        # 根据结果状态决定 workflow_status
+        if result.resulting_status is ReviewRunStatus.COMPLETED:
+            wf_status = WorkflowExecutionStatus.COMPLETED
+        else:
+            wf_status = WorkflowExecutionStatus.AWAITING_HUMAN
 
         return {
-            "review_run_status": ReviewRunStatus.AWAITING_REVIEW.value,
-            "workflow_status": WorkflowExecutionStatus.AWAITING_HUMAN.value,
+            "review_run_status": result.resulting_status.value,
+            "workflow_status": wf_status.value,
             "safe_error_code": None,
         }
 

@@ -29,14 +29,22 @@ from reqpilot.application.retrieval.retrieval_service import RetrievalService
 from reqpilot.application.review.apply_human_review_decision import (
     ApplyHumanReviewDecisionService,
 )
+from reqpilot.application.review.assess_review_risk_service import AssessReviewRiskService
+from reqpilot.application.review.detect_issues_service import DetectIssuesService
 from reqpilot.application.review.execute_review_run_service import (
     ExecuteReviewRunService,
 )
 from reqpilot.application.review.extract_requirement_candidates_service import (
     ExtractRequirementCandidatesService,
 )
+from reqpilot.application.review.generate_review_report_service import (
+    GenerateReviewReportService,
+)
 from reqpilot.application.review.persist_requirement_candidates_service import (
     PersistRequirementCandidatesService,
+)
+from reqpilot.application.review.persist_review_analysis_service import (
+    PersistReviewAnalysisService,
 )
 from reqpilot.application.review.prepare_review_evidence_service import (
     PrepareReviewEvidenceService,
@@ -183,10 +191,18 @@ def build_worker_runtime(
             model_gateway=model_gw,
         )
         persist_svc = PersistRequirementCandidatesService(uow_factory=uow_factory)
+        detect_issues_svc = DetectIssuesService(model_gateway=model_gw)
+        assess_risk_svc = AssessReviewRiskService()
+        generate_report_svc = GenerateReviewReportService(model_gateway=model_gw)
+        persist_analysis_svc = PersistReviewAnalysisService(uow_factory=uow_factory)
         execute_svc = ExecuteReviewRunService(
             uow_factory=uow_factory,
             extract_service=extract_svc,
             persist_service=persist_svc,
+            detect_issues_service=detect_issues_svc,
+            assess_risk_service=assess_risk_svc,
+            generate_report_service=generate_report_svc,
+            persist_analysis_service=persist_analysis_svc,
             stale_timeout=stale_td,
         )
         apply_svc = ApplyHumanReviewDecisionService(uow_factory)

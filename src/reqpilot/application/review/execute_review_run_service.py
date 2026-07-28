@@ -16,16 +16,25 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from reqpilot.application.ports.unit_of_work import UnitOfWork
+from reqpilot.application.review.assess_review_risk_service import AssessReviewRiskService
+from reqpilot.application.review.detect_issues_service import DetectIssuesService
 from reqpilot.application.review.extract_requirement_candidates_service import (
     ExtractionResult,
     ExtractRequirementCandidatesInput,
     ExtractRequirementCandidatesService,
 )
+from reqpilot.application.review.generate_review_report_service import (
+    GenerateReviewReportService,
+)
 from reqpilot.application.review.persist_requirement_candidates_service import (
     PersistenceResult,
     PersistRequirementCandidatesService,
 )
-from reqpilot.domain.enums import ReviewRunStatus
+from reqpilot.application.review.persist_review_analysis_service import (
+    PersistAnalysisResult,
+    PersistReviewAnalysisService,
+)
+from reqpilot.domain.enums import ReviewRunStatus, RiskLevel
 from reqpilot.domain.errors import (
     StaleProcessingConflictError,
 )
@@ -36,10 +45,12 @@ from reqpilot.domain.errors import (
 
 ERROR_CODE_EXTRACTION_FAILED = "review_extraction_failed"
 ERROR_CODE_PERSISTENCE_FAILED = "review_persistence_failed"
+ERROR_CODE_ANALYSIS_FAILED = "review_analysis_failed"
 ERROR_CODE_EXECUTION_FAILED = "review_execution_failed"
 
 _SAFE_MSG_EXTRACTION_FAILED = "Requirement extraction failed, pipeline interrupted"
 _SAFE_MSG_PERSISTENCE_FAILED = "Requirement persistence failed, pipeline interrupted"
+_SAFE_MSG_ANALYSIS_FAILED = "Analysis pipeline failed, pipeline interrupted"
 _SAFE_MSG_EXECUTION_FAILED = "Review execution failed, pipeline interrupted"
 
 
@@ -87,13 +98,15 @@ class ExecuteReviewRunResult:
     """execute_claimed 的成功结果。
 
     不含 token/lease/error_code/error_message。
-    resulting_status 固定为 AWAITING_REVIEW。
+    resulting_status 为 AWAITING_REVIEW（高风险）或 COMPLETED（低/中风险）。
     """
 
     review_run_id: UUID
     resulting_status: ReviewRunStatus
     extraction_result: ExtractionResult
     persistence_result: PersistenceResult
+    analysis_result: PersistAnalysisResult | None = None
+    risk_level: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.review_run_id, UUID):
@@ -116,6 +129,10 @@ class ExecuteReviewRunService:
         uow_factory: Callable[[], UnitOfWork],
         extract_service: ExtractRequirementCandidatesService,
         persist_service: PersistRequirementCandidatesService,
+        detect_issues_service: DetectIssuesService | None = None,
+        assess_risk_service: AssessReviewRiskService | None = None,
+        generate_report_service: GenerateReviewReportService | None = None,
+        persist_analysis_service: PersistReviewAnalysisService | None = None,
         stale_timeout: timedelta,
     ) -> None:
         if stale_timeout <= timedelta(0):
@@ -123,6 +140,10 @@ class ExecuteReviewRunService:
         self._uow_factory = uow_factory
         self._extract_service = extract_service
         self._persist_service = persist_service
+        self._detect_issues_service = detect_issues_service
+        self._assess_risk_service = assess_risk_service
+        self._generate_report_service = generate_report_service
+        self._persist_analysis_service = persist_analysis_service
         self._stale_timeout = stale_timeout
 
     # ------------------------------------------------------------------ #
@@ -202,21 +223,76 @@ class ExecuteReviewRunService:
             )
             raise  # unreachable
 
-        # ── 步骤 5: atomic ensure AWAITING_REVIEW ──
+        # ── 步骤 5: 分析流水线（Issue 检测 → 风险评估 → 报告生成 → 持久化）──
+        analysis_result = None
+        risk_level: RiskLevel | None = None
+
+        if (
+            self._detect_issues_service is not None
+            and self._assess_risk_service is not None
+            and self._generate_report_service is not None
+            and self._persist_analysis_service is not None
+        ):
+            try:
+                issue_catalog = self._detect_issues_service.execute(
+                    project_id=pid,
+                    requirement_catalog=extraction_result.candidate_catalog,
+                    citation_catalog=extraction_result.citation_catalog,
+                )
+
+                risk_level = self._assess_risk_service.execute(issue_catalog)
+
+                report = self._generate_report_service.execute(
+                    issue_catalog=issue_catalog,
+                    citation_catalog=extraction_result.citation_catalog,
+                )
+
+                analysis_result = self._persist_analysis_service.execute(
+                    project_id=pid,
+                    review_run_id=rid,
+                    issue_catalog=issue_catalog,
+                    citation_catalog=extraction_result.citation_catalog,
+                    report=report,
+                    risk_level=risk_level,
+                )
+            except StaleProcessingConflictError:
+                raise
+            except Exception as primary_error:
+                self._handle_execution_failure(
+                    pid,
+                    rid,
+                    token,
+                    primary_error,
+                    ERROR_CODE_ANALYSIS_FAILED,
+                    _SAFE_MSG_ANALYSIS_FAILED,
+                )
+                raise
+
+        # ── 步骤 6: 根据风险等级写入最终状态 ──
+        resulting_status: ReviewRunStatus
+        if risk_level is not None and risk_level in (RiskLevel.HIGH, RiskLevel.CRITICAL):
+            resulting_status = ReviewRunStatus.AWAITING_REVIEW
+        else:
+            resulting_status = ReviewRunStatus.COMPLETED
+
         try:
-            self._ensure_awaiting_or_raise(pid, rid, token)
+            if resulting_status is ReviewRunStatus.COMPLETED:
+                self._complete_or_raise(pid, rid, token)
+            else:
+                self._ensure_awaiting_or_raise(pid, rid, token)
         except StaleProcessingConflictError:
             raise
         except Exception:
-            # finalization failure：不调用 fail_execution
             raise
 
-        # ── 步骤 6: 返回成功 result ──
+        # ── 步骤 7: 返回成功 result ──
         return ExecuteReviewRunResult(
             review_run_id=rid,
-            resulting_status=ReviewRunStatus.AWAITING_REVIEW,
+            resulting_status=resulting_status,
             extraction_result=extraction_result,
             persistence_result=persistence_result,
+            analysis_result=analysis_result,
+            risk_level=risk_level.value if risk_level else None,
         )
 
     def finalize_to_awaiting_review(
@@ -249,6 +325,12 @@ class ExecuteReviewRunService:
         """原子 ensure AWAITING_REVIEW——使用独立 fresh UoW。"""
         with self._uow_factory() as uow:
             uow.review_runs.ensure_awaiting_review(pid, rid, token)
+            uow.commit()
+
+    def _complete_or_raise(self, pid: UUID, rid: UUID, token: UUID) -> None:
+        """原子 complete——使用独立 fresh UoW。"""
+        with self._uow_factory() as uow:
+            uow.review_runs.complete(pid, rid, token)
             uow.commit()
 
     def _handle_execution_failure(

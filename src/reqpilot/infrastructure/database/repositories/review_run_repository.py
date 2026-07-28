@@ -331,6 +331,26 @@ class SqlAlchemyReviewRunRepository:
     # 内部辅助
     # ------------------------------------------------------------------ #
 
+    def reset_to_pending(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+    ) -> ReviewRun:
+        """FAILED → PENDING，清除 lease 和错误信息。"""
+        record = self._get_for_update(project_id, review_run_id)
+        current = ReviewRunStatus(record.status)
+        if current is not ReviewRunStatus.FAILED:
+            raise IllegalStateTransitionError(
+                f"reset_to_pending 仅允许 FAILED，当前: {record.status}"
+            )
+        record.status = ReviewRunStatus.PENDING.value
+        record.processing_token = None
+        record.processing_started_at = None
+        record.error_code = None
+        record.error_message = None
+        self._session.flush()
+        return _review_run_to_entity(record)
+
     def _get_for_update(self, project_id: UUID, review_run_id: UUID) -> ReviewRunRecord:
         stmt = (
             select(ReviewRunRecord)

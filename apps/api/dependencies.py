@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import Depends
 from qdrant_client import QdrantClient
@@ -306,4 +306,107 @@ def build_model_gateway() -> ModelGateway:
         role_parameters=_build_role_parameters(settings),
         timeout=settings.model_timeout_seconds,
         max_retries=settings.model_max_retries,
+    )
+
+
+# ------------------------------------------------------------------ #
+# Phase 5 P5-B5：Review Workflow Service
+# ------------------------------------------------------------------ #
+
+
+def get_review_workflow_service() -> Any:
+    """构造 ReviewWorkflowService——用于 API 路由的 workflow 操作依赖。"""
+    from datetime import timedelta
+
+    from reqpilot.ai.graph.checkpointer_adapter import (
+        normalize_postgres_dsn,
+        open_postgres_checkpointer,
+        setup_postgres_checkpointer,
+    )
+    from reqpilot.ai.graph.review_workflow import build_review_workflow
+    from reqpilot.application.review.apply_human_review_decision import (
+        ApplyHumanReviewDecisionService,
+    )
+    from reqpilot.application.review.assess_review_risk_service import (
+        AssessReviewRiskService,
+    )
+    from reqpilot.application.review.detect_issues_service import (
+        DetectIssuesService,
+    )
+    from reqpilot.application.review.execute_review_run_service import (
+        ExecuteReviewRunService,
+    )
+    from reqpilot.application.review.extract_requirement_candidates_service import (
+        ExtractRequirementCandidatesService,
+    )
+    from reqpilot.application.review.generate_review_report_service import (
+        GenerateReviewReportService,
+    )
+    from reqpilot.application.review.persist_requirement_candidates_service import (
+        PersistRequirementCandidatesService,
+    )
+    from reqpilot.application.review.persist_review_analysis_service import (
+        PersistReviewAnalysisService,
+    )
+    from reqpilot.application.review.prepare_review_evidence_service import (
+        PrepareReviewEvidenceService,
+    )
+    from reqpilot.application.review.review_workflow_recovery_service import (
+        ReviewWorkflowRecoveryService,
+    )
+    from reqpilot.application.review.review_workflow_service import ReviewWorkflowService
+
+    settings = get_settings()
+    uow_factory = get_uow_factory()
+    stale_td = timedelta(minutes=5)
+
+    model_gw = build_model_gateway()
+    orch_retrieval = build_orchestrated_retrieval_service()
+
+    prepare_evidence = PrepareReviewEvidenceService(
+        uow_factory=uow_factory,
+        orchestrated_retrieval_service=orch_retrieval,
+    )
+    extract_svc = ExtractRequirementCandidatesService(
+        prepare_review_evidence_service=prepare_evidence,
+        model_gateway=model_gw,
+    )
+    persist_svc = PersistRequirementCandidatesService(uow_factory=uow_factory)
+    detect_issues_svc = DetectIssuesService(model_gateway=model_gw)
+    assess_risk_svc = AssessReviewRiskService()
+    generate_report_svc = GenerateReviewReportService(model_gateway=model_gw)
+    persist_analysis_svc = PersistReviewAnalysisService(uow_factory=uow_factory)
+
+    execute_svc = ExecuteReviewRunService(
+        uow_factory=uow_factory,
+        extract_service=extract_svc,
+        persist_service=persist_svc,
+        detect_issues_service=detect_issues_svc,
+        assess_risk_service=assess_risk_svc,
+        generate_report_service=generate_report_svc,
+        persist_analysis_service=persist_analysis_svc,
+        stale_timeout=stale_td,
+    )
+
+    apply_decision_svc = ApplyHumanReviewDecisionService(uow_factory)
+    graph = build_review_workflow(
+        execute_review_run_service=execute_svc,
+        checkpointer=None,
+    )
+
+    recovery_svc = ReviewWorkflowRecoveryService(
+        uow_factory=uow_factory,
+        graph=graph,
+        worker_id="api-worker",
+        stale_timeout=stale_td,
+    )
+
+    return ReviewWorkflowService(
+        uow_factory=uow_factory,
+        graph=graph,
+        execute_review_run_service=execute_svc,
+        apply_decision_service=apply_decision_svc,
+        recovery_service=recovery_svc,
+        worker_id="api-worker",
+        stale_timeout=stale_td,
     )

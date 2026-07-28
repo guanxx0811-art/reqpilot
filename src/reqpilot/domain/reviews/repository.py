@@ -139,3 +139,11 @@ class ReviewRunRepository(Protocol):
         - 其他状态 → IllegalStateTransitionError。
         """
         ...
+
+    def reset_to_pending(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+    ) -> ReviewRun:
+        """FAILED → PENDING，清除 lease 和错误信息，允许重新入队。"""
+        ...

@@ -23,6 +23,7 @@ from reqpilot.application.review.execute_review_run_service import (
     ExecuteReviewRunService,
 )
 from reqpilot.domain.enums import ReviewRunStatus
+from reqpilot.domain.reviews.workflow_execution import WorkflowExecutionStatus
 
 # ------------------------------------------------------------------ #
 # Thread ID / Config factory
@@ -85,6 +86,18 @@ def route_by_business_state(state: ReviewWorkflowState) -> str:
     return END
 
 
+def route_after_execute(state: ReviewWorkflowState) -> str:
+    """执行后条件路由：按 workflow_status 决定是否需要人工审核。
+
+    awaiting_human → human_review（高风险）
+    completed → finalize（低/中风险自动完成）
+    """
+    wf_status = state.get("workflow_status")
+    if wf_status == WorkflowExecutionStatus.AWAITING_HUMAN.value:
+        return "human_review"
+    return "finalize"
+
+
 # ------------------------------------------------------------------ #
 # Builder
 # ------------------------------------------------------------------ #
@@ -119,7 +132,7 @@ def build_review_workflow(
 
     # edges
     builder.add_conditional_edges(START, route_by_business_state)
-    builder.add_edge("execute_review_run", "human_review")
+    builder.add_conditional_edges("execute_review_run", route_after_execute)
     builder.add_edge("human_review", "finalize")
     builder.add_edge("finalize", END)
 

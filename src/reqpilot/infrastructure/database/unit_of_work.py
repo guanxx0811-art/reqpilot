@@ -6,6 +6,12 @@ from types import TracebackType
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from reqpilot.infrastructure.database.repositories.action_item_repository import (
+    SqlAlchemyActionItemRepository,
+)
+from reqpilot.infrastructure.database.repositories.analysis_decision_repository import (
+    SqlAlchemyAnalysisDecisionRepository,
+)
 from reqpilot.infrastructure.database.repositories.document_chunk_repository import (
     SqlAlchemyChunkRepository,
 )
@@ -17,6 +23,12 @@ from reqpilot.infrastructure.database.repositories.document_version_repository i
 )
 from reqpilot.infrastructure.database.repositories.evidence_repository import (
     SqlAlchemyEvidenceRepository,
+)
+from reqpilot.infrastructure.database.repositories.issue_repository import (
+    SqlAlchemyIssueRepository,
+)
+from reqpilot.infrastructure.database.repositories.model_call_repository import (
+    SqlAlchemyModelCallRepository,
 )
 from reqpilot.infrastructure.database.repositories.project_repository import (
     SqlAlchemyProjectRepository,
@@ -50,6 +62,10 @@ class SqlAlchemyUnitOfWork:
         self._evidence: SqlAlchemyEvidenceRepository | None = None
         self._workflow_executions: SqlAlchemyWorkflowExecutionRepository | None = None
         self._review_decisions: SqlAlchemyReviewDecisionRepository | None = None
+        self._issues: SqlAlchemyIssueRepository | None = None
+        self._analysis_decisions: SqlAlchemyAnalysisDecisionRepository | None = None
+        self._action_items: SqlAlchemyActionItemRepository | None = None
+        self._model_calls: SqlAlchemyModelCallRepository | None = None
 
     def __enter__(self) -> SqlAlchemyUnitOfWork:
         self._session = self._session_factory()
@@ -63,6 +79,10 @@ class SqlAlchemyUnitOfWork:
         self._evidence = SqlAlchemyEvidenceRepository(self._session)
         self._workflow_executions = SqlAlchemyWorkflowExecutionRepository(self._session)
         self._review_decisions = SqlAlchemyReviewDecisionRepository(self._session)
+        self._issues = SqlAlchemyIssueRepository(self._session)
+        self._analysis_decisions = SqlAlchemyAnalysisDecisionRepository(self._session)
+        self._action_items = SqlAlchemyActionItemRepository(self._session)
+        self._model_calls = SqlAlchemyModelCallRepository(self._session)
         return self
 
     def __exit__(
@@ -84,6 +104,10 @@ class SqlAlchemyUnitOfWork:
             self._evidence = None
             self._workflow_executions = None
             self._review_decisions = None
+            self._issues = None
+            self._analysis_decisions = None
+            self._action_items = None
+            self._model_calls = None
 
     @property
     def document_versions(self) -> SqlAlchemyDocumentVersionRepository:
@@ -129,6 +153,26 @@ class SqlAlchemyUnitOfWork:
     def review_decisions(self) -> SqlAlchemyReviewDecisionRepository:
         assert self._review_decisions is not None
         return self._review_decisions
+
+    @property
+    def issues(self) -> SqlAlchemyIssueRepository:
+        assert self._issues is not None
+        return self._issues
+
+    @property
+    def analysis_decisions(self) -> SqlAlchemyAnalysisDecisionRepository:
+        assert self._analysis_decisions is not None
+        return self._analysis_decisions
+
+    @property
+    def action_items(self) -> SqlAlchemyActionItemRepository:
+        assert self._action_items is not None
+        return self._action_items
+
+    @property
+    def model_calls(self) -> SqlAlchemyModelCallRepository:
+        assert self._model_calls is not None
+        return self._model_calls
 
     def commit(self) -> None:
         assert self._session is not None
