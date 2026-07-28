@@ -271,7 +271,10 @@ class ExecuteReviewRunService:
 
         # ── 步骤 6: 根据风险等级写入最终状态 ──
         resulting_status: ReviewRunStatus
-        if risk_level is not None and risk_level in (RiskLevel.HIGH, RiskLevel.CRITICAL):
+        if analysis_result is None:
+            # P5-B4 兼容：无分析流水线时始终进入人工审核
+            resulting_status = ReviewRunStatus.AWAITING_REVIEW
+        elif risk_level is not None and risk_level in (RiskLevel.HIGH, RiskLevel.CRITICAL):
             resulting_status = ReviewRunStatus.AWAITING_REVIEW
         else:
             resulting_status = ReviewRunStatus.COMPLETED

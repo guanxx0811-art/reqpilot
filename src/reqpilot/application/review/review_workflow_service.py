@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import StateSnapshot
 
 from reqpilot.ai.graph.checkpoint_sync_claim import (
     CheckpointRecoveryAction,
@@ -487,8 +488,64 @@ class ReviewWorkflowService:
             self._fail_running_best_effort(pid, wid, claim.we_token, primary)
             raise
 
-        # validate graph interrupt state before marking AWAITING_HUMAN
+        # 检查 graph 结束后的业务状态
         state_snap = self._graph.get_state(config)
+        if state_snap is None:
+            self._fail_running_best_effort(
+                pid, wid, claim.we_token, RuntimeError("graph.get_state returned None after invoke")
+            )
+            raise RuntimeError("graph.get_state returned None after invoke")
+        state_values = state_snap.values if state_snap else {}
+        resulting_review_status = (
+            state_values.get("review_run_status") if isinstance(state_values, dict) else None
+        )
+
+        if resulting_review_status == ReviewRunStatus.COMPLETED.value:
+            # Auto-complete：低/中风险路径，graph 已直接运行到 terminal
+            return self._mark_completed(pid, wid, claim)
+        else:
+            # Human review：高风险路径，graph 在 human_review 处 interrupt
+            return self._mark_awaiting_human(pid, rid, wid, claim, state_snap)
+
+    def _mark_completed(
+        self,
+        pid: UUID,
+        wid: UUID,
+        claim: _ClaimData,
+    ) -> StartWorkflowResult:
+        """标记 WorkflowExecution RUNNING → COMPLETED（auto-complete 路径）。"""
+        try:
+            uow = self._uow_factory()
+            with uow:
+                uow.workflow_executions.complete_running(
+                    project_id=pid,
+                    execution_id=wid,
+                    processing_token=claim.we_token,
+                    completed_at=datetime.now(UTC),
+                )
+                uow.commit()
+        except Exception as primary:
+            self._fail_running_best_effort(pid, wid, claim.we_token, primary)
+            raise
+
+        return StartWorkflowResult(
+            workflow_execution_id=wid,
+            execution_status=WorkflowExecutionStatus.COMPLETED,
+            review_run_status=ReviewRunStatus.COMPLETED,
+            interrupt_payload=None,
+            safe_error_code=None,
+            checkpoint_generation=claim.generation,
+        )
+
+    def _mark_awaiting_human(
+        self,
+        pid: UUID,
+        rid: UUID,
+        wid: UUID,
+        claim: _ClaimData,
+        state_snap: StateSnapshot,
+    ) -> StartWorkflowResult:
+        """标记 WorkflowExecution RUNNING → AWAITING_HUMAN（human review 路径）。"""
         try:
             validate_interrupt_state(
                 state_snap,

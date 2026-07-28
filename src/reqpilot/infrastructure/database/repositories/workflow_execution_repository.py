@@ -334,6 +334,29 @@ class SqlAlchemyWorkflowExecutionRepository:
         self._session.flush()
         return _record_to_execution(record)
 
+    def complete_running(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        processing_token: UUID,
+        completed_at: datetime,
+    ) -> ReviewWorkflowExecution:
+        _assert_timezone_aware(completed_at, "completed_at")
+        record = _get_for_update(self._session, project_id, execution_id)
+        if record.status != WorkflowExecutionStatus.RUNNING.value:
+            raise IllegalStateTransitionError(
+                f"Expected RUNNING, got {record.status} for {execution_id}"
+            )
+        _assert_token(record.processing_token, processing_token, "complete_running")
+        record.status = WorkflowExecutionStatus.COMPLETED.value
+        record.completed_at = completed_at
+        record.processing_token = None
+        record.processing_started_at = None
+        record.worker_id = None
+        record.updated_at = datetime.now(UTC)
+        self._session.flush()
+        return _record_to_execution(record)
+
     # ── adopt / reconciliation ──
 
     def adopt_queued_awaiting_human(

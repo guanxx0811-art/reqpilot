@@ -131,6 +131,20 @@ class WorkflowExecutionRepository(Protocol):
         """
         ...
 
+    def complete_running(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+        processing_token: UUID,
+        completed_at: datetime,
+    ) -> ReviewWorkflowExecution:
+        """RUNNING → COMPLETED，checkpoint_generation 不变。
+
+        WHERE status='running' AND processing_token=match。
+        SET status='completed', completed_at，清除 processing lease。
+        """
+        ...
+
     # ── adopt / reconciliation ──
 
     def adopt_queued_awaiting_human(

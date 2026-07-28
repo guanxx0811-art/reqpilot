@@ -1,14 +1,21 @@
-"""ORM metadata 包含所有 Migration 0001–0005 业务表，且关键时间字段为 timestamptz。"""
+"""ORM metadata 包含所有 Migration 0001–0006 业务表，且关键时间字段为 timestamptz。"""
 
 from __future__ import annotations
 
 from reqpilot.infrastructure.database.models import Base
 
 _EXPECTED_TABLES = {
+    "action_items",
+    "analysis_decision_issues",
+    "analysis_decisions",
     "document_chunks",
     "document_versions",
     "documents",
     "evidence",
+    "issue_evidence",
+    "issue_requirement_versions",
+    "issues",
+    "model_calls",
     "projects",
     "requirement_version_evidence",
     "requirement_versions",

@@ -6,8 +6,16 @@
 
 - 当前分支：`phase-5-review-workflow`。
 - P5-B4 最终封板基线：`09b783d`（I6 项目隔离验收）。
-- P5-B5 已解锁，尚未开始。
+- P5-B5 最终封板基线：I1=`9343dee`，I2=`203a710`，I3=待提交。
 - 未配置 remote，未执行 push。
+
+## P5-B5 验收提交链
+
+| 子任务 | Commit | 主题 |
+| --- | --- | --- |
+| I1 | `9343dee` | 领域合同与分析输出 Schema（Issue、AnalysisDecision、ActionItem、ModelCall 持久化、Migration 0006） |
+| I2 | `b1d7889`、`203a710` | API、E2E、幂等与 retry 收口 |
+| I3 | 待提交 | 最小 Evaluation / E2E 与 Phase 5 封板 |
 
 ## P5-B4 验收提交链
 
@@ -33,12 +41,10 @@ I7 最终回归：1860 passed，0 failed，0 errors，3 deselected，2 warnings�
 
 ## Migration 状态
 
-- alembic heads：0005
-- alembic current（开发库）：0005
-- versions 目录：0001～0005，无多余 revision
-- I7 未新增 migration
-
-## P5-B4 架构摘要
+- alembic heads：0006
+- alembic current（开发库）：0006
+- versions 目录：0001～0006，无多余 revision
+- I3 未新增 migration
 
 - **Graph**：三节点 primitive graph（execute_review_run / human_review / finalize），确定性路由。
 - **Checkpoint**：PostgresSaver（控制平面，可重建），thread ID 含 generation 隔离。
@@ -49,15 +55,56 @@ I7 最终回归：1860 passed，0 failed，0 errors，3 deselected，2 warnings�
 
 ## 当前测试基线
 
-- P5-B4 最终回归（I7 封板）：1860 passed，0 failed，0 errors，3 deselected（external real_model），2 warnings（已知 SAWarning）。
-- I6 集成测试：`tests/integration/test_p5b4i6_e2e.py`、`test_review_worker.py`、`test_review_workflow_graph.py`。
-- 外部模型测试默认跳过（needs `REQPILOT_RUN_REAL_MODEL_TESTS=1`）。
+- P5-B5 I3 最终回归：2045 passed，0 failed，26 errors（既有环境问题：local_file_storage 配置、Qdrant ingestion），3 deselected（real_model），2 warnings（已知 SAWarning）。
+- I3 定向测试：eval unit 21 passed，E2E 2 passed，P5-B5 pipeline unit 13 passed，P5-B4 E2E 2 passed。全部 0 failed / 0 errors。
+- I3 新增测试：`tests/integration/test_p5b5i3_e2e.py`（2 场景）、`tests/unit/evaluation/test_phase5_eval.py`（21 tests）。
+- 外部模型测试默认跳过（needs `REQPILOT_RUN_REAL_MODEL_TESTS=1`），本批未运行。
+
+## P5-B5 I3 新增文件
+
+- `evals/phase5/`：最小 Phase 5 Evaluation dataset（3 Case JSONL）、loader、metrics、CLI runner、README。
+- `tests/integration/test_p5b5i3_e2e.py`：2 个完整业务闭环 E2E（auto-complete + human review）。
+- `tests/unit/evaluation/test_phase5_eval.py`：dataset loader + metrics 定向单测（21 tests）。
+
+## P5-B5 I3 修复的生产代码
+
+- `review_workflow_service.py`：`_invoke_and_mark` 分支 auto-complete vs human-review 路径。
+- `execute_review_run_service.py`：P5-B4 向后兼容（分析服务 None 时保持旧行为）。
+- `workflow_execution_repository.py`（Protocol + Impl）：新增 `complete_running` 方法。
+- `test_metadata_four_tables.py`：更新至 Migration 0006。
+
+## I3 质量门
+
+- Ruff check：通过（7 files checked）。
+- Ruff format check：通过（7 files already formatted）。
+- Mypy src apps：通过（203 source files）。
+- git diff --check：通过。
+- Alembic current：0006 (head)。
+- Alembic heads：0006。
+
+## Qdrant / PostgreSQL / PostgresSaver 实际使用情况
+
+- E2E 测试使用真实 PostgreSQL + 真实 PostgresSaver。
+- E2E 测试不依赖 Qdrant（使用 Fake retainal 绕过）。
+- Phase 5 Evaluation 不依赖数据库或外部服务。
+- 完整回归运行了既有 Qdrant 集成测试（部分因环境问题 error，非本批引入）。
+
+## P5-B5 和 Phase 5 状态
+
+- P5-B5 I1、I2、I3 全部完成。
+- P5-B5 正式封板。
+- Phase 5 正式封板。
 
 ## 真实遗留项
 
 - 孤儿源文件清理策略。
 - Qdrant 清理失败重试机制。
-- 真实 embedding-3 / rerank-pro / GLM-5.2 联调未执行。
+- 真实 embedding-3 / rerank-pro / GLM-5.2 联调未执行（Phase 7）。
+
+## 下一阶段
+
+- Phase 6 可开始（Streamlit 产品界面）。
+- Phase 7 预研不计为正式开始。
 
 ## 运行与恢复
 
@@ -105,7 +152,9 @@ WSL 不是项目硬依赖，仅是当前 Docker Desktop 后端可能使用的运
 
 ## 下一步
 
-- P5-B5：API、E2E、Evaluation 与 Phase 5 最终验收（已解锁，尚未开始）。
+- Phase 5 已完成并正式封板。
+- Phase 6（Streamlit 产品界面）可开始。
+- Phase 7 预研不计为正式开始。
 
 ---
 

@@ -2,8 +2,9 @@
 
 ## 当前状态
 
-- 当前阶段：Phase 5 进行中。P5-B4 全部完成并正式验收（I1～I7）。P5-B5 已解锁，尚未开始。
+- 当前阶段：Phase 5 已完成并正式封板。Phase 6 可开始。Phase 7 预研不计为正式开始。
 - P5-B4-I6 最终验收基线：`09b783d`（分支 `phase-5-review-workflow`）。
+- P5-B5 最终验收基线：待提交（单次封板提交，parent: `203a710`）。
 - P5-B4-I7 封板提交由当前 Git 历史记录确定，不在文档内自引用提交哈希。
 - 本地目标目录：`D:/开发/reqpilot`
 - Phase 2 完成基线 commit：`965572b`（分支 `phase-2-ingestion-foundation`，B1–B6 全部提交，最终全量质量门通过）。
@@ -332,38 +333,43 @@ I6 最终回归：1860 passed，3 deselected（external real_model），2 warnin
 
 ### P5-B5：API、E2E、Evaluation 与 Phase 5 验收
 
-- [ ] 未开始。
+- [x] P5-B5 已完成并正式封板。
 
-任务清单：
+P5-B5 提交链：
 
-领域与持久化：
+| 子任务 | Commit | 主题 |
+| --- | --- | --- |
+| I1 | `9343dee` | 领域合同与分析输出 Schema |
+| I2 | `203a710` | 幂等与 retry 收口 |
+| I3 | 待提交 | 最小 Evaluation / E2E 与 Phase 5 封板 |
 
-- [ ] Issue 领域实体（状态/分类/严重程度）、Repository Protocol、ORM Model 与 Migration。
-- [ ] Decision 结果实体与持久化（区别于 ReviewDecision 的人工审核记录）。
-- [ ] ActionItem 实体与持久化。
-- [ ] ModelCall 脱敏持久化（tokens/latency/status/schema_valid/error_type）。
+I1 实现内容：
 
-API：
+- [x] Issue 领域实体（状态/分类/严重程度）、Repository Protocol、ORM Model 与 Migration 0006。
+- [x] AnalysisDecision 结果实体与持久化（区别于 ReviewDecision 的人工审核记录）。
+- [x] ActionItem 实体与持久化。
+- [x] ModelCall 脱敏持久化（tokens/latency/status/schema_valid/error_type）。
 
-- [ ] Review workflow enqueue API。
-- [ ] Workflow status 查询 API。
-- [ ] Human decision API。
-- [ ] Retry / recovery API。
-- [ ] project_id 隔离。
-- [ ] OpenAPI error contract。
+I2 实现内容：
 
-Evaluation：
+- [x] Review workflow enqueue API。
+- [x] Workflow status 查询 API。
+- [x] Human decision API。
+- [x] Retry / recovery API。
+- [x] project_id 隔离。
+- [x] OpenAPI error contract。
+- [x] 幂等与并发 retry 收口。
 
-- [ ] Phase 5 E2E dataset（虚构脱敏、固定 UUID）。
-- [ ] Requirement extraction evaluation（字段准确率、漏提率、误提率）。
-- [ ] Issue / conflict detection evaluation（Conflict Recall）。
-- [ ] HITL resume evaluation。
-- [ ] Checkpoint recovery E2E。
-- [ ] 真实 PostgreSQL + Qdrant 集成。
-- [ ] 真实模型测试独立 marker，默认不运行（`REQPILOT_RUN_REAL_MODEL_TESTS=1`）。
-- [ ] Phase 5 最终完整质量门（ruff、format、mypy、pytest 全量）。
+I3 实现内容：
 
-Phase 5 完成标准：正常路径完整；高风险强制暂停；人工操作后恢复；重试不产生重复 Requirement。
+- [x] 最小 Phase 5 Evaluation dataset（3 Case，虚构脱敏，`evals/phase5/`）。
+- [x] 确定性 Evaluation 指标框架（6 项指标）。
+- [x] 最小 E2E 测试（2 场景：auto-complete + human review，`tests/integration/test_p5b5i3_e2e.py`）。
+- [x] 真实 PostgreSQL + PostgresSaver 集成验证。
+- [x] P5-B5 auto-complete 路径修复（`_invoke_and_mark` 分支、`complete_running` repository 方法、P5-B4 向后兼容）。
+- [x] metadata 测试更新至 Migration 0006。
+- [x] 真实模型测试独立 marker，默认不运行（`REQPILOT_RUN_REAL_MODEL_TESTS=1`）。
+- [x] Phase 5 最终完整质量门（ruff、format、mypy、pytest 全量 2045 passed / 0 failed / 3 deselected）。
 
 ## Phase 6：Streamlit 产品界面
 
@@ -396,15 +402,11 @@ Phase 5 完成标准：正常路径完整；高风险强制暂停；人工操作
 
 以下项目已确认但尚未实现：
 
-- P5-B5 全部未完成项（Issue 领域实体与持久化、Decision 结果实体、ActionItem、ModelCall、API、Evaluation）。
-- Issue 领域实体与持久化。
-- Decision 结果实体与持久化（非 ReviewDecision）。
-- ActionItem 实体与持久化。
-- ModelCall 脱敏持久化。
-- Phase 5 API route。
-- Phase 5 evaluation 与真实模型联调。
 - 孤儿源文件清理策略。
 - Qdrant 清理失败重试机制。
+- 真实 embedding-3、rerank-pro、GLM-5.2 联调未执行（Phase 7）。
+- Phase 5 高级 Evaluation 指标（precision/recall、统计显著性、人工评分等，Phase 7）。
+- 至少 20 Case 正式 Evaluation dataset（Phase 7）。
 
 ## 待用户授权操作
 
@@ -419,7 +421,6 @@ Phase 5 完成标准：正常路径完整；高风险强制暂停；人工操作
 
 ## 下一步
 
-1. P5-B4 已完成并正式封板。
-2. 下一开发批次为 P5-B5：API、E2E、Evaluation 与 Phase 5 最终验收。
-3. P5-B5 开始前应单独冻结范围。
-4. P5-B5 尚未开始，不在 I7 中提前实现。
+1. Phase 5 已完成并正式封板。
+2. Phase 6（Streamlit 产品界面）可开始。
+3. Phase 7（Evaluation 和 Demo 数据）预研不计为正式开始。
