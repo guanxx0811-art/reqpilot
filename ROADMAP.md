@@ -2,12 +2,15 @@
 
 ## 当前状态
 
-- 当前阶段：Phase 8 已完成。Phase 9 未开始。
+- 当前阶段：Phase 9 已完成。Phase 10 未规划。
 - P5-B4-I6 最终验收基线：`09b783d`（分支 `phase-5-review-workflow`）。
 - P5-B5 最终验收基线：`203a710`（分支 `phase-5-review-workflow`，单次封板提交）。
 - Phase 6 最终封板基线：`35049d2`（分支 `phase-6-streamlit-ui`）。
 - Phase 7 最终封板基线：`c2024b5`（分支 `phase-7-evaluation`）。
-- Phase 8 工作在分支 `phase-8-product-closure`。
+- Phase 8 final chain：
+  - `7d783b3`：Phase 8 后端补齐与产品收口。
+  - `542897d`：Phase 8 最终功能收口。
+- Phase 9 工作在分支 `phase-9-release-preparation`。
 - 本地目标目录：`D:/开发/reqpilot`
 - Phase 2 完成基线 commit：`965572b`（分支 `phase-2-ingestion-foundation`，B1–B6 全部提交，最终全量质量门通过）。
 - Phase 3 工作分支：`phase-3-hybrid-retrieval`，从 `965572b` 创建，已全部完成。
@@ -15,7 +18,7 @@
 - Phase 5 工作分支：`phase-5-review-workflow`，从 `561a49c` 创建。
 - 已确定：产品定位、MVP 范围、总体架构、目录设计、AI 工作流，以及 GLM-5.2 单一生成模型策略。
 - 真实遗留项：孤儿源文件清理策略、Qdrant 清理失败重试机制。
-- GitHub 发布材料：暂不生成，项目准备发布后单独处理。
+- GitHub 发布材料：Phase 9 已完成。
 
 ## 状态定义
 
@@ -504,6 +507,10 @@ python -m evals.phase7.run_phase7_eval import-manual-scores --scores scores.json
 - [x] Evaluation Dashboard 页面激活（展示 Phase 7 baseline 聚合指标、配置、per-case 结果、recommendation）。
 - [x] 不新增 migration；不修改 Domain Entity、Graph topology、ModelGateway Protocol；不调用真实模型。
 
+Phase 8 final chain：
+- `7d783b3`：Phase 8 后端补齐与产品收口。
+- `542897d`：Phase 8 最终功能收口。
+
 完成标准：
 
 - Requirement Registry 和 Evaluation Dashboard 页面不再 backend-blocked。
@@ -512,9 +519,46 @@ python -m evals.phase7.run_phase7_eval import-manual-scores --scores scores.json
 - non-real_model 全量回归通过（2268 passed, 0 failed, 0 errors）。
 - Ruff Check、Format Check、Mypy 全部通过。
 
-## Phase 9：发布准备
+## Phase 9：Release Preparation
 
-暂不执行。功能稳定后再建立中文 GitHub README、仓库描述、License、Security、Contributing、CI、Release Checklist、截图和 Secret Scan。
+Phase 9 工作分支：`phase-9-release-preparation`。
+
+Phase 9 状态：**已完成**（自动化部分）。产品截图等待人工补充。
+
+### Phase 9 交付清单
+
+| 交付项 | 路径 | 状态 |
+| --- | --- | --- |
+| 中文 GitHub README | `README.md` | 已完成 |
+| 仓库元数据建议 | `docs/github_repository_metadata.md` | 已完成 |
+| MIT License | `LICENSE` | 已完成 |
+| Security Policy | `SECURITY.md` | 已完成 |
+| Contributing Guide | `CONTRIBUTING.md` | 已完成 |
+| GitHub Actions CI | `.github/workflows/ci.yml` | 已完成 |
+| Release Checklist | `docs/release_checklist.md` | 已完成 |
+| 产品截图 | `docs/screenshots/` | 人工待办 |
+
+### 交付说明
+
+- README 内容与仓库实际一致，命令从 `pyproject.toml` 和实际入口验证。
+- 明确标注 `real_model_used=false`、token usage 不可用。
+- 不虚构在线 Demo、远程仓库地址或截图。
+- LICENSE 为标准 MIT（Copyright 2026 ReqPilot contributors）。
+- SECURITY.md 不含虚构联系方式，明确指向 GitHub Private Vulnerability Reporting。
+- CONTRIBUTING.md 命令真实可运行，与项目实际工具链一致。
+- CI 使用 locked dependencies，不调用真实模型，不含 secret。
+- Release Checklist 中远程操作保持未勾选。
+- 产品截图因当前环境无 Playwright/Chromium，仅提供人工截图步骤（`docs/screenshots/README.md`）。
+
+### 不变量
+
+- 不修改业务代码。
+- 不新增 migration（Alembic current: 0006，heads: 0006）。
+- 不新增 Python 依赖。
+- 不修改 `uv.lock`、`pyproject.toml`。
+- 不修改测试文件。
+- 不调用真实模型。
+- 不配置 remote。
 
 ## 结构化 Backlog
 
@@ -523,7 +567,6 @@ python -m evals.phase7.run_phase7_eval import-manual-scores --scores scores.json
 - 孤儿源文件清理策略。
 - Qdrant 清理失败重试机制。
 - 真实 embedding-3、rerank-pro、GLM-5.2 联调未执行。
-- Requirement Registry / Evaluation Dashboard HTTP API（Phase 6 中 backend-blocked）。
 
 ## 待用户授权操作
 
@@ -531,6 +574,11 @@ python -m evals.phase7.run_phase7_eval import-manual-scores --scores scores.json
 
 - [x] 初始化 Git 仓库（已完成；默认分支 `main`，基线提交 `97e49f3 chore: 完成 Phase 0 项目初始化`，未配置远程仓库，未执行 push）。
 - [ ] `git add`、`commit`、`push` 及分支操作（仍需逐次授权）。
+- [ ] 创建 GitHub 仓库并配置 remote。
+- [ ] 填写 GitHub Description、Topics 和 About 区域（见 `docs/github_repository_metadata.md`）。
+- [ ] 启用 Private Vulnerability Reporting。
+- [ ] 生成产品截图（见 `docs/screenshots/README.md`）。
+- [ ] 创建 Release Tag 和 GitHub Release Notes。
 
 ## 当前阻塞
 
@@ -538,8 +586,6 @@ python -m evals.phase7.run_phase7_eval import-manual-scores --scores scores.json
 
 ## 下一步
 
-1. Phase 5 已完成并正式封板。
-2. Phase 6 已完成并正式封板（branch: `phase-6-streamlit-ui`，HEAD: `35049d2`）。
-3. Phase 7 已完成（branch: `phase-7-evaluation`，HEAD: `c2024b5`）。
-4. Phase 8 已完成（branch: `phase-8-product-closure`）。
-5. Phase 9（发布准备）未开始。
+1. Phase 9 自动化发布准备已完成，产品截图等待人工补充。
+2. 待截图完成后，进入发布流程（创建 Tag、Release Notes）。
+3. Phase 10 未规划。

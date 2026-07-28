@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality:
+    name: Quality & Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: reqpilot
+          POSTGRES_PASSWORD: changeme
+          POSTGRES_DB: reqpilot
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      qdrant:
+        image: qdrant/qdrant:v1.18.3
+        ports:
+          - 6333:6333
+
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: reqpilot
+      POSTGRES_PASSWORD: changeme
+      POSTGRES_DB: reqpilot
+      QDRANT_URL: http://localhost:6333
+      QDRANT_COLLECTION: reqpilot_chunks
+      STORAGE_ROOT: /tmp/reqpilot-storage
+      ZAI_API_KEY: ""
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        run: pip install uv
+
+      - name: Install dependencies (locked)
+        run: uv sync --locked --default-index https://pypi.org/simple
+
+      - name: Ruff Check
+        run: uv run --locked --default-index https://pypi.org/simple ruff check .
+
+      - name: Ruff Format Check
+        run: uv run --locked --default-index https://pypi.org/simple ruff format --check .
+
+      - name: Mypy
+        run: uv run --locked --default-index https://pypi.org/simple mypy src apps
+
+      - name: Non-real-model tests
+        run: |
+          mkdir -p .pytest_tmp
+          uv run --locked --default-index https://pypi.org/simple python -m pytest \
+            -m "not real_model" \
+            --basetemp .pytest_tmp/ci_regression \
+            -q --tb=short
