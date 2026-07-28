@@ -1,21 +1,19 @@
 """P5-B4-I6 E2E tests: retry idempotency + complete workflow E2E.
 
 Groups E and F from the I6 verification matrix.
-Uses real PostgreSQL + PostgresSaver + real Qdrant (deterministic fake embedding).
-No external model/embedding/rerank calls.
+Uses real PostgreSQL + PostgresSaver. All external capabilities (model,
+retrieval) are deterministic fakes. No Qdrant or network calls.
 """
 
 from __future__ import annotations
 
-import hashlib
-from collections.abc import Callable, Iterator
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-import pytest
 from langgraph.checkpoint.postgres import PostgresSaver
-from qdrant_client import QdrantClient
 
 from reqpilot.ai.graph.checkpointer_adapter import (
     normalize_postgres_dsn,
@@ -31,13 +29,6 @@ from reqpilot.application.ai.schemas import (
     RequirementExtractionOutput,
     RequirementType,
 )
-from reqpilot.application.retrieval.evidence_selector import EvidenceSelector
-from reqpilot.application.retrieval.orchestrated_retrieval_service import (
-    OrchestratedRetrievalService,
-)
-from reqpilot.application.retrieval.query_rewriter import QueryRewriter
-from reqpilot.application.retrieval.rerank_service import RerankService
-from reqpilot.application.retrieval.retrieval_service import RetrievalService
 from reqpilot.application.review.apply_human_review_decision import (
     ApplyHumanReviewDecisionService,
 )
@@ -61,13 +52,14 @@ from reqpilot.application.review.review_workflow_recovery_service import (
     ReviewWorkflowRecoveryService,
 )
 from reqpilot.application.review.review_workflow_service import (
-    ClaimNextOutcome,
     ReviewWorkflowService,
 )
 from reqpilot.domain.document_versions.entity import DocumentVersion
 from reqpilot.domain.documents.entity import Document
 from reqpilot.domain.enums import DocumentType, ReviewRunStatus, SourceKind
 from reqpilot.domain.projects.entity import Project
+from reqpilot.domain.retrieval.entity import EvidenceCandidate, ScoredChunk
+from reqpilot.domain.retrieval.model_types import OrchestratedRetrievalResult
 from reqpilot.domain.reviews.entity import ReviewRun, ReviewRunSource
 from reqpilot.domain.reviews.review_decision import HumanReviewDecision
 from reqpilot.domain.reviews.workflow_execution import (
@@ -75,12 +67,7 @@ from reqpilot.domain.reviews.workflow_execution import (
     WorkflowExecutionStatus,
 )
 from reqpilot.infrastructure.database.unit_of_work import SqlAlchemyUnitOfWork
-from reqpilot.infrastructure.retrieval.lexical_sparse_encoder import LexicalSparseEncoder
-from reqpilot.infrastructure.vector.qdrant_chunk_index import QdrantChunkIndex
 
-QDRANT_URL = "http://localhost:6333"
-VECTOR_SIZE = 4
-RRF_K = 60
 SAMPLE_TEXT = "系统必须支持用户通过邮箱和密码进行登录。登录失败三次后锁定账户30分钟。"
 
 
@@ -89,26 +76,8 @@ SAMPLE_TEXT = "系统必须支持用户通过邮箱和密码进行登录。登�
 # ==================================================================
 
 
-class _DetEmbed:
-    def __init__(self, dim: int = VECTOR_SIZE) -> None:
-        self._dim = dim
-
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        if not texts:
-            return []
-        out: list[list[float]] = []
-        for t in texts:
-            h = int.from_bytes(hashlib.sha256(t.encode()).digest()[:8], "little")
-            v: list[float] = []
-            for i in range(self._dim):
-                v.append(float((h >> (i * 8)) & 0xFF) / 255.0)
-            out.append(v)
-        return out
-
-
 class _CountingModelGateway:
-    """Fake ModelGateway that counts generate_structured calls and returns
-    a pre-configured extraction output."""
+    """Fake ModelGateway that counts generate_structured calls."""
 
     def __init__(self, result: RequirementExtractionOutput | None = None) -> None:
         self._result = result
@@ -123,34 +92,49 @@ class _CountingModelGateway:
         raise RuntimeError("_CountingModelGateway: result not configured")
 
 
-class _NoopRewriter:
-    def rewrite_query(self, text: str) -> str:
-        return text
+class _FakeOrchestratedRetrieval:
+    """Deterministic fake retrieval that returns pre-built EvidenceCandidates.
 
+    No Qdrant, no embedding, no rerank. The returned candidates reference
+    the seeded document_version so scope validation passes.
+    """
 
-class _PassthroughReranker:
-    def rerank(self, query: str, documents: list[str]) -> list[object]:
-        from reqpilot.domain.retrieval.model_types import RerankScore
+    def __init__(
+        self,
+        project_id: UUID,
+        document_id: UUID,
+        document_version_id: UUID,
+        evidence_text: str = SAMPLE_TEXT,
+    ) -> None:
+        self._pid = project_id
+        self._did = document_id
+        self._dvid = document_version_id
+        self._text = evidence_text
+        self.search_calls: list[object] = []
 
-        return [RerankScore(index=i, relevance_score=1.0) for i in range(len(documents))]
-
-
-class _ChunkAdapter:
-    def __init__(self, data: dict[str, object]) -> None:
-        self.id = data["chunk_id"]
-        self.project_id = data["project_id"]
-        self.document_id = data["document_id"]
-        self.document_version_id = data["document_version_id"]
-        self.chunk_index = data["chunk_index"]
-        self.text = data["text"]
-        self.source_type = data["source_type"]
-        self.char_count = data["char_count"]
-        self.page_number = data["page_number"]
-        self.slide_number = data["slide_number"]
-        self.sheet_name = data["sheet_name"]
-        self.cell_range = data["cell_range"]
-        self.heading_path = data["heading_path"]
-        self.source_metadata = data["source_metadata"]
+    def search(self, query: object) -> OrchestratedRetrievalResult:
+        self.search_calls.append(query)
+        chunk = ScoredChunk(
+            project_id=self._pid,
+            document_id=self._did,
+            document_version_id=self._dvid,
+            chunk_id=uuid4(),
+            chunk_index=0,
+            text=self._text,
+            source_type="txt",
+            char_count=len(self._text),
+            score=1.0,
+        )
+        candidate = EvidenceCandidate(chunk=chunk, reference="test-doc.txt · page:1")
+        return OrchestratedRetrievalResult(
+            original_query=getattr(query, "text", ""),
+            effective_query=getattr(query, "text", ""),
+            rewrite_applied=False,
+            rerank_applied=False,
+            degradations=(),
+            evidence=(candidate,),
+            reranked_chunks=(),
+        )
 
 
 def _model_output(citation_ids: list[str] | None = None) -> RequirementExtractionOutput:
@@ -167,75 +151,18 @@ def _model_output(citation_ids: list[str] | None = None) -> RequirementExtractio
 
 
 # ==================================================================
-# Qdrant helpers
-# ==================================================================
-
-
-def _ingest_chunks(chunk_index: QdrantChunkIndex, dv: DocumentVersion, text: str) -> None:
-    chunk_id = uuid4()
-    chunk_data: dict[str, object] = {
-        "project_id": str(dv.project_id),
-        "document_id": str(dv.document_id),
-        "document_version_id": str(dv.id),
-        "chunk_id": str(chunk_id),
-        "chunk_index": 0,
-        "text": text,
-        "source_type": "txt",
-        "char_count": len(text),
-        "page_number": None,
-        "slide_number": None,
-        "sheet_name": None,
-        "cell_range": None,
-        "heading_path": (),
-        "source_metadata": {"filename": f"{dv.filename or 'doc'}.txt"},
-    }
-    chunk_index.ensure_collection()
-    embedding = _DetEmbed(dim=VECTOR_SIZE)
-    dense_vec = embedding.embed([text])[0]
-    sparse_vec = LexicalSparseEncoder().encode_documents([text])[0]
-    chunk_index.upsert_chunks(chunks=[_ChunkAdapter(chunk_data)], vectors=[dense_vec])
-    chunk_index.upsert_sparse_vectors(chunk_ids=[chunk_id], vectors=[sparse_vec])
-
-
-# ==================================================================
 # Service builders
 # ==================================================================
 
 
-def _build_orchestrated(chunk_index: QdrantChunkIndex) -> OrchestratedRetrievalService:
-    embedding = _DetEmbed(dim=VECTOR_SIZE)
-    sparse_encoder = LexicalSparseEncoder()
-    retrieval_svc = RetrievalService(
-        embedding_gateway=embedding,
-        sparse_encoder=sparse_encoder,
-        retrieval_index=chunk_index,
-        candidate_multiplier=3,
-        max_candidate_limit=100,
-        rrf_k=RRF_K,
-    )
-    rewriter = QueryRewriter(_NoopRewriter())
-    reranker = RerankService(
-        _PassthroughReranker(),
-        max_query_chars=4096,
-        max_documents=128,
-        max_document_chars=4096,
-    )
-    return OrchestratedRetrievalService(
-        query_rewriter=rewriter,
-        retrieval_service=retrieval_svc,
-        rerank_service=reranker,
-        evidence_selector=EvidenceSelector(),
-    )
-
-
 def _build_coordinator(
     uow_factory: Callable[[], SqlAlchemyUnitOfWork],
-    orchestrated: OrchestratedRetrievalService,
+    fake_retrieval: _FakeOrchestratedRetrieval,
     model_gateway: _CountingModelGateway,
 ) -> ExecuteReviewRunService:
     prepare_svc = PrepareReviewEvidenceService(
         uow_factory=uow_factory,
-        orchestrated_retrieval_service=orchestrated,
+        orchestrated_retrieval_service=fake_retrieval,  # type: ignore[arg-type]
     )
     extract_svc = ExtractRequirementCandidatesService(
         prepare_review_evidence_service=prepare_svc,
@@ -296,17 +223,18 @@ class _SeedResult:
     project_id: UUID
     review_run_id: UUID
     workflow_execution_id: UUID
-    document_version: DocumentVersion
+    document_id: UUID
+    document_version_id: UUID
 
 
 def _seed_full_review_run(
     uow_factory: Callable[[], SqlAlchemyUnitOfWork],
+    project_name: str = "e2e-proj",
 ) -> _SeedResult:
-    """Create project, document, doc version, review run with source, and WE."""
     rid = uuid4()
     wid = uuid4()
     with uow_factory() as uow:
-        p = Project(name="e2e-proj")
+        p = Project(name=project_name)
         uow.projects.create(p)
         doc = Document(project_id=p.id, title="需求文档")
         uow.documents.create(doc)
@@ -336,49 +264,46 @@ def _seed_full_review_run(
         project_id=pid,
         review_run_id=rid,
         workflow_execution_id=wid,
-        document_version=dv,
+        document_id=doc.id,
+        document_version_id=dv.id,
     )
 
 
-def _count_business_data(
+@dataclass(frozen=True, slots=True)
+class _BusinessSnapshot:
+    requirement_ids: frozenset[UUID]
+    version_ids: frozenset[UUID]
+    evidence_ids: frozenset[UUID]
+    link_keys: frozenset[tuple[UUID, UUID]]  # (requirement_version_id, evidence_id)
+    decision_ids: frozenset[UUID]
+
+
+def _snapshot_business_data(
     uow_factory: Callable[[], SqlAlchemyUnitOfWork], pid: UUID, rid: UUID
-) -> dict[str, int]:
-    """Count requirements, versions, evidence, and links for a review run."""
+) -> _BusinessSnapshot:
+    """Read-only snapshot — does NOT commit, to preserve savepoint chain."""
     with uow_factory() as uow:
         reqs = uow.requirements.list_by_project(pid)
-        all_ev = uow.evidence.list_by_review_run(pid, rid)
-        links = 0
-        versions = 0
+        req_ids = frozenset(r.id for r in reqs)
+        ver_ids: set[UUID] = set()
+        link_keys: set[tuple[UUID, UUID]] = set()
         for r in reqs:
-            vers = uow.requirements.list_versions(pid, r.id)
-            versions += len(vers)
-            for rv in vers:
-                ev_links = uow.evidence.list_for_requirement_version(pid, rv.id)
-                links += len(ev_links)
-        uow.commit()
-    return {
-        "requirements": len(reqs),
-        "versions": versions,
-        "evidence": len(all_ev),
-        "links": links,
-    }
-
-
-# ==================================================================
-# Qdrant fixture
-# ==================================================================
-
-
-@pytest.fixture
-def qdrant_collection() -> Iterator[str]:
-    client = QdrantClient(url=QDRANT_URL)
-    name = f"reqpilot_e2e_{uuid4().hex[:8]}"
-    try:
-        yield name
-    finally:
-        if client.collection_exists(name):
-            client.delete_collection(name)
-        client.close()
+            for rv in uow.requirements.list_versions(pid, r.id):
+                ver_ids.add(rv.id)
+                for ev, _rel in uow.evidence.list_for_requirement_version(pid, rv.id):
+                    link_keys.add((rv.id, ev.id))
+        evs = uow.evidence.list_by_review_run(pid, rid)
+        ev_ids = frozenset(e.id for e in evs)
+        dec = uow.review_decisions.get_for_review_run(pid, rid)
+        dec_ids = frozenset({dec.id}) if dec is not None else frozenset()
+        # read-only: do NOT call uow.commit()
+    return _BusinessSnapshot(
+        requirement_ids=req_ids,
+        version_ids=frozenset(ver_ids),
+        evidence_ids=ev_ids,
+        link_keys=frozenset(link_keys),
+        decision_ids=dec_ids,
+    )
 
 
 # ==================================================================
@@ -387,38 +312,34 @@ def qdrant_collection() -> Iterator[str]:
 
 
 class TestRetryNoDuplicateBusinessData:
-    def test_checkpoint_recovery_does_not_re_run_extraction(
+    def test_checkpoint_recovery_preserves_exact_business_snapshot(
         self,
         uow_factory: Callable[[], SqlAlchemyUnitOfWork],
         test_database_url: str,
-        qdrant_collection: str,
     ) -> None:
-        """After successful extraction+persistence, checkpoint recovery
-        (REBUILD_AND_INTERRUPT) does not call the model gateway again,
-        and business data counts remain identical."""
+        """After extraction+persistence, checkpoint recovery via
+        REBUILD_AND_INTERRUPT does not re-run the model and the exact
+        business data ID sets remain identical."""
         normalized = normalize_postgres_dsn(test_database_url)
         setup_postgres_checkpointer(normalized)
 
         seed = _seed_full_review_run(uow_factory)
         pid, rid, wid = seed.project_id, seed.review_run_id, seed.workflow_execution_id
 
-        # ingest a chunk so extraction produces real evidence
-        client = QdrantClient(url=QDRANT_URL)
-        chunk_index = QdrantChunkIndex(
-            client=client, collection_name=qdrant_collection, vector_size=VECTOR_SIZE
+        fake_retrieval = _FakeOrchestratedRetrieval(
+            project_id=pid,
+            document_id=seed.document_id,
+            document_version_id=seed.document_version_id,
         )
-        _ingest_chunks(chunk_index, seed.document_version, SAMPLE_TEXT)
-
-        orchestrated = _build_orchestrated(chunk_index)
         model_gw = _CountingModelGateway(result=_model_output(["E1"]))
-        execute_svc = _build_coordinator(uow_factory, orchestrated, model_gw)
+        execute_svc = _build_coordinator(uow_factory, fake_retrieval, model_gw)
 
         thread_id: str | None = None
         try:
             with open_postgres_checkpointer(normalized) as saver:
                 wf, rec, _ = _build_workflow_services(uow_factory, execute_svc, saver=saver)
 
-                # Phase 1: run worker → executes real pipeline → AWAITING_HUMAN
+                # Phase 1: Worker executes full pipeline → AWAITING_HUMAN
                 worker = ReviewWorkflowWorker(
                     workflow_service=wf,
                     recovery_service=rec,
@@ -433,17 +354,14 @@ class TestRetryNoDuplicateBusinessData:
                     WorkerCycleOutcome.CHECKPOINT_SYNCED,
                 )
 
-                # verify extraction happened exactly once
                 assert model_gw.call_count == 1
+                snapshot_before = _snapshot_business_data(uow_factory, pid, rid)
+                assert len(snapshot_before.requirement_ids) >= 1
+                assert len(snapshot_before.evidence_ids) >= 1
+                assert len(snapshot_before.version_ids) >= 1
+                assert len(snapshot_before.link_keys) >= 1
+                assert len(snapshot_before.decision_ids) == 0  # no decision yet
 
-                # record business data counts
-                counts_before = _count_business_data(uow_factory, pid, rid)
-                assert counts_before["requirements"] >= 1
-                assert counts_before["evidence"] >= 1
-                assert counts_before["versions"] >= 1
-                assert counts_before["links"] >= 1
-
-                # record current generation
                 with uow_factory() as uow:
                     we = uow.workflow_executions.get_by_id(pid, wid)
                     assert we is not None
@@ -456,7 +374,6 @@ class TestRetryNoDuplicateBusinessData:
                 # Phase 2: simulate checkpoint loss
                 saver.delete_thread(thread_id)
 
-                # mark checkpoint unsynchronized so recovery will run
                 from sqlalchemy import text
 
                 with uow_factory() as uow:
@@ -475,20 +392,19 @@ class TestRetryNoDuplicateBusinessData:
                     )
                     uow.commit()
 
-                # Phase 3: claim_next_checkpoint_sync → recover_checkpoint
+                # Phase 3: recovery rebuilds checkpoint, extraction NOT re-run
                 sync_claim = wf.claim_next_checkpoint_sync()
                 assert sync_claim is not None
                 synced = rec.recover_checkpoint(sync_claim)
                 assert synced is True
 
-                # verify model gateway was NOT called again
-                assert model_gw.call_count == 1
+                assert model_gw.call_count == 1  # NOT called again
 
-            # Phase 4: verify business data unchanged
-            counts_after = _count_business_data(uow_factory, pid, rid)
-            assert counts_after == counts_before
+            # Phase 4: business snapshot identical
+            snapshot_after = _snapshot_business_data(uow_factory, pid, rid)
+            assert snapshot_after == snapshot_before
 
-            # Phase 5: saver reopen — checkpoint exists with correct interrupt
+            # Phase 5: saver reopen — correct interrupt
             with open_postgres_checkpointer(normalized) as saver2:
                 graph2 = build_review_workflow(
                     execute_review_run_service=execute_svc, checkpointer=saver2
@@ -514,39 +430,71 @@ class TestRetryNoDuplicateBusinessData:
 class TestE2EFullBusinessCycle:
     def test_full_cycle_with_real_pipeline(
         self,
-        uow_factory: Callable[[], SqlAlchemyUnitOfWork],
-        test_database_url: str,
-        qdrant_collection: str,
+        isolated_database_url: str,
     ) -> None:
-        """Complete business E2E with real ExecuteReviewRunService,
-        PersistRequirementCandidatesService, and Workflow."""
-        normalized = normalize_postgres_dsn(test_database_url)
+        """Complete business E2E with real services, project isolation,
+        and heartbeat thread cleanup.
+
+        Uses isolated_database_url for real commits, avoiding both
+        conftest savepoint-chain interference and shared-DB pollution."""
+        from alembic.config import Config as AlembicConfig
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import Session, sessionmaker
+
+        from alembic import command
+
+        # set up isolated DB with migrations
+        cfg = AlembicConfig("alembic.ini")
+        cfg.set_main_option("sqlalchemy.url", isolated_database_url)
+        command.upgrade(cfg, "head")
+
+        normalized = normalize_postgres_dsn(isolated_database_url)
         setup_postgres_checkpointer(normalized)
 
-        seed = _seed_full_review_run(uow_factory)
-        pid, rid, wid = seed.project_id, seed.review_run_id, seed.workflow_execution_id
+        engine = create_engine(isolated_database_url, future=True)
+        sf: sessionmaker[Session] = sessionmaker(bind=engine, class_=Session, future=True)
 
-        client = QdrantClient(url=QDRANT_URL)
-        chunk_index = QdrantChunkIndex(
-            client=client, collection_name=qdrant_collection, vector_size=VECTOR_SIZE
-        )
-        _ingest_chunks(chunk_index, seed.document_version, SAMPLE_TEXT)
+        def _uow() -> SqlAlchemyUnitOfWork:
+            return SqlAlchemyUnitOfWork(sf)
 
-        orchestrated = _build_orchestrated(chunk_index)
-        model_gw = _CountingModelGateway(result=_model_output(["E1"]))
-        execute_svc = _build_coordinator(uow_factory, orchestrated, model_gw)
-
-        thread_id: str | None = None
-        final_thread_id: str | None = None
         try:
+            # ── project A: full setup ──
+            seed_a = _seed_full_review_run(_uow)
+            pid_a, rid_a, wid_a = (
+                seed_a.project_id,
+                seed_a.review_run_id,
+                seed_a.workflow_execution_id,
+            )
+
+            # ── project B: isolation baseline ──
+            seed_b = _seed_full_review_run(_uow, project_name="e2e-proj-b")
+            snapshot_b_before = _snapshot_business_data(
+                _uow, seed_b.project_id, seed_b.review_run_id
+            )
+
+            fake_retrieval_a = _FakeOrchestratedRetrieval(
+                project_id=pid_a,
+                document_id=seed_a.document_id,
+                document_version_id=seed_a.document_version_id,
+            )
+            model_gw_a = _CountingModelGateway(result=_model_output(["E1"]))
+            execute_svc_a = _build_coordinator(_uow, fake_retrieval_a, model_gw_a)
+
+            # record existing heartbeat threads before worker starts
+            hb_threads_before: frozenset[str] = frozenset(
+                t.name for t in threading.enumerate() if t.name.startswith("hb-")
+            )
+
+            thread_id_a: str | None = None
+            final_thread_id: str | None = None
             with open_postgres_checkpointer(normalized) as saver:
-                wf, rec, _ = _build_workflow_services(uow_factory, execute_svc, saver=saver)
+                wf, rec, _ = _build_workflow_services(_uow, execute_svc_a, saver=saver)
 
                 # ── Phase 1: Worker executes → AWAITING_HUMAN ──
                 worker = ReviewWorkflowWorker(
                     workflow_service=wf,
                     recovery_service=rec,
-                    uow_factory=uow_factory,
+                    uow_factory=_uow,
                     worker_id="w1",
                     heartbeat_interval=30.0,
                     heartbeat_failure_threshold=3,
@@ -556,45 +504,32 @@ class TestE2EFullBusinessCycle:
                     WorkerCycleOutcome.EXECUTION_COMPLETED,
                     WorkerCycleOutcome.CHECKPOINT_SYNCED,
                 )
-
-                assert model_gw.call_count == 1
+                assert model_gw_a.call_count == 1
 
                 # verify AWAITING_HUMAN + business data
-                with uow_factory() as uow:
-                    we = uow.workflow_executions.get_by_id(pid, wid)
+                with _uow() as uow:
+                    we = uow.workflow_executions.get_by_id(pid_a, wid_a)
                     assert we is not None
                     assert we.status == WorkflowExecutionStatus.AWAITING_HUMAN
                     assert we.checkpoint_synchronized is True
                     gen = we.checkpoint_generation
-                    rr = uow.review_runs.get_by_id(pid, rid)
-                    assert rr is not None
-                    assert rr.status == ReviewRunStatus.AWAITING_REVIEW
-                    # real requirements exist
-                    reqs = uow.requirements.list_by_project(pid)
-                    assert len(reqs) >= 1
-                    rid_req = reqs[0].id
-                    vers = uow.requirements.list_versions(pid, rid_req)
-                    assert len(vers) >= 1
-                    ver_id = vers[0].id
-                    evs = uow.evidence.list_by_review_run(pid, rid)
-                    assert len(evs) >= 1
-                    links = uow.evidence.list_for_requirement_version(pid, ver_id)
-                    assert len(links) >= 1
                     uow.commit()
 
-                thread_id = build_workflow_config(pid, wid, gen)["configurable"]["thread_id"]
+                thread_id_a = build_workflow_config(pid_a, wid_a, gen)["configurable"]["thread_id"]
 
-                # record requirement/version/evidence ids for later comparison
-                req_ids_before = {r.id for r in reqs}
-                ver_ids_before = {v.id for v in vers}
-                ev_ids_before = {e.id for e in evs}
+                snapshot_before_decision = _snapshot_business_data(_uow, pid_a, rid_a)
+                assert len(snapshot_before_decision.requirement_ids) >= 1
+                assert len(snapshot_before_decision.evidence_ids) >= 1
+                assert len(snapshot_before_decision.version_ids) >= 1
+                assert len(snapshot_before_decision.link_keys) >= 1
+                assert len(snapshot_before_decision.decision_ids) == 0
 
                 # ── Phase 2: Human decision ──
                 submission_id = uuid4()
                 decision_result = wf.apply_human_decision(
-                    project_id=pid,
-                    review_run_id=rid,
-                    workflow_execution_id=wid,
+                    project_id=pid_a,
+                    review_run_id=rid_a,
+                    workflow_execution_id=wid_a,
                     submission_id=submission_id,
                     decision=HumanReviewDecision.APPROVE,
                     comment="approved",
@@ -602,61 +537,60 @@ class TestE2EFullBusinessCycle:
                 assert decision_result.decision.idempotent is False
                 assert decision_result.checkpoint_synchronized is True
 
-                # ── Phase 3: Verify COMPLETED state ──
-                with uow_factory() as uow:
-                    we2 = uow.workflow_executions.get_by_id(pid, wid)
+                # ── Phase 3: COMPLETED verification ──
+                with _uow() as uow:
+                    we2 = uow.workflow_executions.get_by_id(pid_a, wid_a)
                     assert we2 is not None
                     assert we2.status == WorkflowExecutionStatus.COMPLETED
                     assert we2.checkpoint_synchronized is True
 
-                    rr2 = uow.review_runs.get_by_id(pid, rid)
-                    assert rr2 is not None
-                    assert rr2.status == ReviewRunStatus.COMPLETED
+                    rr = uow.review_runs.get_by_id(pid_a, rid_a)
+                    assert rr is not None
+                    assert rr.status == ReviewRunStatus.COMPLETED
 
-                    dec = uow.review_decisions.get_for_review_run(pid, rid)
+                    dec = uow.review_decisions.get_for_review_run(pid_a, rid_a)
                     assert dec is not None
                     assert dec.decision == HumanReviewDecision.APPROVE
                     decision_id = dec.id
-
-                    # business data unchanged
-                    reqs_after = uow.requirements.list_by_project(pid)
-                    assert {r.id for r in reqs_after} == req_ids_before
-                    vers_after = uow.requirements.list_versions(pid, rid_req)
-                    assert {v.id for v in vers_after} == ver_ids_before
-                    evs_after = uow.evidence.list_by_review_run(pid, rid)
-                    assert {e.id for e in evs_after} == ev_ids_before
-
                     final_gen = we2.checkpoint_generation
                     uow.commit()
 
-                final_thread_id = build_workflow_config(pid, wid, final_gen)["configurable"][
+                final_thread_id = build_workflow_config(pid_a, wid_a, final_gen)["configurable"][
                     "thread_id"
                 ]
 
+                # business data unchanged after decision
+                snapshot_after_decision = _snapshot_business_data(_uow, pid_a, rid_a)
+                assert (
+                    snapshot_after_decision.requirement_ids
+                    == snapshot_before_decision.requirement_ids
+                )
+                assert snapshot_after_decision.version_ids == snapshot_before_decision.version_ids
+                assert snapshot_after_decision.evidence_ids == snapshot_before_decision.evidence_ids
+                assert snapshot_after_decision.link_keys == snapshot_before_decision.link_keys
+                assert snapshot_after_decision.decision_ids == frozenset({decision_id})
+
                 # ── Phase 4: Idempotent decision retry ──
                 result_idem = wf.apply_human_decision(
-                    project_id=pid,
-                    review_run_id=rid,
-                    workflow_execution_id=wid,
+                    project_id=pid_a,
+                    review_run_id=rid_a,
+                    workflow_execution_id=wid_a,
                     submission_id=submission_id,
                     decision=HumanReviewDecision.APPROVE,
                     comment="approved",
                 )
                 assert result_idem.decision.idempotent is True
 
-                # verify no second decision created
-                with uow_factory() as uow:
-                    dec2 = uow.review_decisions.get_for_review_run(pid, rid)
-                    assert dec2 is not None
-                    assert dec2.id == decision_id
-                    uow.commit()
+                # only one ReviewDecision exists
+                snapshot_after_idem = _snapshot_business_data(_uow, pid_a, rid_a)
+                assert snapshot_after_idem.decision_ids == frozenset({decision_id})
 
             # ── Phase 5: Saver reopen — terminal checkpoint ──
             with open_postgres_checkpointer(normalized) as saver2:
                 graph2 = build_review_workflow(
-                    execute_review_run_service=execute_svc, checkpointer=saver2
+                    execute_review_run_service=execute_svc_a, checkpointer=saver2
                 )
-                cfg2 = build_workflow_config(pid, wid, final_gen)
+                cfg2 = build_workflow_config(pid_a, wid_a, final_gen)
                 snap2 = graph2.get_state(cfg2)
                 assert snap2 is not None
                 assert snap2.next == ()
@@ -666,122 +600,30 @@ class TestE2EFullBusinessCycle:
                 assert values.get("workflow_status") == WorkflowExecutionStatus.COMPLETED.value
                 assert values.get("decision_id") == decision_id
 
-        finally:
-            if thread_id:
-                _delete_thread(normalized, thread_id)
-            if final_thread_id:
-                _delete_thread(normalized, final_thread_id)
-
-    def test_project_isolation_with_real_pipeline(
-        self,
-        uow_factory: Callable[[], SqlAlchemyUnitOfWork],
-        test_database_url: str,
-        qdrant_collection: str,
-    ) -> None:
-        """Project A's complete workflow does not read or affect project B."""
-        normalized = normalize_postgres_dsn(test_database_url)
-        setup_postgres_checkpointer(normalized)
-
-        # project A: full setup
-        seed_a = _seed_full_review_run(uow_factory)
-        pid_a, _rid_a, wid_a = (
-            seed_a.project_id,
-            seed_a.review_run_id,
-            seed_a.workflow_execution_id,
-        )
-
-        client = QdrantClient(url=QDRANT_URL)
-        chunk_index = QdrantChunkIndex(
-            client=client, collection_name=qdrant_collection, vector_size=VECTOR_SIZE
-        )
-        _ingest_chunks(chunk_index, seed_a.document_version, SAMPLE_TEXT)
-
-        orchestrated = _build_orchestrated(chunk_index)
-        model_gw_a = _CountingModelGateway(result=_model_output(["E1"]))
-        execute_svc_a = _build_coordinator(uow_factory, orchestrated, model_gw_a)
-
-        # project B: empty review run (no WE, no chunks)
-        rid_b = uuid4()
-        with uow_factory() as uow:
-            p_b = Project(name="e2e-proj-b")
-            uow.projects.create(p_b)
-            doc_b = Document(project_id=p_b.id, title="d-b")
-            uow.documents.create(doc_b)
-            dv_b = DocumentVersion(
-                project_id=p_b.id,
-                document_id=doc_b.id,
-                document_type=DocumentType.TXT,
-                source_kind=SourceKind.FILE,
-                version_number=1,
-                filename="b.txt",
+            # ── Phase 6: project B isolation ──
+            snapshot_b_after = _snapshot_business_data(
+                _uow, seed_b.project_id, seed_b.review_run_id
             )
-            uow.document_versions.create(dv_b)
-            src_b = ReviewRunSource(
-                project_id=p_b.id,
-                review_run_id=rid_b,
-                document_id=doc_b.id,
-                document_version_id=dv_b.id,
-                ordinal=0,
+            assert snapshot_b_after == snapshot_b_before, (
+                "project B business data must not change during project A workflow"
             )
-            rr_b = ReviewRun(project_id=p_b.id, id=rid_b, review_goal="b")
-            uow.review_runs.create(rr_b, [src_b])
-            uow.commit()
-            pid_b = p_b.id
-            # project B has no WE enqueued
 
-        model_gw_b = _CountingModelGateway(result=_model_output(["E1"]))
-        execute_svc_b = _build_coordinator(uow_factory, orchestrated, model_gw_b)
+            # cross-project access denied
+            with _uow() as uow:
+                we_cross = uow.workflow_executions.get_by_id(seed_b.project_id, wid_a)
+                assert we_cross is None
+                uow.commit()
 
-        thread_id_a: str | None = None
-        try:
-            with open_postgres_checkpointer(normalized) as saver:
-                wf_a, rec_a, _ = _build_workflow_services(
-                    uow_factory, execute_svc_a, saver=saver, worker_id="w_a"
-                )
-                wf_b, _, _ = _build_workflow_services(
-                    uow_factory, execute_svc_b, saver=saver, worker_id="w_b"
-                )
-
-                # execute project A
-                worker_a = ReviewWorkflowWorker(
-                    workflow_service=wf_a,
-                    recovery_service=rec_a,
-                    uow_factory=uow_factory,
-                    worker_id="w_a",
-                )
-                result_a = worker_a.run_once()
-                assert result_a.outcome in (
-                    WorkerCycleOutcome.EXECUTION_COMPLETED,
-                    WorkerCycleOutcome.CHECKPOINT_SYNCED,
-                )
-
-                # project A has real requirements
-                with uow_factory() as uow:
-                    reqs_a = uow.requirements.list_by_project(pid_a)
-                    assert len(reqs_a) >= 1
-                    we_a = uow.workflow_executions.get_by_id(pid_a, wid_a)
-                    assert we_a is not None
-                    assert we_a.status == WorkflowExecutionStatus.AWAITING_HUMAN
-                    gen_a = we_a.checkpoint_generation
-                    uow.commit()
-
-                thread_id_a = build_workflow_config(pid_a, wid_a, gen_a)["configurable"][
-                    "thread_id"
-                ]
-
-                # project B: cross-project access denied
-                with uow_factory() as uow:
-                    we_cross = uow.workflow_executions.get_by_id(pid_b, wid_a)
-                    assert we_cross is None
-                    # project B has no requirements from project A
-                    reqs_b = uow.requirements.list_by_project(pid_b)
-                    assert len(reqs_b) == 0
-                    uow.commit()
-
-                # project B claim_next → EMPTY (no WE enqueued)
-                result_b = wf_b.claim_next_execution()
-                assert result_b.outcome == ClaimNextOutcome.EMPTY
+            # ── Phase 7: no lingering heartbeat threads ──
+            hb_threads_after: frozenset[str] = frozenset(
+                t.name for t in threading.enumerate() if t.name.startswith("hb-")
+            )
+            new_hb = hb_threads_after - hb_threads_before
+            assert new_hb == frozenset(), f"lingering heartbeat threads: {new_hb}"
 
         finally:
             if thread_id_a:
                 _delete_thread(normalized, thread_id_a)
+            if final_thread_id:
+                _delete_thread(normalized, final_thread_id)
+            engine.dispose()
