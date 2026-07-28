@@ -225,21 +225,21 @@ class RetrievalResult:
 
     @classmethod
     def from_response(cls, data: dict[str, object]) -> RetrievalResult:
-        evidence_raw = data.get("evidence", [])
+        evidence_raw = data.get("evidence")
         if not isinstance(evidence_raw, list):
             raise UnexpectedResponse()
         evidence_items = tuple(EvidenceInfo.from_response(e) for e in evidence_raw)
+        deg_raw = data.get("degradations")
+        if not isinstance(deg_raw, list):
+            raise UnexpectedResponse()
+        degradations: tuple[str, ...] = tuple(_require_str(d) for d in deg_raw)
         return cls(
             project_id=_require_uuid(data.get("project_id")),
             original_query=_require_str(data.get("original_query")),
             effective_query=_require_str(data.get("effective_query")),
             rewrite_applied=_require_bool(data.get("rewrite_applied")),
             rerank_applied=_require_bool(data.get("rerank_applied")),
-            degradations=tuple(
-                str(d)
-                for d in data.get("degradations", [])  # type: ignore[attr-defined]
-                if isinstance(d, str)
-            ),
+            degradations=degradations,
             evidence=evidence_items,
         )
 
@@ -272,7 +272,11 @@ class EvidenceInfo:
         sn = d.get("slide_number")
         score_val = d.get("score")
         if isinstance(score_val, bool) or not isinstance(score_val, (int, float)):
-            score_val = 0.0
+            raise UnexpectedResponse()
+        hp_raw = d.get("heading_path")
+        if not isinstance(hp_raw, list):
+            raise UnexpectedResponse()
+        heading_path: tuple[str, ...] = tuple(_require_str(h) for h in hp_raw)
         return cls(
             rank=_require_int(d.get("rank")),
             reference=_require_str(d.get("reference")),
@@ -282,11 +286,11 @@ class EvidenceInfo:
             document_version_id=_require_uuid(d.get("document_version_id")),
             source_type=_require_str(d.get("source_type")),
             chunk_index=_require_int(d.get("chunk_index")),
-            page_number=int(pn) if isinstance(pn, int) and not isinstance(pn, bool) else None,
-            slide_number=int(sn) if isinstance(sn, int) and not isinstance(sn, bool) else None,
+            page_number=_require_int(pn) if pn is not None else None,
+            slide_number=_require_int(sn) if sn is not None else None,
             sheet_name=_require_opt_str(d.get("sheet_name")),
             cell_range=_require_opt_str(d.get("cell_range")),
-            heading_path=tuple(str(h) for h in d.get("heading_path", []) if isinstance(h, str)),
+            heading_path=heading_path,
             score=float(score_val),
             score_type=_require_str(d.get("score_type")),
         )

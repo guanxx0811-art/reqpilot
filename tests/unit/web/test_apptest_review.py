@@ -1,4 +1,4 @@
-"""Phase 6-I2 Review AppTest — 独立文件，确保与其他测试的 form 上下文完全隔离。"""
+"""Phase 6-I2 Review AppTest — 独立文件隔离 + 控件断言。"""
 
 from __future__ import annotations
 
@@ -27,6 +27,13 @@ run()
 """)
         at.run()
         assert not at.exception
+        # 页面说明当前后端限制
+        all_text = str(at)
+        assert "ReviewRun" in all_text or "review_run" in all_text.lower()
+        # ReviewRun ID text_input 存在
+        assert len(at.text_input) >= 1
+        # 入队按钮存在
+        assert len(at.button) >= 1
 
 
 class TestHumanReviewFull:
@@ -51,3 +58,9 @@ run()
 """)
         at.run()
         assert not at.exception
+        # decision form 存在（带 form 的 radio 和 submit button）
+        assert len(at.radio) >= 1
+        # button 存在（刷新状态或检索）
+        assert len(at.button) >= 1
+        # status 元素存在
+        assert len(at.metric) >= 1

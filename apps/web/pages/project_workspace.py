@@ -72,6 +72,14 @@ def _consume_flash() -> None:
         st.error(text)
 
 
+def clear_project_scoped_state() -> None:
+    """清理所有 Project-scoped 状态。由 Project 切换和非法 Project ID 处理调用。"""
+    st.session_state.pop(_CURRENT_PROJECT_ID_KEY, None)
+    st.session_state.pop(_CURRENT_PROJECT_INFO_KEY, None)
+    for key in _PROJECT_SCOPED_KEYS:
+        st.session_state.pop(key, None)
+
+
 def _clear_downstream_state() -> None:
     for key in _PROJECT_SCOPED_KEYS:
         st.session_state.pop(key, None)
