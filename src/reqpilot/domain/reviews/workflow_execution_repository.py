@@ -126,12 +126,12 @@ class WorkflowExecutionRepository(Protocol):
         self,
         project_id: UUID,
         execution_id: UUID,
-        worker_id: str,
         awaiting_human_at: datetime,
     ) -> ReviewWorkflowExecution:
         """adopt QUEUED → AWAITING_HUMAN，checkpoint_generation +1。
 
         用于恢复已由其他路径完成的 graph interrupt 场景。
+        不设置 worker_id（非 RUNNING 状态）。
         """
         ...
 
@@ -139,12 +139,12 @@ class WorkflowExecutionRepository(Protocol):
         self,
         project_id: UUID,
         execution_id: UUID,
-        worker_id: str,
         completed_at: datetime,
     ) -> ReviewWorkflowExecution:
         """adopt QUEUED → COMPLETED，checkpoint_generation +1。
 
         用于恢复已由其他路径完成的 workflow 场景。
+        不设置 worker_id（非 RUNNING 状态）。
         """
         ...
 
@@ -152,11 +152,10 @@ class WorkflowExecutionRepository(Protocol):
         self,
         project_id: UUID,
         execution_id: UUID,
-        worker_id: str,
     ) -> ReviewWorkflowExecution:
         """recover AWAITING_HUMAN 供 recovery service 使用，checkpoint_generation +1。
 
-        WHERE status='awaiting_human'。
+        WHERE status='awaiting_human'。不设置 worker_id。
         SET worker_id, updated_at。不设 processing lease。
         """
         ...
@@ -247,14 +246,16 @@ class WorkflowExecutionRepository(Protocol):
         execution_id: UUID,
         sync_token: UUID,
         synced_at: datetime,
-        expected_status: str,
         expected_generation: int,
+        expected_sync_worker_id: str,
+        expected_status: str,
     ) -> ReviewWorkflowExecution:
         """CAS 标记 checkpoint 同步完成。
 
-        WHERE checkpoint_sync_token=match AND status=expected_status
-            AND checkpoint_generation=expected_generation。
-        SET checkpoint_synchronized=true, checkpoint_synced_at, 清除 sync lease。
+        四字段 CAS：checkpoint_generation + checkpoint_sync_token
+            + checkpoint_sync_worker_id + status 全部匹配。
+        SET checkpoint_synchronized=true, checkpoint_synced_at,
+        清除 sync lease 和 sync_error_code。
         Fail: StaleGenerationConflictError（任一 CAS 不匹配）。
         """
         ...
@@ -264,15 +265,18 @@ class WorkflowExecutionRepository(Protocol):
         project_id: UUID,
         execution_id: UUID,
         sync_token: UUID,
-        expected_status: str,
         expected_generation: int,
+        expected_sync_worker_id: str,
+        expected_status: str,
+        safe_error_code: str,
     ) -> ReviewWorkflowExecution:
-        """CAS 标记 checkpoint sync 待重试（保留 synchronized=false）。
+        """CAS 标记 checkpoint sync 待重试。
 
-        WHERE checkpoint_sync_token=match AND status=expected_status
-            AND checkpoint_generation=expected_generation。
-        SET checkpoint_sync_error_code, 清除 sync lease。
-        不改变 checkpoint_synchronized。
+        四字段 CAS：checkpoint_generation + checkpoint_sync_token
+            + checkpoint_sync_worker_id + status 全部匹配。
+        SET checkpoint_synchronized=false, checkpoint_synced_at=null,
+            checkpoint_sync_error_code=safe_error_code,
+            清除 checkpoint_sync_token/started_at/worker_id。
         Fail: StaleGenerationConflictError。
         """
         ...
@@ -283,11 +287,15 @@ class WorkflowExecutionRepository(Protocol):
 
     def select_next_checkpoint_sync_pending(
         self,
+        stale_before: datetime,
     ) -> ReviewWorkflowExecution | None:
         """SELECT FOR UPDATE SKIP LOCKED next pending checkpoint sync。
 
+        选择 idle（checkpoint_sync_token IS NULL）或
+        stale claimed（checkpoint_sync_token IS NOT NULL AND
+        checkpoint_sync_started_at < stale_before）。
         WHERE status IN ('awaiting_human','completed')
-            AND checkpoint_synchronized=false AND checkpoint_sync_token IS NULL。
+            AND checkpoint_synchronized=false。
         ORDER BY updated_at ASC, id ASC。
         """
         ...

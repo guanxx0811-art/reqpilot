@@ -321,7 +321,6 @@ class SqlAlchemyWorkflowExecutionRepository:
         self,
         project_id: UUID,
         execution_id: UUID,
-        worker_id: str,
         awaiting_human_at: datetime,
     ) -> ReviewWorkflowExecution:
         _assert_timezone_aware(awaiting_human_at, "awaiting_human_at")
@@ -344,7 +343,6 @@ class SqlAlchemyWorkflowExecutionRepository:
         self,
         project_id: UUID,
         execution_id: UUID,
-        worker_id: str,
         completed_at: datetime,
     ) -> ReviewWorkflowExecution:
         _assert_timezone_aware(completed_at, "completed_at")
@@ -373,7 +371,6 @@ class SqlAlchemyWorkflowExecutionRepository:
         self,
         project_id: UUID,
         execution_id: UUID,
-        worker_id: str,
     ) -> ReviewWorkflowExecution:
         record = _get_for_update(self._session, project_id, execution_id)
         if record.status != WorkflowExecutionStatus.AWAITING_HUMAN.value:
@@ -564,8 +561,9 @@ class SqlAlchemyWorkflowExecutionRepository:
         execution_id: UUID,
         sync_token: UUID,
         synced_at: datetime,
-        expected_status: str,
         expected_generation: int,
+        expected_sync_worker_id: str,
+        expected_status: str,
     ) -> ReviewWorkflowExecution:
         _assert_timezone_aware(synced_at, "synced_at")
         stmt = (
@@ -579,15 +577,20 @@ class SqlAlchemyWorkflowExecutionRepository:
         )
         record = self._session.execute(stmt).scalar_one_or_none()
         if record is None:
-            raise StaleProcessingConflictError(f"Sync token mismatch for {execution_id}")
-        if record.status != expected_status:
-            raise StaleGenerationConflictError(
-                f"status CAS failed: expected {expected_status}, got {record.status}"
-            )
+            raise StaleGenerationConflictError(f"Sync token mismatch for {execution_id}")
         if record.checkpoint_generation != expected_generation:
             raise StaleGenerationConflictError(
                 f"generation CAS failed: expected {expected_generation}, "
                 f"got {record.checkpoint_generation}"
+            )
+        if record.checkpoint_sync_worker_id != expected_sync_worker_id:
+            raise StaleGenerationConflictError(
+                f"sync_worker_id CAS failed: expected {expected_sync_worker_id}, "
+                f"got {record.checkpoint_sync_worker_id}"
+            )
+        if record.status != expected_status:
+            raise StaleGenerationConflictError(
+                f"status CAS failed: expected {expected_status}, got {record.status}"
             )
         record.checkpoint_synchronized = True
         record.checkpoint_synced_at = synced_at
@@ -604,9 +607,14 @@ class SqlAlchemyWorkflowExecutionRepository:
         project_id: UUID,
         execution_id: UUID,
         sync_token: UUID,
-        expected_status: str,
         expected_generation: int,
+        expected_sync_worker_id: str,
+        expected_status: str,
+        safe_error_code: str,
     ) -> ReviewWorkflowExecution:
+        validated = validate_error_code(safe_error_code)
+        if validated is None:
+            raise ValidationError("safe_error_code must not be blank")
         stmt = (
             select(ReviewWorkflowExecutionRecord)
             .where(
@@ -618,16 +626,24 @@ class SqlAlchemyWorkflowExecutionRepository:
         )
         record = self._session.execute(stmt).scalar_one_or_none()
         if record is None:
-            raise StaleProcessingConflictError(f"Sync token mismatch for {execution_id}")
-        if record.status != expected_status:
-            raise StaleGenerationConflictError(
-                f"status CAS failed: expected {expected_status}, got {record.status}"
-            )
+            raise StaleGenerationConflictError(f"Sync token mismatch for {execution_id}")
         if record.checkpoint_generation != expected_generation:
             raise StaleGenerationConflictError(
                 f"generation CAS failed: expected {expected_generation}, "
                 f"got {record.checkpoint_generation}"
             )
+        if record.checkpoint_sync_worker_id != expected_sync_worker_id:
+            raise StaleGenerationConflictError(
+                f"sync_worker_id CAS failed: expected {expected_sync_worker_id}, "
+                f"got {record.checkpoint_sync_worker_id}"
+            )
+        if record.status != expected_status:
+            raise StaleGenerationConflictError(
+                f"status CAS failed: expected {expected_status}, got {record.status}"
+            )
+        record.checkpoint_synchronized = False
+        record.checkpoint_synced_at = None
+        record.checkpoint_sync_error_code = validated
         record.checkpoint_sync_token = None
         record.checkpoint_sync_started_at = None
         record.checkpoint_sync_worker_id = None
@@ -659,7 +675,9 @@ class SqlAlchemyWorkflowExecutionRepository:
         records = self._session.execute(stmt).scalars().all()
         return [_record_to_execution(r) for r in records]
 
-    def select_next_checkpoint_sync_pending(self) -> ReviewWorkflowExecution | None:
+    def select_next_checkpoint_sync_pending(
+        self, stale_before: datetime
+    ) -> ReviewWorkflowExecution | None:
         stmt = (
             select(ReviewWorkflowExecutionRecord)
             .where(
@@ -670,7 +688,13 @@ class SqlAlchemyWorkflowExecutionRepository:
                     ]
                 ),
                 ReviewWorkflowExecutionRecord.checkpoint_synchronized == False,  # noqa: E712
-                ReviewWorkflowExecutionRecord.checkpoint_sync_token.is_(None),
+                (
+                    ReviewWorkflowExecutionRecord.checkpoint_sync_token.is_(None)
+                    | (
+                        ReviewWorkflowExecutionRecord.checkpoint_sync_token.isnot(None)
+                        & (ReviewWorkflowExecutionRecord.checkpoint_sync_started_at < stale_before)
+                    )
+                ),
             )
             .order_by(
                 ReviewWorkflowExecutionRecord.updated_at.asc(),

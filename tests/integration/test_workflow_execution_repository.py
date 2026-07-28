@@ -874,7 +874,6 @@ class TestAdoption:
             result = uow.workflow_executions.adopt_queued_awaiting_human(
                 pid,
                 eid,
-                "recovery",
                 datetime.now(UTC),
             )
             uow.commit()
@@ -891,7 +890,6 @@ class TestAdoption:
             result = uow.workflow_executions.adopt_queued_completed(
                 pid,
                 eid,
-                "recovery",
                 datetime.now(UTC),
             )
             uow.commit()
@@ -905,7 +903,7 @@ class TestAdoption:
             uow._session.add(rec)
             uow.commit()
         with uow_factory() as uow:
-            result = uow.workflow_executions.recover_awaiting_human(pid, eid, "recovery-w")
+            result = uow.workflow_executions.recover_awaiting_human(pid, eid)
             uow.commit()
         assert result.status == WorkflowExecutionStatus.AWAITING_HUMAN
 
@@ -973,8 +971,9 @@ class TestCheckpointSyncOwnership:
                 eid,
                 sync_token,
                 datetime.now(UTC),
-                expected_status=WorkflowExecutionStatus.AWAITING_HUMAN.value,
                 expected_generation=0,
+                expected_sync_worker_id="w",
+                expected_status=WorkflowExecutionStatus.AWAITING_HUMAN.value,
             )
             uow.commit()
         assert result.checkpoint_synchronized is True
@@ -996,8 +995,9 @@ class TestCheckpointSyncOwnership:
                     eid,
                     sync_token,
                     datetime.now(UTC),
-                    expected_status=WorkflowExecutionStatus.AWAITING_HUMAN.value,
                     expected_generation=99,
+                    expected_sync_worker_id="w",
+                    expected_status=WorkflowExecutionStatus.AWAITING_HUMAN.value,
                 )
 
     def test_mark_sync_pending(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
@@ -1012,8 +1012,10 @@ class TestCheckpointSyncOwnership:
                 pid,
                 eid,
                 sync_token,
-                expected_status=WorkflowExecutionStatus.AWAITING_HUMAN.value,
                 expected_generation=0,
+                expected_sync_worker_id="w",
+                expected_status=WorkflowExecutionStatus.AWAITING_HUMAN.value,
+                safe_error_code="test_sync_failed",
             )
             uow.commit()
         assert result.checkpoint_synchronized is False
@@ -1025,7 +1027,7 @@ class TestCheckpointSyncOwnership:
         pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
         eid = self._seed_ah(uow_factory, pid, rid1)
         with uow_factory() as uow:
-            result = uow.workflow_executions.select_next_checkpoint_sync_pending()
+            result = uow.workflow_executions.select_next_checkpoint_sync_pending(_stale_before())
             assert result is not None
             assert result.id == eid
 
