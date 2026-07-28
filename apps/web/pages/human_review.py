@@ -76,7 +76,7 @@ def run(client: ReqPilotApiClient | None = None) -> None:
     review_run_id_str = st.session_state.get("current_review_run_id", "")
     review_run_id = safe_parse_uuid(review_run_id_str)
     wf_id_str = st.session_state.get("current_workflow_execution_id", "")
-    wf_id = safe_parse_uuid(wf_id_str)
+    wf_id = sync_workflow_state(wf_id_str if isinstance(wf_id_str, str) else "")
 
     if not review_run_id or not wf_id:
         st.info("请先从「AI 需求评审」页面输入 ReviewRun ID 并入队执行。")
@@ -197,6 +197,29 @@ def _process_decision_submission(
     if success:
         rerun()  # type: ignore[operator]
     return success
+
+
+def sync_workflow_state(raw_value: object) -> UUID | None:
+    """同步 Workflow ID，处理空值、非法、相同、切换。"""
+    current = st.session_state.get("current_workflow_execution_id")
+    value = str(raw_value).strip() if isinstance(raw_value, str) else ""
+    if not value:
+        st.session_state.pop("current_workflow_execution_id", None)
+        st.session_state.pop("decision_submission_id", None)
+        st.session_state.pop("human_review_evidence", None)
+        return None
+    new_id = safe_parse_uuid(value)
+    if new_id is None:
+        st.session_state.pop("current_workflow_execution_id", None)
+        st.session_state.pop("decision_submission_id", None)
+        st.session_state.pop("human_review_evidence", None)
+        return None
+    if current == str(new_id):
+        return new_id
+    st.session_state["current_workflow_execution_id"] = str(new_id)
+    st.session_state.pop("decision_submission_id", None)
+    st.session_state.pop("human_review_evidence", None)
+    return new_id
 
 
 if __name__ == "__main__":
