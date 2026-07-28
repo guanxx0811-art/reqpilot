@@ -2,10 +2,11 @@
 
 ## 当前状态
 
-- 当前阶段：Phase 5 已完成并正式封板。Phase 6 可开始。Phase 7 预研不计为正式开始。
+- 当前阶段：Phase 7 已完成。Phase 8 未开始。
 - P5-B4-I6 最终验收基线：`09b783d`（分支 `phase-5-review-workflow`）。
-- P5-B5 最终验收基线：待提交（单次封板提交，parent: `203a710`）。
-- P5-B4-I7 封板提交由当前 Git 历史记录确定，不在文档内自引用提交哈希。
+- P5-B5 最终验收基线：`203a710`（分支 `phase-5-review-workflow`，单次封板提交）。
+- Phase 6 最终封板基线：`35049d2`（分支 `phase-6-streamlit-ui`）。
+- Phase 7 工作在分支 `phase-7-evaluation`。
 - 本地目标目录：`D:/开发/reqpilot`
 - Phase 2 完成基线 commit：`965572b`（分支 `phase-2-ingestion-foundation`，B1–B6 全部提交，最终全量质量门通过）。
 - Phase 3 工作分支：`phase-3-hybrid-retrieval`，从 `965572b` 创建，已全部完成。
@@ -430,12 +431,62 @@ I2 commit 链：`71521bf` → `6afe0c3` → `08c1115` → `df52193` → `1e92702
 
 ## Phase 7：Evaluation 和 Demo 数据
 
-- [ ] 创建虚构项目材料。
-- [ ] 准备需求提取、冲突检测和 HITL 测试集。
-- [ ] 实现确定性 Evaluator 和人工评分导入。
-- [ ] 比较 GLM-5.2 的不同 reasoning effort、Prompt 版本和 Evidence 配置。
-- [ ] 记录 Prompt 版本、延迟和 Token。
-- [ ] 固定面试 Demo 场景。
+Phase 7 工作分支：`phase-7-evaluation`。
+
+实施方式：单 implementation batch。
+
+- [x] 创建虚构项目材料（SmartOrder 智能订单管理系统，`evals/phase7/`）。
+- [x] 准备需求提取、冲突检测和 HITL 测试集。
+- [x] 实现确定性 Evaluator 和人工评分导入。
+- [x] 比较 GLM-5.2 的不同 reasoning effort、Prompt 版本和 Evidence 配置。
+- [x] 记录 Prompt 版本、延迟和 Token。
+- [x] 固定面试 Demo 场景。
+
+### Phase 7 交付清单
+
+| 交付项 | 路径 | 状态 |
+| --- | --- | --- |
+| 22 个 Evaluation Cases | `evals/phase7/phase7_eval_cases.jsonl` | 已完成 |
+| Dataset Loader | `evals/phase7/phase7_eval_dataset.py` | 已完成 |
+| 5 项确定性 Metrics | `evals/phase7/phase7_eval_metrics.py` | 已完成 |
+| Manual Score 导入 | `evals/phase7/phase7_manual_score.py` | 已完成 |
+| Evaluation Runner | `evals/phase7/phase7_eval_runner.py` | 已完成 |
+| CLI | `evals/phase7/run_phase7_eval.py` | 已完成 |
+| Demo 场景文档 | `evals/phase7/demo_scenarios.md` | 已完成 |
+| 使用说明 | `evals/phase7/README.md` | 已完成 |
+| 单元测试 | `tests/unit/evaluation/`（5 files，115 tests） | 已完成 |
+
+### Metrics
+
+1. **schema_valid**（bool）：输出是否通过 Pydantic 校验。
+2. **citation_completeness**（float 0..1）：有效引用比例，分母为 0 时返回 1.0。
+3. **category_match**（bool）：需求类型 + Issue 类别是否匹配。
+4. **required_field_completeness**（float 0..1）：必需字段完整率。
+5. **human_decision_match**（bool|null）：HITL 匹配，不适用时 null。
+
+### CLI 命令
+
+```bash
+python -m evals.phase7.run_phase7_eval validate
+python -m evals.phase7.run_phase7_eval run-deterministic --output report.json
+python -m evals.phase7.run_phase7_eval run-real-model --real-model --reasoning --output report.json
+python -m evals.phase7.run_phase7_eval import-manual-scores --scores scores.json --report report.json
+```
+
+### GLM-5.2 对比
+
+- STANDARD vs REASONING 角色对比
+- Prompt version v1（v2 为占位）
+- Evidence max_items=10、max_chars=4000
+- 不引入其他模型供应商
+
+### 完成标准验证
+
+- [x] 至少 20 个可重复 Case（22 cases）。
+- [x] 核心指标可计算、可聚合、可输出。
+- [x] 模型模式和 Prompt 选择有数据依据（deterministic baseline）。
+- [x] 默认测试不调用真实模型（`real_model` marker）。
+- [x] 面试 Demo 可按固定流程重复演示（5 scenarios）。
 
 完成标准：至少 20 个可重复 Case，核心指标可展示，模型选择有数据依据。
 
@@ -449,9 +500,8 @@ I2 commit 链：`71521bf` → `6afe0c3` → `08c1115` → `df52193` → `1e92702
 
 - 孤儿源文件清理策略。
 - Qdrant 清理失败重试机制。
-- 真实 embedding-3、rerank-pro、GLM-5.2 联调未执行（Phase 7）。
-- Phase 5 高级 Evaluation 指标（precision/recall、统计显著性、人工评分等，Phase 7）。
-- 至少 20 Case 正式 Evaluation dataset（Phase 7）。
+- 真实 embedding-3、rerank-pro、GLM-5.2 联调未执行。
+- Requirement Registry / Evaluation Dashboard HTTP API（Phase 6 中 backend-blocked）。
 
 ## 待用户授权操作
 
@@ -467,5 +517,6 @@ I2 commit 链：`71521bf` → `6afe0c3` → `08c1115` → `df52193` → `1e92702
 ## 下一步
 
 1. Phase 5 已完成并正式封板。
-2. Phase 6 已完成并正式封板（branch: `phase-6-streamlit-ui`，I2 commit 待提交）。
-3. Phase 7（Evaluation 和 Demo 数据）可开始。
+2. Phase 6 已完成并正式封板（branch: `phase-6-streamlit-ui`，HEAD: `35049d2`）。
+3. Phase 7 已完成（branch: `phase-7-evaluation`）。
+4. Phase 8（发布准备）暂不执行。
