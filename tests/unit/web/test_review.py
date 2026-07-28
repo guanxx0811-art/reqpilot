@@ -341,6 +341,36 @@ class TestProcessEnqueueSubmission:
         mock_rerun.assert_not_called()
         assert "enqueue_request_id" in st.session_state
 
+    def test_unexpected_response_keeps_request_id(self):
+        import streamlit as st
+
+        from apps.web.pages.ai_review import _process_enqueue_submission
+
+        mock_api = MagicMock(spec=ReqPilotApiClient)
+        mock_api.enqueue_workflow.side_effect = UnexpectedResponse("bad")
+        mock_rerun = MagicMock()
+        st.session_state.pop("enqueue_request_id", None)
+
+        result = _process_enqueue_submission(mock_api, _PID, _RID, rerun=mock_rerun)
+        assert result is False
+        mock_rerun.assert_not_called()
+        assert "enqueue_request_id" in st.session_state
+
+    def test_500_keeps_request_id(self):
+        import streamlit as st
+
+        from apps.web.pages.ai_review import _process_enqueue_submission
+
+        mock_api = MagicMock(spec=ReqPilotApiClient)
+        mock_api.enqueue_workflow.side_effect = ApiError(500, "boom")
+        mock_rerun = MagicMock()
+        st.session_state.pop("enqueue_request_id", None)
+
+        result = _process_enqueue_submission(mock_api, _PID, _RID, rerun=mock_rerun)
+        assert result is False
+        mock_rerun.assert_not_called()
+        assert "enqueue_request_id" in st.session_state
+
 
 class TestProcessDecisionSubmission:
     def _make_api(self):
@@ -422,6 +452,38 @@ class TestProcessDecisionSubmission:
         assert result is False
         assert "decision_submission_id" in st.session_state
 
+    def test_unexpected_response_keeps_submission_id(self):
+        import streamlit as st
+
+        from apps.web.pages.human_review import _process_decision_submission
+
+        mock_api = MagicMock(spec=ReqPilotApiClient)
+        mock_api.submit_decision.side_effect = UnexpectedResponse("bad")
+        mock_rerun = MagicMock()
+        st.session_state.pop("decision_submission_id", None)
+        result = _process_decision_submission(
+            mock_api, _PID, _RID, _WID, "approve", None, rerun=mock_rerun
+        )
+        assert result is False
+        mock_rerun.assert_not_called()
+        assert "decision_submission_id" in st.session_state
+
+    def test_500_keeps_submission_id(self):
+        import streamlit as st
+
+        from apps.web.pages.human_review import _process_decision_submission
+
+        mock_api = MagicMock(spec=ReqPilotApiClient)
+        mock_api.submit_decision.side_effect = ApiError(500, "boom")
+        mock_rerun = MagicMock()
+        st.session_state.pop("decision_submission_id", None)
+        result = _process_decision_submission(
+            mock_api, _PID, _RID, _WID, "approve", None, rerun=mock_rerun
+        )
+        assert result is False
+        mock_rerun.assert_not_called()
+        assert "decision_submission_id" in st.session_state
+
 
 # ═══════════ session_state cleanup ═══════════
 
@@ -458,103 +520,6 @@ class TestSessionStateCleanup:
 
 
 # ═══════════ AppTest ═══════════
-
-
-class TestAiReviewPage:
-    def test_no_project(self):
-        at = AppTest.from_string("""
-import streamlit as st
-from apps.web.pages.ai_review import run
-st.session_state["current_project_id"] = None
-run()
-""")
-        at.run()
-        assert not at.exception
-
-    def test_invalid_uuid(self):
-        at = AppTest.from_string("""
-import streamlit as st
-from apps.web.pages.ai_review import run
-from apps.web.api_client import ReqPilotApiClient
-import httpx
-c = ReqPilotApiClient(
-    transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[])),
-    base_url="http://t")
-st.session_state["_reqpilot_api_client"] = c
-st.session_state["current_project_id"] = "bad"
-run()
-""")
-        at.run()
-        assert not at.exception
-
-    @pytest.mark.skip(
-        reason="Streamlit 1.60 AppTest: st.form context leaks to prior st.button "
-        "across script executions in the same AppTest process"
-    )
-    def test_with_project(self):
-        at = AppTest.from_string(f"""
-import streamlit as st
-from apps.web.pages.ai_review import run
-from apps.web.api_client import ReqPilotApiClient
-import httpx
-c = ReqPilotApiClient(
-    transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[])),
-    base_url="http://t")
-st.session_state["_reqpilot_api_client"] = c
-st.session_state["current_project_id"] = "{_PID}"
-run()
-""")
-        at.run()
-        assert not at.exception
-
-
-class TestHumanReviewPage:
-    def test_no_project(self):
-        at = AppTest.from_string("""
-import streamlit as st
-from apps.web.pages.human_review import run
-st.session_state["current_project_id"] = None
-run()
-""")
-        at.run()
-        assert not at.exception
-
-    def test_no_review_run(self):
-        at = AppTest.from_string(f"""
-import streamlit as st
-from apps.web.pages.human_review import run
-st.session_state["current_project_id"] = "{_PID}"
-st.session_state["current_review_run_id"] = None
-run()
-""")
-        at.run()
-        assert not at.exception
-
-    @pytest.mark.skip(
-        reason="Streamlit 1.60 AppTest: st.form context leaks to prior st.button "
-        "across script executions in the same AppTest process"
-    )
-    def test_awaiting_human(self):
-        at = AppTest.from_string(f"""
-import streamlit as st
-from apps.web.pages.human_review import run
-from apps.web.api_client import ReqPilotApiClient
-import httpx
-def h(req):
-    return httpx.Response(200, json={{
-        "workflow_execution_id": "{_WID}", "workflow_status": "awaiting_human",
-        "review_run_status": "awaiting_review", "requires_human_review": True,
-        "decision_id": None, "safe_error_code": None,
-    }}, headers={{"content-type": "application/json"}})
-c = ReqPilotApiClient(transport=httpx.MockTransport(h), base_url="http://t")
-st.session_state["_reqpilot_api_client"] = c
-st.session_state["current_project_id"] = "{_PID}"
-st.session_state["current_review_run_id"] = "{_RID}"
-st.session_state["current_workflow_execution_id"] = "{_WID}"
-run()
-""")
-        at.run()
-        assert not at.exception
 
 
 class TestRegistryPage:

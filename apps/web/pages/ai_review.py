@@ -169,7 +169,7 @@ def _process_enqueue_submission(
         show_error_safe(0, "无法连接到 API 服务，请确认服务已启动")
     except UnexpectedResponse:
         show_unexpected_error("API 返回了非预期响应，请稍后重试")
-        st.session_state.pop(req_id_key, None)
+        # 不确定结果：保留 request_id 以供重试复用
     except ApiError as e:
         show_error_safe(e.http_status, e.safe_message)
         if e.http_status in (404, 422):

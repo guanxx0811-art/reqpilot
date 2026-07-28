@@ -181,7 +181,7 @@ def _process_decision_submission(
         show_error_safe(0, "无法连接到 API 服务，请确认服务已启动")
     except UnexpectedResponse:
         show_unexpected_error("API 返回了非预期响应，请稍后重试")
-        st.session_state.pop(sub_id_key, None)
+        # 不确定结果：保留 submission_id 以供重试复用
     except ApiError as e:
         if e.http_status == 409:
             st.warning("状态冲突：该审核项可能已被处理，请刷新。")
