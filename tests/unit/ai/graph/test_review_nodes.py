@@ -343,6 +343,27 @@ class TestHumanReviewNode:
         finally:
             nodes_module._interrupt_impl = original
 
+    def test_extra_field_rejected(self) -> None:
+        """resume payload 含额外第三字段时明确拒绝。"""
+        state = _make_state(
+            review_run_status=ReviewRunStatus.AWAITING_REVIEW.value,
+            workflow_status=WorkflowExecutionStatus.AWAITING_HUMAN.value,
+        )
+
+        import reqpilot.ai.graph.review_nodes as nodes_module
+
+        original = nodes_module._interrupt_impl
+        try:
+            nodes_module._interrupt_impl = lambda p: {
+                "decision_id": str(uuid4()),
+                "resulting_status": ReviewRunStatus.COMPLETED.value,
+                "extra_key": "unexpected",
+            }
+            with pytest.raises(ValueError, match="仅包含"):
+                human_review_node(state)
+        finally:
+            nodes_module._interrupt_impl = original
+
     def test_valid_resume_returns_terminal_patch(self) -> None:
         """有效 resume 返回 terminal state patch。"""
         did = uuid4()

@@ -100,6 +100,10 @@ def human_review_node(state: ReviewWorkflowState) -> dict[str, object]:
     if not isinstance(resumed, dict):
         raise ValueError("resume payload 必须为 dict")
 
+    _ALLOWED_RESUME_KEYS = frozenset({"decision_id", "resulting_status"})
+    if set(resumed.keys()) != _ALLOWED_RESUME_KEYS:
+        raise ValueError("resume payload 必须仅包含 decision_id 和 resulting_status 两个字段")
+
     decision_id_str = resumed.get("decision_id")
     if decision_id_str is None:
         raise ValueError("resume payload 缺少 decision_id")
