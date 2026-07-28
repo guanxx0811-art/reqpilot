@@ -84,7 +84,7 @@ Phase 9：Release Preparation，已完成（自动化部分）。产品截图等
 
 - Phase 8 final chain：`7d783b3` → `542897d`。
 - Requirement Registry 和 Evaluation Dashboard 页面激活。
-- non-real_model 全量回归：2268 passed，0 failed，0 errors。
+- non-real_model 全量回归：2275 passed，4 skipped，3 deselected，0 failed，0 errors。
 
 ## Migration 状态
 
@@ -94,7 +94,7 @@ Phase 9：Release Preparation，已完成（自动化部分）。产品截图等
 
 ## 当前测试基线
 
-- Phase 8 最终回归：2268 passed，0 failed，0 errors，7 skipped，3 deselected。
+- Phase 8 最终回归：2275 passed，4 skipped，3 deselected，0 failed，0 errors，2 warnings。
 - External real_model tests：默认跳过。
 
 ## 运行与恢复

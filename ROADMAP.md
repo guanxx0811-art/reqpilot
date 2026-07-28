@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-- 当前阶段：Phase 9 已完成。Phase 10 未规划。
+- 当前阶段：Phase 9 自动化发布准备已完成，产品截图和远程发布步骤待人工执行。Phase 10 未规划。
 - P5-B4-I6 最终验收基线：`09b783d`（分支 `phase-5-review-workflow`）。
 - P5-B5 最终验收基线：`203a710`（分支 `phase-5-review-workflow`，单次封板提交）。
 - Phase 6 最终封板基线：`35049d2`（分支 `phase-6-streamlit-ui`）。
@@ -516,14 +516,14 @@ Phase 8 final chain：
 - Requirement Registry 和 Evaluation Dashboard 页面不再 backend-blocked。
 - 两个页面通过 HTTP API 获取真实数据，不使用假数据。
 - Phase 8 相关测试全部通过（20 tests）。
-- non-real_model 全量回归通过（2268 passed, 0 failed, 0 errors）。
+- non-real_model 全量回归通过（2275 passed, 4 skipped, 3 deselected, 0 failed, 0 errors）。
 - Ruff Check、Format Check、Mypy 全部通过。
 
 ## Phase 9：Release Preparation
 
 Phase 9 工作分支：`phase-9-release-preparation`。
 
-Phase 9 状态：**已完成**（自动化部分）。产品截图等待人工补充。
+Phase 9 状态：自动化发布准备完成，产品截图和远程发布步骤待人工执行。
 
 ### Phase 9 交付清单
 

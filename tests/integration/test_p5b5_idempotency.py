@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -30,15 +32,11 @@ from reqpilot.application.review.retry_review_execution_service import (
     RetryExecutionInput,
     RetryReviewExecutionService,
 )
-from reqpilot.domain.action_items.entity import ActionItem
 from reqpilot.domain.analysis_decisions.entity import AnalysisDecision
 from reqpilot.domain.enums import IssueCategory, IssueSeverity, RiskLevel
 from reqpilot.domain.errors import ConflictError
 from reqpilot.domain.issues.entity import Issue
-from reqpilot.domain.reviews.workflow_execution import (
-    ReviewWorkflowExecution,
-    WorkflowExecutionStatus,
-)
+from reqpilot.domain.reviews.workflow_execution import WorkflowExecutionStatus
 
 
 def _setup_fks(conn, pid, rid):
@@ -127,8 +125,6 @@ def _set_review_run_failed(conn, pid, rid):
 class TestIssueSeverityIdempotency:
     def test_same_origin_key_different_severity_conflict(self, uow_factory):
         pid, rid = uuid4(), uuid4()
-        import hashlib, json
-
         payload = {
             "schema": "p5b5_v1",
             "entity": "issue",
