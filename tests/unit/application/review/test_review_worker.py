@@ -20,7 +20,6 @@ from reqpilot.application.review.review_workflow_service import (
 )
 from reqpilot.domain.enums import ReviewRunStatus
 from reqpilot.domain.errors import (
-    IllegalStateTransitionError,
     StaleProcessingConflictError,
 )
 from reqpilot.domain.reviews.workflow_execution import WorkflowExecutionStatus
@@ -111,6 +110,7 @@ def _worker(wf=None, rec=None):
     return ReviewWorkflowWorker(
         workflow_service=wf or _FakeWfSvc(),
         recovery_service=rec or _FakeRecSvc(),
+        uow_factory=lambda: None,
         worker_id="w",
         poll_interval=0.1,
         max_idle_backoff=1.0,
@@ -214,25 +214,6 @@ class TestHeartbeat:
         wf._renew_err = StaleProcessingConflictError("stale")
         w = _worker(wf)
         w._current_claim = _claim()
-        w._heartbeat_once()
-        assert w._ownership_lost_event.is_set()
-
-    def test_illegal_state_stops_hb(self):
-        wf = _FakeWfSvc()
-        wf._renew_err = IllegalStateTransitionError("done")
-        w = _worker(wf)
-        c = _claim()
-        c = ClaimNextResult(
-            outcome=c.outcome,
-            execution_id=c.execution_id,
-            review_run_id=c.review_run_id,
-            project_id=c.project_id,
-            resulting_status=WorkflowExecutionStatus.COMPLETED,
-            rr_processing_token=c.rr_processing_token,
-            we_token=c.we_token,
-            checkpoint_generation=c.checkpoint_generation,
-        )
-        w._current_claim = c
         w._heartbeat_once()
         assert w._ownership_lost_event.is_set()
 

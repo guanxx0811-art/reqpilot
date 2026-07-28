@@ -8,6 +8,20 @@ from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+def _to_positive_float(v: object, name: str) -> float:
+    """拒绝 bool、str 转换、非正数。返回 float。"""
+    if isinstance(v, bool):
+        raise ValueError(f"{name} 不允许 bool")
+    if isinstance(v, str):
+        try:
+            v = float(v)
+        except ValueError:
+            raise ValueError(f"{name} 无法解析为 float: {v!r}") from None
+    if not isinstance(v, int | float) or v <= 0:
+        raise ValueError(f"{name} 必须 > 0")
+    return float(v)
+
+
 def _validate_max_tokens(v: object) -> int:
     """校验 max_tokens：严格 int、拒绝 bool、1..131072。支持 env str→int。"""
     if isinstance(v, bool):
@@ -91,6 +105,77 @@ class Settings(BaseSettings):
     worker_heartbeat_interval: float = 30.0
     worker_stale_timeout: float = 300.0
     worker_heartbeat_failure_threshold: int = 3
+
+    @field_validator("worker_id", mode="before")
+    @classmethod
+    def _validate_worker_id(cls, v: object) -> str:
+        if not isinstance(v, str) or not v.strip():
+            raise ValueError("worker_id 不能为空白")
+        return v.strip()
+
+    @field_validator("worker_poll_interval", mode="before")
+    @classmethod
+    def _validate_poll_interval(cls, v: object) -> float:
+        val = _to_positive_float(v, "worker_poll_interval")
+        return val
+
+    @field_validator("worker_max_idle_backoff", mode="before")
+    @classmethod
+    def _validate_max_idle_backoff(cls, v: object) -> float:
+        val = _to_positive_float(v, "worker_max_idle_backoff")
+        return val
+
+    @field_validator("worker_heartbeat_interval", mode="before")
+    @classmethod
+    def _validate_heartbeat_interval(cls, v: object) -> float:
+        val = _to_positive_float(v, "worker_heartbeat_interval")
+        return val
+
+    @field_validator("worker_stale_timeout", mode="before")
+    @classmethod
+    def _validate_stale_timeout(cls, v: object) -> float:
+        val = _to_positive_float(v, "worker_stale_timeout")
+        return val
+
+    @field_validator("worker_heartbeat_failure_threshold", mode="before")
+    @classmethod
+    def _validate_failure_threshold(cls, v: object) -> int:
+        if isinstance(v, bool):
+            raise ValueError("worker_heartbeat_failure_threshold 不允许 bool")
+        if isinstance(v, str):
+            try:
+                v = int(v)
+            except ValueError:
+                raise ValueError(f"无法解析为 int: {v!r}") from None
+        if not isinstance(v, int) or v < 1:
+            raise ValueError("worker_heartbeat_failure_threshold 必须 >= 1")
+        return v
+
+    @field_validator("worker_max_idle_backoff", mode="after")
+    @classmethod
+    def _validate_backoff_ge_poll(cls, v: float, info: object) -> float:
+        data: dict[str, object] = getattr(info, "data", {})
+        poll_raw: object = data.get("worker_poll_interval", 10.0)
+        poll: float = 10.0
+        if isinstance(poll_raw, int | float) and not isinstance(poll_raw, bool):
+            poll = float(poll_raw)
+        if v < poll:
+            raise ValueError(f"worker_max_idle_backoff ({v}) 必须 >= worker_poll_interval ({poll})")
+        return v
+
+    @field_validator("worker_stale_timeout", mode="after")
+    @classmethod
+    def _validate_stale_gt_heartbeat(cls, v: float, info: object) -> float:
+        data: dict[str, object] = getattr(info, "data", {})
+        hb_raw: object = data.get("worker_heartbeat_interval", 30.0)
+        hb_val: float = 30.0
+        if isinstance(hb_raw, int | float) and not isinstance(hb_raw, bool):
+            hb_val = float(hb_raw)
+        if v <= hb_val:
+            raise ValueError(
+                f"worker_stale_timeout ({v}) 必须 > worker_heartbeat_interval ({hb_val})"
+            )
+        return v
 
     @field_validator(
         "model_fast_max_tokens",

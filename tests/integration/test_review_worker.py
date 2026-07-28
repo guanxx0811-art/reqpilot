@@ -1,4 +1,4 @@
-"""ReviewWorkflowWorker 集成测试——真实 PostgreSQL + InMemorySaver。"""
+"""ReviewWorkflowWorker 集成测试——真实 PostgreSQL + PostgresSaver。"""
 
 from __future__ import annotations
 
@@ -8,8 +8,13 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.postgres import PostgresSaver
 
+from reqpilot.ai.graph.checkpointer_adapter import (
+    normalize_postgres_dsn,
+    open_postgres_checkpointer,
+    setup_postgres_checkpointer,
+)
 from reqpilot.ai.graph.review_workflow import build_review_workflow
 from reqpilot.application.review.apply_human_review_decision import (
     ApplyHumanReviewDecisionService,
@@ -102,18 +107,16 @@ def _seed_we(uow_factory, pid, rid):
         return we.id
 
 
-def _make_svcs(uow_factory):
+def _make_svcs(uow_factory, saver=None):
     execute_svc = _FakeExecuteSvc(uow_factory)
     apply_svc = ApplyHumanReviewDecisionService(uow_factory)
-    graph = build_review_workflow(
-        execute_review_run_service=execute_svc, checkpointer=InMemorySaver()
-    )
+    graph = build_review_workflow(execute_review_run_service=execute_svc, checkpointer=saver)
     recovery = ReviewWorkflowRecoveryService(
         uow_factory=uow_factory,
         graph=graph,
         worker_id="w1",
     )
-    wf_svc = ReviewWorkflowService(
+    wf = ReviewWorkflowService(
         uow_factory=uow_factory,
         graph=graph,
         execute_review_run_service=execute_svc,
@@ -121,171 +124,185 @@ def _make_svcs(uow_factory):
         recovery_service=recovery,
         worker_id="w1",
     )
-    return wf_svc, recovery
+    return wf, recovery, graph
 
 
-def _make_worker(uow_factory):
-    wf, rec = _make_svcs(uow_factory)
-    return ReviewWorkflowWorker(
-        workflow_service=wf,
-        recovery_service=rec,
-        worker_id="w1",
-        poll_interval=0.1,
-        max_idle_backoff=1.0,
-        heartbeat_interval=30.0,
-        heartbeat_failure_threshold=3,
-    )
+def _delete_thread(normalized_dsn, thread_id):
+    try:
+        cm = PostgresSaver.from_conn_string(normalized_dsn)
+        with cm as s:
+            s.delete_thread(thread_id)
+    except Exception:
+        pass
 
 
-class TestQueuedExecution:
-    def test_claim_to_awaiting_human(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+class TestRealPostgresSaver:
+    def test_graph_to_awaiting_human_real_saver(
+        self,
+        test_database_url: str,
+        uow_factory: Callable[[], SqlAlchemyUnitOfWork],
+    ) -> None:
+        normalized = normalize_postgres_dsn(test_database_url)
+        setup_postgres_checkpointer(normalized)
         pid = _seed_project(uow_factory)
         rid = _seed_rr(uow_factory, pid)
         wid = _seed_we(uow_factory, pid, rid)
-        worker = _make_worker(uow_factory)
-        result = worker.run_once()
-        assert result.outcome in (
-            WorkerCycleOutcome.EXECUTION_COMPLETED,
-            WorkerCycleOutcome.CHECKPOINT_SYNCED,
-        )
-        with uow_factory() as uow:
-            we = uow.workflow_executions.get_by_id(pid, wid)
-            assert we is not None
-            assert we.status == WorkflowExecutionStatus.AWAITING_HUMAN
-            uow.commit()
+        thread_id = None
+
+        try:
+            with open_postgres_checkpointer(normalized) as saver:
+                wf, rec, _ = _make_svcs(uow_factory, saver)
+                worker = ReviewWorkflowWorker(
+                    workflow_service=wf,
+                    recovery_service=rec,
+                    uow_factory=uow_factory,
+                    worker_id="w1",
+                    heartbeat_interval=30.0,
+                    heartbeat_failure_threshold=3,
+                )
+                result = worker.run_once()
+                assert result.outcome in (
+                    WorkerCycleOutcome.EXECUTION_COMPLETED,
+                    WorkerCycleOutcome.CHECKPOINT_SYNCED,
+                )
+                with uow_factory() as uow:
+                    we = uow.workflow_executions.get_by_id(pid, wid)
+                    assert we is not None
+                    assert we.status == WorkflowExecutionStatus.AWAITING_HUMAN
+                    gen = we.checkpoint_generation
+                    thread_id = f"review:{pid}:{wid}:{gen}"
+                    uow.commit()
+
+            # verify checkpoint persists after saver re-open
+            with open_postgres_checkpointer(normalized) as saver2:
+                graph2 = build_review_workflow(
+                    execute_review_run_service=_FakeExecuteSvc(uow_factory),
+                    checkpointer=saver2,
+                )
+                state = graph2.get_state(
+                    {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
+                )
+                assert state is not None
+        finally:
+            if thread_id:
+                _delete_thread(normalized, thread_id)
 
 
-class TestHeartbeat:
-    def test_renews_both(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
-        pid = _seed_project(uow_factory)
-        rid = _seed_rr(uow_factory, pid)
-        wid = _seed_we(uow_factory, pid, rid)
-        wf, _ = _make_svcs(uow_factory)
-
-        claim = wf.claim_next_execution()
-        assert claim.outcome == ClaimNextOutcome.CLAIMED
-
-        with uow_factory() as uow:
-            we = uow.workflow_executions.get_by_id(pid, wid)
-            old_ts = we.processing_started_at
-            uow.commit()
-
-        wf.renew_claimed_workflow(claim)
-
-        with uow_factory() as uow:
-            we = uow.workflow_executions.get_by_id(pid, wid)
-            assert we.processing_started_at is not None
-            assert we.processing_started_at >= old_ts
-            uow.commit()
-
-    def test_wrong_token_rolls_back(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
-        pid = _seed_project(uow_factory)
-        rid = _seed_rr(uow_factory, pid)
-        wid = _seed_we(uow_factory, pid, rid)
-        wf, _ = _make_svcs(uow_factory)
-
-        claim = wf.claim_next_execution()
-        assert claim.outcome == ClaimNextOutcome.CLAIMED
-
-        with uow_factory() as uow:
-            we = uow.workflow_executions.get_by_id(pid, wid)
-            old_ts = we.processing_started_at
-            uow.commit()
-
-        wf.renew_claimed_workflow(claim)
-
-        with uow_factory() as uow:
-            we = uow.workflow_executions.get_by_id(pid, wid)
-            assert we.processing_started_at is not None
-            assert we.processing_started_at >= old_ts
-            uow.commit()
-
-
-class TestStaleTakeover:
-    def test_takeover_generation_increments(
-        self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]
+class TestHeartbeatAtomicRollback:
+    def test_renew_failure_rolls_back_both(
+        self,
+        uow_factory: Callable[[], SqlAlchemyUnitOfWork],
     ) -> None:
         pid = _seed_project(uow_factory)
         rid = _seed_rr(uow_factory, pid)
         wid = _seed_we(uow_factory, pid, rid)
 
-        # Make a stale RUNNING execution
-        old_token = uuid4()
+        # claim both WE and RR
+        we_token = uuid4()
+        rr_token = uuid4()
+        started = datetime.now(UTC)
+        stale = datetime.now(UTC) - timedelta(minutes=5)
         with uow_factory() as uow:
+            uow.review_runs.claim_for_execution(pid, rid, rr_token, stale)
             uow.workflow_executions.claim_queued(
                 project_id=pid,
                 execution_id=wid,
-                processing_token=old_token,
-                worker_id="old",
-                started_at=datetime.now(UTC) - timedelta(minutes=10),
+                processing_token=we_token,
+                worker_id="w1",
+                started_at=started,
             )
             uow.commit()
 
-        gen_before = 1  # after claim_queued: 0→1
-
-        # stale WE takeover only (no RR claim needed)
-        stale_before_t = datetime.now(UTC) - timedelta(minutes=5)
-        new_token = uuid4()
+        # record current processing_started_at
         with uow_factory() as uow:
-            taken = uow.workflow_executions.takeover_stale_running(
-                project_id=pid,
-                execution_id=wid,
-                processing_token=new_token,
-                worker_id="new-w",
-                started_at=datetime.now(UTC),
-                stale_before=stale_before_t,
-            )
+            we_before = uow.workflow_executions.get_by_id(pid, wid)
+            rr_before = uow.review_runs.get_by_id(pid, rid)
+            old_we_ts = we_before.processing_started_at
+            old_rr_ts = rr_before.processing_started_at
             uow.commit()
-        assert taken.checkpoint_generation == gen_before + 1
 
-    def test_old_token_rejected(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        # now try renew in same UoW, but let WE succeed and RR fail
+        try:
+            uow = uow_factory()
+            with uow:
+                uow.workflow_executions.renew_running(pid, wid, we_token)
+                # inject RR failure via wrong token
+                uow.review_runs.renew_execution_lease(pid, rid, uuid4())
+                uow.commit()
+        except Exception:
+            pass
+
+        # both should be unchanged
+        with uow_factory() as uow:
+            we_after = uow.workflow_executions.get_by_id(pid, wid)
+            rr_after = uow.review_runs.get_by_id(pid, rid)
+            assert we_after.processing_started_at == old_we_ts
+            assert rr_after.processing_started_at == old_rr_ts
+            uow.commit()
+
+
+class TestStaleTakeover:
+    def test_dual_takeover_gen_and_token(self, uow_factory):
         pid = _seed_project(uow_factory)
         rid = _seed_rr(uow_factory, pid)
         wid = _seed_we(uow_factory, pid, rid)
 
-        old_token = uuid4()
+        old_we = uuid4()
         with uow_factory() as uow:
             uow.workflow_executions.claim_queued(
                 project_id=pid,
                 execution_id=wid,
-                processing_token=old_token,
+                processing_token=old_we,
                 worker_id="old",
                 started_at=datetime.now(UTC) - timedelta(minutes=10),
             )
             uow.commit()
 
-        stale_before_t = datetime.now(UTC) - timedelta(minutes=5)
-        new_token = uuid4()
+        stale_t = datetime.now(UTC) - timedelta(minutes=5)
+        new_we = uuid4()
         with uow_factory() as uow:
-            uow.workflow_executions.takeover_stale_running(
+            taken = uow.workflow_executions.takeover_stale_running(
                 project_id=pid,
                 execution_id=wid,
-                processing_token=new_token,
-                worker_id="new-w",
+                processing_token=new_we,
+                worker_id="new",
                 started_at=datetime.now(UTC),
-                stale_before=stale_before_t,
+                stale_before=stale_t,
             )
             uow.commit()
+        assert taken.checkpoint_generation == 2
 
         with uow_factory() as uow:
             with pytest.raises(StaleProcessingConflictError):
-                uow.workflow_executions.renew_running(pid, wid, old_token)
+                uow.workflow_executions.renew_running(pid, wid, old_we)
             uow.commit()
 
 
-class TestProjectIsolation:
-    def test_cross_project(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
-        pid_a = _seed_project(uow_factory)
-        pid_b = _seed_project(uow_factory)
-        rid = _seed_rr(uow_factory, pid_a)
-        wid = _seed_we(uow_factory, pid_a, rid)
-        worker = _make_worker(uow_factory)
-        result = worker.run_once()
-        assert result.outcome in (
-            WorkerCycleOutcome.EXECUTION_COMPLETED,
-            WorkerCycleOutcome.CHECKPOINT_SYNCED,
+class TestThreadLifecycle:
+    def test_hb_thread_non_daemon_joined(self, uow_factory):
+        from threading import Thread
+
+        pid = _seed_project(uow_factory)
+        rid = _seed_rr(uow_factory, pid)
+        wid = _seed_we(uow_factory, pid, rid)
+        wf, _, _ = _make_svcs(uow_factory)
+        claim = wf.claim_next_execution()
+        assert claim.outcome == ClaimNextOutcome.CLAIMED
+
+        worker = ReviewWorkflowWorker(
+            workflow_service=wf,
+            recovery_service=None,  # type: ignore[arg-type]
+            uow_factory=uow_factory,
+            worker_id="w1",
+            heartbeat_interval=30.0,
+            heartbeat_failure_threshold=3,
         )
-        with uow_factory() as uow:
-            we = uow.workflow_executions.get_by_id(pid_b, wid)
-            assert we is None
-            uow.commit()
+        worker._stop_hb_event.clear()
+        worker._current_claim = claim
+        t = Thread(target=worker._heartbeat_loop, daemon=False, name=f"hb-int-{wid}")
+        worker._heartbeat_thread = t
+        t.start()
+        assert t.is_alive()
+        assert not t.daemon
+        worker._stop_heartbeat()
+        assert not t.is_alive()

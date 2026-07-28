@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from threading import Event, Thread
 from uuid import UUID
 
+from reqpilot.application.ports.unit_of_work import UnitOfWork
 from reqpilot.application.review.review_workflow_recovery_service import (
     ReviewWorkflowRecoveryService,
 )
@@ -15,6 +17,7 @@ from reqpilot.application.review.review_workflow_service import (
     ClaimNextResult,
     ReviewWorkflowService,
 )
+from reqpilot.domain.enums import ReviewRunStatus
 from reqpilot.domain.errors import (
     IllegalStateTransitionError,
     StaleProcessingConflictError,
@@ -39,12 +42,17 @@ class WorkerCycleResult:
     error_code: str | None = None
 
 
+SAFE_ERROR_SYNC_FAILED = "sync_recovery_failed"
+SAFE_ERROR_SYNC_NOT_CLAIMED = "sync_not_claimed"
+
+
 class ReviewWorkflowWorker:
     def __init__(
         self,
         *,
         workflow_service: ReviewWorkflowService,
         recovery_service: ReviewWorkflowRecoveryService,
+        uow_factory: Callable[[], UnitOfWork],
         worker_id: str,
         poll_interval: float = 10.0,
         max_idle_backoff: float = 60.0,
@@ -53,6 +61,7 @@ class ReviewWorkflowWorker:
     ) -> None:
         self._svc = workflow_service
         self._recovery = recovery_service
+        self._uow_factory = uow_factory
         self._worker_id = worker_id
         self._poll_interval = poll_interval
         self._max_idle_backoff = max_idle_backoff
@@ -66,6 +75,7 @@ class ReviewWorkflowWorker:
         self._hb_failure_count = 0
         self._heartbeat_thread: Thread | None = None
         self._current_claim: ClaimNextResult | None = None
+        self._idle_count = 0
 
     @property
     def healthy(self) -> bool:
@@ -74,18 +84,18 @@ class ReviewWorkflowWorker:
     # ── run_forever ──
 
     def run_forever(self) -> None:
-        backoff = 0.0
+        self._idle_count = 0
         while not self._stop_event.is_set():
             result = self.run_once()
-
-            if result.outcome is WorkerCycleOutcome.NO_WORK:
-                backoff = min(backoff + self._poll_interval, self._max_idle_backoff)
-                self._stop_event.wait(backoff)
-            elif result.outcome is WorkerCycleOutcome.RETRYABLE_FAILURE:
-                backoff = min(backoff + self._poll_interval, self._max_idle_backoff)
-                self._stop_event.wait(backoff)
+            if result.outcome in (WorkerCycleOutcome.NO_WORK, WorkerCycleOutcome.RETRYABLE_FAILURE):
+                self._idle_count += 1
+                delay = min(
+                    self._poll_interval * (2 ** (self._idle_count - 1)),
+                    self._max_idle_backoff,
+                )
+                self._stop_event.wait(delay)
             else:
-                backoff = 0.0
+                self._idle_count = 0
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -110,47 +120,68 @@ class ReviewWorkflowWorker:
                 outcome=WorkerCycleOutcome.RETRYABLE_FAILURE,
                 execution_id=sync_claim.workflow_execution_id,
                 project_id=sync_claim.project_id,
-                error_code="sync_recovery_failed",
+                error_code=SAFE_ERROR_SYNC_FAILED,
             )
 
         # 2. claim next queued
         claim = self._svc.claim_next_execution()
         if claim.outcome is ClaimNextOutcome.EMPTY:
-            # 3. stale takeover
             stale_claim = self._recovery.claim_next_stale_execution()
             if stale_claim is None:
                 return WorkerCycleResult(outcome=WorkerCycleOutcome.NO_WORK)
             claim = stale_claim
 
-        # 4. RECONCILED → directed sync only
-        if claim.outcome is ClaimNextOutcome.RECONCILED:
-            sync_claim2 = self._svc.claim_checkpoint_sync_for_execution(
-                project_id=claim.project_id,  # type: ignore[arg-type]
-                workflow_execution_id=claim.execution_id,  # type: ignore[arg-type]
-            )
-            if sync_claim2 is not None:
-                self._recovery.recover_checkpoint(sync_claim2)
-            return WorkerCycleResult(
-                outcome=WorkerCycleOutcome.EXECUTION_RECONCILED,
-                execution_id=claim.execution_id,
-                project_id=claim.project_id,
-            )
+        pid = claim.project_id
+        wid = claim.execution_id
+        if pid is None or wid is None:
+            return WorkerCycleResult(outcome=WorkerCycleOutcome.NO_WORK)
 
-        # 5. CLAIMED → heartbeat + graph
+        # 3. RECONCILED → directed sync only
+        if claim.outcome is ClaimNextOutcome.RECONCILED:
+            return self._sync_and_report(pid, wid, WorkerCycleOutcome.EXECUTION_RECONCILED)
+
+        # 4. CLAIMED → heartbeat + graph
         if claim.outcome is ClaimNextOutcome.CLAIMED:
             return self._run_claimed_execution(claim)
 
         return WorkerCycleResult(outcome=WorkerCycleOutcome.NO_WORK)
 
+    # ── sync helper ──
+
+    def _sync_and_report(
+        self,
+        pid: UUID,
+        wid: UUID,
+        success_outcome: WorkerCycleOutcome,
+    ) -> WorkerCycleResult:
+        sync2 = self._svc.claim_checkpoint_sync_for_execution(
+            project_id=pid,
+            workflow_execution_id=wid,
+        )
+        if sync2 is None:
+            return WorkerCycleResult(outcome=success_outcome, execution_id=wid, project_id=pid)
+        if self._recovery.recover_checkpoint(sync2):
+            return WorkerCycleResult(outcome=success_outcome, execution_id=wid, project_id=pid)
+        return WorkerCycleResult(
+            outcome=WorkerCycleOutcome.RETRYABLE_FAILURE,
+            execution_id=wid,
+            project_id=pid,
+            error_code=SAFE_ERROR_SYNC_FAILED,
+        )
+
     # ── heartbeat ──
 
     def _run_claimed_execution(self, claim: ClaimNextResult) -> WorkerCycleResult:
+        pid = claim.project_id
+        wid = claim.execution_id
+        if pid is None or wid is None:
+            return WorkerCycleResult(outcome=WorkerCycleOutcome.NO_WORK)
+
         self._ownership_lost_event.clear()
+        self._stop_hb_event.clear()
         self._hb_failure_count = 0
         self._current_claim = claim
-        self._heartbeat_thread = Thread(
-            target=self._heartbeat_loop, daemon=False, name=f"hb-{claim.execution_id}"
-        )
+        self._heartbeat_thread = Thread(target=self._heartbeat_loop, daemon=False, name=f"hb-{wid}")
         self._heartbeat_thread.start()
 
         try:
@@ -161,24 +192,12 @@ class ReviewWorkflowWorker:
         if self._ownership_lost_event.is_set():
             return WorkerCycleResult(
                 outcome=WorkerCycleOutcome.OWNERSHIP_LOST,
-                execution_id=claim.execution_id,
-                project_id=claim.project_id,
+                execution_id=wid,
+                project_id=pid,
                 error_code="ownership_lost_during_execution",
             )
 
-        # directed checkpoint sync after graph success
-        sync_claim = self._svc.claim_checkpoint_sync_for_execution(
-            project_id=claim.project_id,  # type: ignore[arg-type]
-            workflow_execution_id=claim.execution_id,  # type: ignore[arg-type]
-        )
-        if sync_claim is not None:
-            self._recovery.recover_checkpoint(sync_claim)
-
-        return WorkerCycleResult(
-            outcome=WorkerCycleOutcome.EXECUTION_COMPLETED,
-            execution_id=claim.execution_id,
-            project_id=claim.project_id,
-        )
+        return self._sync_and_report(pid, wid, WorkerCycleOutcome.EXECUTION_COMPLETED)
 
     def _stop_heartbeat(self) -> None:
         self._stop_hb_event.set()
@@ -204,10 +223,41 @@ class ReviewWorkflowWorker:
         except StaleProcessingConflictError:
             self._ownership_lost_event.set()
         except IllegalStateTransitionError:
-            if claim.resulting_status == WorkflowExecutionStatus.RUNNING:
+            if self._is_race_to_terminal(claim):
+                self._stop_hb_event.set()
+            else:
                 raise
-            self._ownership_lost_event.set()
         except Exception:
             self._hb_failure_count += 1
             if self._hb_failure_count >= self._hb_failure_threshold:
                 self._healthy = False
+
+    def _is_race_to_terminal(self, claim: ClaimNextResult) -> bool:
+        """查询当前权威状态，判断是否为正常完成竞态。"""
+        pid = claim.project_id
+        wid = claim.execution_id
+        rid = claim.review_run_id
+        if pid is None or wid is None or rid is None:
+            return False
+        try:
+            uow = self._uow_factory()
+            with uow:
+                we = uow.workflow_executions.get_by_id(pid, wid)
+                rr = uow.review_runs.get_by_id(pid, rid)
+                uow.commit()
+        except Exception:
+            return False
+
+        if we is None or rr is None:
+            return False
+        if (
+            we.status is WorkflowExecutionStatus.AWAITING_HUMAN
+            and rr.status is ReviewRunStatus.AWAITING_REVIEW
+        ):
+            return True
+        if (
+            we.status is WorkflowExecutionStatus.COMPLETED
+            and rr.status is ReviewRunStatus.COMPLETED
+        ):
+            return True
+        return False
