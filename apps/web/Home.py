@@ -1,27 +1,76 @@
-"""ReqPilot Streamlit 首页。"""
+"""ReqPilot Streamlit 应用首页。
+
+提供项目总览和页面导航入口。
+所有业务页面通过 Streamlit pages/ 目录自动注册。
+"""
 
 import streamlit as st
 
-st.set_page_config(page_title="ReqPilot", page_icon="📋")
+st.set_page_config(page_title="ReqPilot", page_icon="📋", layout="wide")
+
+# ── 侧边栏 ──
+
+with st.sidebar:
+    st.title("ReqPilot")
+    st.caption("AI 需求分析与评审 Copilot")
+
+    st.divider()
+
+    # 显示当前选中项目
+    project_id = st.session_state.get("current_project_id")
+    if project_id:
+        info = st.session_state.get("_current_project_info", {})
+        st.success(f"项目：{info.get('name', project_id[:8] + '…')}")
+    else:
+        st.info("未选择项目")
+
+    st.divider()
+    st.caption("页面导航请使用左侧边栏")
+    st.caption("API 地址：`REQPILOT_API_BASE_URL`")
+
+# ── 首页内容 ──
 
 st.title("ReqPilot")
 st.caption("基于证据、由人主导决策的 AI 需求分析与评审 Copilot")
 
 st.divider()
 
-st.header("当前阶段")
-st.write("Phase 0：项目初始化（最小工程骨架）")
+# 快速操作区
+col1, col2 = st.columns(2)
 
-st.header("后续页面")
+with col1:
+    st.subheader("快速开始")
+    st.markdown(
+        """
+        1. 前往 **项目工作区** 创建或选择一个项目
+        2. 在 **文档管理** 中上传需求文档
+        3. 文档解析索引完成后即可发起 AI 评审
+        """
+    )
+
+with col2:
+    st.subheader("当前阶段")
+    st.markdown(
+        """
+        **Phase 6**：Streamlit 产品界面
+
+        - ✅ 项目工作区
+        - ✅ 文档管理
+        - ⏳ AI 需求评审
+        - ⏳ 人工审核
+        - ⏳ 需求登记表
+        - ⏳ 评估看板
+        """
+    )
+
+st.divider()
+
+st.subheader("页面")
 st.markdown(
     """
-- 项目工作区
-- 文档管理
-- AI 需求评审
-- 人工审核
-- 需求登记表
-- 评估看板
-
-后续阶段逐步开放。
-"""
+    - 📁 **项目工作区** — 管理项目和选择工作上下文
+    - 📄 **文档管理** — 上传、查看和管理需求文档
+    """
 )
+
+st.caption("更多页面将在后续迭代中开放。")
