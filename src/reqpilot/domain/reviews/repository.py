@@ -147,3 +147,15 @@ class ReviewRunRepository(Protocol):
     ) -> ReviewRun:
         """FAILED → PENDING，清除 lease 和错误信息，允许重新入队。"""
         ...
+
+    def reset_failed_to_pending_cas(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+    ) -> bool:
+        """CAS: UPDATE ... WHERE status='failed' RETURNING id。
+
+        返回 True 表示成功获得 retry 所有权。
+        返回 False 表示该行已不再是 FAILED（并发 winner 已修改）。
+        """
+        ...

@@ -351,6 +351,33 @@ class SqlAlchemyReviewRunRepository:
         self._session.flush()
         return _review_run_to_entity(record)
 
+    def reset_failed_to_pending_cas(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+    ) -> bool:
+        """CAS: UPDATE WHERE status='failed' RETURNING id。
+
+        返回 True 表示成功获得 retry 所有权。
+        返回 False 表示该行已不再是 FAILED。
+        """
+        result = self._session.execute(
+            __import__("sqlalchemy").text(
+                "UPDATE review_runs "
+                "SET status = 'pending', "
+                "processing_token = NULL, "
+                "processing_started_at = NULL, "
+                "error_code = NULL, "
+                "error_message = NULL, "
+                "updated_at = now() "
+                "WHERE project_id = :pid AND id = :rid AND status = 'failed' "
+                "RETURNING id"
+            ),
+            {"pid": project_id, "rid": review_run_id},
+        )
+        row = result.fetchone()
+        return row is not None
+
     def _get_for_update(self, project_id: UUID, review_run_id: UUID) -> ReviewRunRecord:
         stmt = (
             select(ReviewRunRecord)

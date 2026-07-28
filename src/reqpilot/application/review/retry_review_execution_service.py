@@ -1,6 +1,6 @@
 """RetryReviewExecutionService——对 FAILED execution 创建新的 WorkflowExecution。
 
-在同一事务内 CAS 锁定 ReviewRun，确保并发安全。
+使用 CAS（UPDATE WHERE status='failed' RETURNING id）保证并发安全。
 """
 
 from __future__ import annotations
@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from reqpilot.application.ports.unit_of_work import UnitOfWork
-from reqpilot.domain.enums import ReviewRunStatus
 from reqpilot.domain.errors import ConflictError, NotFoundError
 from reqpilot.domain.reviews.workflow_execution import (
     ReviewWorkflowExecution,
@@ -41,31 +40,29 @@ class RetryReviewExecutionService:
         self._uow_factory = uow_factory
 
     def execute(self, input: RetryExecutionInput) -> RetryExecutionResult:
+        pid = input.project_id
+        rid = input.review_run_id
+        wid = input.failed_execution_id
+        req_id = input.request_id
+
         uow = self._uow_factory()
         with uow:
-            # 1) 加载并验证旧 execution
-            old_exec = uow.workflow_executions.get_by_id(
-                input.project_id, input.failed_execution_id
-            )
+            # 1) 验证旧 execution 存在且属于同 ReviewRun
+            old_exec = uow.workflow_executions.get_by_id(pid, wid)
             if old_exec is None:
                 raise NotFoundError("Workflow execution not found")
-            if old_exec.review_run_id != input.review_run_id:
+            if old_exec.review_run_id != rid:
                 raise NotFoundError("Execution does not belong to review run")
             if old_exec.status is not WorkflowExecutionStatus.FAILED:
                 raise ConflictError(
                     f"Only FAILED executions retry, current: {old_exec.status.value}"
                 )
 
-            # 2) CAS: SELECT FOR UPDATE ReviewRun，验证仍然是 FAILED
-            review_run = uow.review_runs.get_by_id(input.project_id, input.review_run_id)
-            if review_run is None:
-                raise NotFoundError("ReviewRun not found")
-            if review_run.status is not ReviewRunStatus.FAILED:
-                raise ConflictError(f"ReviewRun must be FAILED, current: {review_run.status.value}")
-
-            # 3) 幂等：相同 request_id 是否已有新 execution
-            existing = uow.workflow_executions.get_by_request_id(input.project_id, input.request_id)
+            # 2) 幂等：在修改任何状态之前先查 request_id
+            existing = uow.workflow_executions.get_by_request_id(pid, req_id)
             if existing is not None:
+                if existing.project_id != pid or existing.review_run_id != rid:
+                    raise ConflictError("request_id 属于不同的 project 或 review run")
                 uow.commit()
                 return RetryExecutionResult(
                     workflow_execution_id=existing.id,
@@ -74,17 +71,28 @@ class RetryReviewExecutionService:
                     attempt_number=existing.attempt_number,
                 )
 
-            # 4) 在锁定事务内：reset ReviewRun + 计算 attempt_number
-            uow.review_runs.reset_to_pending(input.project_id, input.review_run_id)
-            next_attempt = uow.workflow_executions.get_next_attempt_number(
-                input.project_id, input.review_run_id
-            )
+            # 3) CAS: 只有 UPDATE WHERE status='failed' RETURNING id 成功者获得所有权
+            claimed = uow.review_runs.reset_failed_to_pending_cas(pid, rid)
+            if not claimed:
+                # CAS 失败 — ReviewRun 已不再是 FAILED
+                # 再次检查是否已有同 request_id 的 execution（并发 winner）
+                recheck = uow.workflow_executions.get_by_request_id(pid, req_id)
+                if recheck is not None:
+                    uow.commit()
+                    return RetryExecutionResult(
+                        workflow_execution_id=recheck.id,
+                        status=recheck.status.value,
+                        idempotent=True,
+                        attempt_number=recheck.attempt_number,
+                    )
+                raise ConflictError("ReviewRun 已不再是 FAILED，retry 被拒绝")
 
-            # 5) 创建新 execution
+            # 4) CAS 成功：计算 attempt_number + 创建新 execution
+            next_attempt = uow.workflow_executions.get_next_attempt_number(pid, rid)
             new_exec = ReviewWorkflowExecution(
-                project_id=input.project_id,
-                review_run_id=input.review_run_id,
-                request_id=input.request_id,
+                project_id=pid,
+                review_run_id=rid,
+                request_id=req_id,
                 attempt_number=next_attempt,
             )
             uow.workflow_executions.enqueue(new_exec)

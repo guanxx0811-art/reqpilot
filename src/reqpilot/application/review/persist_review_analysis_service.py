@@ -111,7 +111,10 @@ class PersistReviewAnalysisService:
         expected_ev_ids: dict[str, frozenset[UUID]] = {}
         for c in issue_catalog.candidates:
             ok = _issue_origin_key(project_id, review_run_id, c)
-            expected_rv_ids[ok] = frozenset(r_handle_to_rv[rh] for rh in c.requirement_handles)
+            try:
+                expected_rv_ids[ok] = frozenset(r_handle_to_rv[rh] for rh in c.requirement_handles)
+            except KeyError as e:
+                raise ConflictError(f"Issue {ok} 引用未知 requirement handle: {e.args[0]}") from e
             expected_ev_ids[ok] = frozenset(
                 citation_catalog.resolve(ch).evidence_id for ch in c.citation_handles
             )
@@ -235,15 +238,22 @@ class PersistReviewAnalysisService:
             for vai in report.action_items:
                 ih_strs = tuple(str(h) for h in vai.source_issue_handles)
                 ai_ok = _action_item_origin_key(project_id, review_run_id, vai.description, ih_strs)
-                existing_ai = uow.action_items.get_by_origin_key(project_id, review_run_id, ai_ok)
-                if existing_ai is not None:
-                    continue
 
-                src_issue_id: UUID | None = None
+                expected_src_issue_id: UUID | None = None
                 if vai.source_issue_handles:
                     src_c = issue_catalog.resolve(vai.source_issue_handles[0])
                     src_ok = _issue_origin_key(project_id, review_run_id, src_c)
-                    src_issue_id = all_issues[src_ok].id
+                    expected_src_issue_id = all_issues[src_ok].id
+
+                existing_ai = uow.action_items.get_by_origin_key(project_id, review_run_id, ai_ok)
+                if existing_ai is not None:
+                    if (
+                        existing_ai.description != vai.description
+                        or existing_ai.source_issue_id != expected_src_issue_id
+                        or existing_ai.source_analysis_decision_id != decision.id
+                    ):
+                        raise ConflictError(f"ActionItem origin_key {ai_ok} 已有不同内容或 source")
+                    continue
 
                 uow.action_items.create_many(
                     [
@@ -252,7 +262,7 @@ class PersistReviewAnalysisService:
                             review_run_id=review_run_id,
                             origin_key=ai_ok,
                             description=vai.description,
-                            source_issue_id=src_issue_id,
+                            source_issue_id=expected_src_issue_id,
                             source_analysis_decision_id=decision.id,
                         )
                     ]
@@ -270,6 +280,7 @@ class PersistReviewAnalysisService:
 def _verify_issue(existing: Issue, candidate: HandledIssueCandidate, origin_key: str) -> None:
     if (
         existing.category != candidate.category
+        or existing.severity != candidate.severity_hint
         or existing.title != candidate.title
         or existing.description != candidate.description
     ):
