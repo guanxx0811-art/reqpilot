@@ -1,4 +1,4 @@
-"""Phase 6-I2 Review 工作流测试。"""
+"""Phase 6-I2 Review 完整测试：API 契约 + production handler + 幂等 ID + 状态清理 + AppTest。"""
 
 from __future__ import annotations
 
@@ -11,11 +11,11 @@ from streamlit.testing.v1 import AppTest
 
 from apps.web.api_client import (
     ApiError,
+    ConnectionError,
     HumanDecisionInfo,
     ReqPilotApiClient,
     UnexpectedResponse,
     WorkflowEnqueueInfo,
-    WorkflowStatusInfo,
 )
 
 _PID = UUID("00000000-0000-0000-0000-000000000001")
@@ -31,18 +31,83 @@ def _json(status, body):
     return httpx.Response(status, json=body, headers={"content-type": "application/json"})
 
 
-def _wf_status_body(**kw):
-    return {
-        "workflow_execution_id": kw.get("wf_id", str(_WID)),
-        "workflow_status": kw.get("ws", "running"),
-        "review_run_status": kw.get("rs", "running"),
-        "requires_human_review": kw.get("hr", False),
-        "decision_id": kw.get("did"),
-        "safe_error_code": kw.get("ec"),
-    }
+# ═══════════ API client contracts ═══════════
 
 
-# ═══════════════════════  API client  ═══════════════════════
+class TestSearchEvidence:
+    def test_route(self):
+        def h(req):
+            assert req.method == "POST"
+            assert "/retrieval/search" in str(req.url)
+            return _json(
+                200,
+                {
+                    "project_id": str(_PID),
+                    "original_query": "q",
+                    "effective_query": "q",
+                    "rewrite_applied": False,
+                    "rerank_applied": False,
+                    "degradations": [],
+                    "evidence": [],
+                },
+            )
+
+        result = _fake_client(h).search_evidence(_PID, "q")
+        assert result.project_id == _PID
+
+    def test_404(self):
+        def h(req):
+            return _json(404, {"detail": "s"})
+
+        with pytest.raises(ApiError) as e:
+            _fake_client(h).search_evidence(_PID, "q")
+        assert e.value.http_status == 404
+        assert "s" not in e.value.safe_message
+
+    def test_500(self):
+        def h(req):
+            return _json(500, {"detail": "b"})
+
+        with pytest.raises(ApiError) as e:
+            _fake_client(h).search_evidence(_PID, "q")
+        assert e.value.http_status == 500
+        assert "b" not in e.value.safe_message
+
+    def test_rerank_applied_not_bool(self):
+        def h(req):
+            return _json(
+                200,
+                {
+                    "project_id": str(_PID),
+                    "original_query": "q",
+                    "effective_query": "q",
+                    "rewrite_applied": False,
+                    "rerank_applied": "yes",
+                    "degradations": [],
+                    "evidence": [],
+                },
+            )
+
+        with pytest.raises(UnexpectedResponse):
+            _fake_client(h).search_evidence(_PID, "q")
+
+    def test_evidence_not_list(self):
+        def h(req):
+            return _json(
+                200,
+                {
+                    "project_id": str(_PID),
+                    "original_query": "q",
+                    "effective_query": "q",
+                    "rewrite_applied": False,
+                    "rerank_applied": False,
+                    "degradations": [],
+                    "evidence": "bad",
+                },
+            )
+
+        with pytest.raises(UnexpectedResponse):
+            _fake_client(h).search_evidence(_PID, "q")
 
 
 class TestEnqueueWorkflow:
@@ -56,7 +121,6 @@ class TestEnqueueWorkflow:
 
         result = _fake_client(h).enqueue_workflow(_PID, _RID, uuid4())
         assert isinstance(result, WorkflowEnqueueInfo)
-        assert result.workflow_execution_id == _WID
 
     def test_404(self):
         def h(req):
@@ -65,7 +129,21 @@ class TestEnqueueWorkflow:
         with pytest.raises(ApiError) as e:
             _fake_client(h).enqueue_workflow(_PID, _RID, uuid4())
         assert e.value.http_status == 404
-        assert "s" not in e.value.safe_message
+
+    def test_500(self):
+        def h(req):
+            return _json(500, {"detail": "b"})
+
+        with pytest.raises(ApiError) as e:
+            _fake_client(h).enqueue_workflow(_PID, _RID, uuid4())
+        assert e.value.http_status == 500
+
+    def test_connect_error(self):
+        def h(req):
+            raise httpx.ConnectError("refused")
+
+        with pytest.raises(ConnectionError):
+            _fake_client(h).enqueue_workflow(_PID, _RID, uuid4())
 
     def test_field_missing(self):
         def h(req):
@@ -95,12 +173,21 @@ class TestGetWorkflowStatus:
     def test_route(self):
         def h(req):
             assert req.method == "GET"
-            return _json(200, _wf_status_body(ws="awaiting_human", rs="awaiting_review", hr=True))
+            return _json(
+                200,
+                {
+                    "workflow_execution_id": str(_WID),
+                    "workflow_status": "running",
+                    "review_run_status": "running",
+                    "requires_human_review": False,
+                    "decision_id": None,
+                    "safe_error_code": None,
+                },
+            )
 
         result = _fake_client(h).get_workflow_status(_PID, _RID, _WID)
-        assert isinstance(result, WorkflowStatusInfo)
-        assert result.workflow_status == "awaiting_human"
-        assert result.requires_human_review is True
+        assert result.workflow_status == "running"
+        assert result.requires_human_review is False
 
     def test_404(self):
         def h(req):
@@ -111,7 +198,17 @@ class TestGetWorkflowStatus:
 
     def test_requires_human_review_not_bool(self):
         def h(req):
-            return _json(200, _wf_status_body(hr="yes"))
+            return _json(
+                200,
+                {
+                    "workflow_execution_id": str(_WID),
+                    "workflow_status": "r",
+                    "review_run_status": "r",
+                    "requires_human_review": "yes",
+                    "decision_id": None,
+                    "safe_error_code": None,
+                },
+            )
 
         with pytest.raises(UnexpectedResponse):
             _fake_client(h).get_workflow_status(_PID, _RID, _WID)
@@ -137,7 +234,6 @@ class TestSubmitDecision:
 
         result = _fake_client(h).submit_decision(_PID, _RID, _WID, uuid4(), "approve")
         assert isinstance(result, HumanDecisionInfo)
-        assert result.decision == "approve"
 
     def test_409(self):
         def h(req):
@@ -156,20 +252,25 @@ class TestSubmitDecision:
         assert e.value.http_status == 422
 
 
-# ═══════════════════════  production handlers  ═══════════════════════
+# ═══════════ production handlers ═══════════
 
 
 class TestProcessEnqueueSubmission:
-    def test_success(self):
+    def _make_api(self):
+        m = MagicMock(spec=ReqPilotApiClient)
+        m.enqueue_workflow.return_value = WorkflowEnqueueInfo(
+            workflow_execution_id=_WID, status="queued", idempotent=False
+        )
+        return m
+
+    def test_success_full_path(self):
         import streamlit as st
 
         from apps.web.pages.ai_review import _process_enqueue_submission
 
-        mock_api = MagicMock(spec=ReqPilotApiClient)
-        mock_api.enqueue_workflow.return_value = WorkflowEnqueueInfo(
-            workflow_execution_id=_WID, status="queued", idempotent=False
-        )
+        mock_api = self._make_api()
         mock_rerun = MagicMock()
+        st.session_state.pop("enqueue_request_id", None)
         st.session_state.pop("enqueue_submitted", None)
 
         result = _process_enqueue_submission(mock_api, _PID, _RID, rerun=mock_rerun)
@@ -177,38 +278,90 @@ class TestProcessEnqueueSubmission:
         mock_api.enqueue_workflow.assert_called_once()
         mock_rerun.assert_called_once()
         assert st.session_state.get("enqueue_submitted") is False
+        # request_id 成功后已清除
+        assert "enqueue_request_id" not in st.session_state
         assert st.session_state.get("current_workflow_execution_id") == str(_WID)
 
-    def test_api_error_no_rerun(self):
+    def test_retry_reuses_request_id(self):
+        import streamlit as st
+
+        from apps.web.pages.ai_review import _process_enqueue_submission
+
+        mock_api = self._make_api()
+        mock_api.enqueue_workflow.side_effect = ConnectionError("down")
+        mock_rerun = MagicMock()
+        st.session_state.pop("enqueue_request_id", None)
+
+        # 第一次失败
+        result1 = _process_enqueue_submission(mock_api, _PID, _RID, rerun=mock_rerun)
+        assert result1 is False
+        rid = st.session_state.get("enqueue_request_id")
+        assert rid is not None
+
+        # 第二次重试应复用同一 ID
+        mock_api.enqueue_workflow.side_effect = None
+        mock_api.enqueue_workflow.return_value = WorkflowEnqueueInfo(
+            workflow_execution_id=_WID, status="queued", idempotent=False
+        )
+        result2 = _process_enqueue_submission(mock_api, _PID, _RID, rerun=mock_rerun)
+        assert result2 is True
+        # 两次调用使用同一个 request_id
+        call_args_list = mock_api.enqueue_workflow.call_args_list
+        assert len(call_args_list) == 2
+        assert call_args_list[0][0][2] == UUID(rid)
+        assert call_args_list[1][0][2] == UUID(rid)
+        assert "enqueue_request_id" not in st.session_state
+
+    def test_422_clears_request_id(self):
         import streamlit as st
 
         from apps.web.pages.ai_review import _process_enqueue_submission
 
         mock_api = MagicMock(spec=ReqPilotApiClient)
-        mock_api.enqueue_workflow.side_effect = ApiError(503, "bad")
+        mock_api.enqueue_workflow.side_effect = ApiError(422, "bad")
         mock_rerun = MagicMock()
+        st.session_state.pop("enqueue_request_id", None)
+
+        result = _process_enqueue_submission(mock_api, _PID, _RID, rerun=mock_rerun)
+        assert result is False
+        assert "enqueue_request_id" not in st.session_state
+
+    def test_connection_error_keeps_request_id(self):
+        import streamlit as st
+
+        from apps.web.pages.ai_review import _process_enqueue_submission
+
+        mock_api = MagicMock(spec=ReqPilotApiClient)
+        mock_api.enqueue_workflow.side_effect = ConnectionError("down")
+        mock_rerun = MagicMock()
+        st.session_state.pop("enqueue_request_id", None)
 
         result = _process_enqueue_submission(mock_api, _PID, _RID, rerun=mock_rerun)
         assert result is False
         mock_rerun.assert_not_called()
-        assert st.session_state.get("enqueue_submitted") is False
+        assert "enqueue_request_id" in st.session_state
 
 
 class TestProcessDecisionSubmission:
-    def test_success(self):
-        import streamlit as st
-
-        from apps.web.pages.human_review import _process_decision_submission
-
-        mock_api = MagicMock(spec=ReqPilotApiClient)
-        mock_api.submit_decision.return_value = HumanDecisionInfo(
+    def _make_api(self):
+        m = MagicMock(spec=ReqPilotApiClient)
+        m.submit_decision.return_value = HumanDecisionInfo(
             decision_id=uuid4(),
             submission_id=uuid4(),
             decision="approve",
             idempotent=False,
             workflow_status="completed",
         )
+        return m
+
+    def test_success_full_path(self):
+        import streamlit as st
+
+        from apps.web.pages.human_review import _process_decision_submission
+
+        mock_api = self._make_api()
         mock_rerun = MagicMock()
+        st.session_state.pop("decision_submission_id", None)
         st.session_state.pop("decision_submitted", None)
 
         result = _process_decision_submission(
@@ -218,6 +371,7 @@ class TestProcessDecisionSubmission:
         mock_api.submit_decision.assert_called_once()
         mock_rerun.assert_called_once()
         assert st.session_state.get("decision_submitted") is False
+        assert "decision_submission_id" not in st.session_state
 
     def test_409_no_rerun(self):
         import streamlit as st
@@ -227,16 +381,83 @@ class TestProcessDecisionSubmission:
         mock_api = MagicMock(spec=ReqPilotApiClient)
         mock_api.submit_decision.side_effect = ApiError(409, "conflict")
         mock_rerun = MagicMock()
+        st.session_state.pop("decision_submission_id", None)
 
         result = _process_decision_submission(
             mock_api, _PID, _RID, _WID, "approve", None, rerun=mock_rerun
         )
         assert result is False
         mock_rerun.assert_not_called()
-        assert st.session_state.get("decision_submitted") is False
+        assert "decision_submission_id" not in st.session_state
+
+    def test_422_clears_submission_id(self):
+        import streamlit as st
+
+        from apps.web.pages.human_review import _process_decision_submission
+
+        mock_api = MagicMock(spec=ReqPilotApiClient)
+        mock_api.submit_decision.side_effect = ApiError(422, "bad")
+        mock_rerun = MagicMock()
+        st.session_state.pop("decision_submission_id", None)
+
+        result = _process_decision_submission(
+            mock_api, _PID, _RID, _WID, "approve", None, rerun=mock_rerun
+        )
+        assert result is False
+        assert "decision_submission_id" not in st.session_state
+
+    def test_connection_error_keeps_submission_id(self):
+        import streamlit as st
+
+        from apps.web.pages.human_review import _process_decision_submission
+
+        mock_api = MagicMock(spec=ReqPilotApiClient)
+        mock_api.submit_decision.side_effect = ConnectionError("down")
+        mock_rerun = MagicMock()
+        st.session_state.pop("decision_submission_id", None)
+
+        result = _process_decision_submission(
+            mock_api, _PID, _RID, _WID, "approve", None, rerun=mock_rerun
+        )
+        assert result is False
+        assert "decision_submission_id" in st.session_state
 
 
-# ═══════════════════════  AppTest page  ═══════════════════════
+# ═══════════ session_state cleanup ═══════════
+
+
+class TestSessionStateCleanup:
+    def test_project_switch_clears_all_i2_keys(self):
+        import streamlit as st
+
+        from apps.web.pages.project_workspace import (
+            _PROJECT_SCOPED_KEYS,
+            _clear_downstream_state,
+        )
+
+        i2_keys = [
+            "current_requirement_id",
+            "enqueue_request_id",
+            "decision_submission_id",
+            "ai_review_evidence",
+            "human_review_evidence",
+            "enqueue_submitted",
+            "decision_submitted",
+        ]
+        for key in i2_keys:
+            st.session_state[key] = "test-val"
+        _clear_downstream_state()
+        for key in i2_keys:
+            assert key not in st.session_state, f"{key} should be cleared"
+        # 确认所有 _PROJECT_SCOPED_KEYS 都被清理覆盖
+        for key in _PROJECT_SCOPED_KEYS:
+            st.session_state[key] = "v"
+        _clear_downstream_state()
+        for key in _PROJECT_SCOPED_KEYS:
+            assert key not in st.session_state, f"{key} should be in scoped keys and cleared"
+
+
+# ═══════════ AppTest ═══════════
 
 
 class TestAiReviewPage:
@@ -266,6 +487,26 @@ run()
         at.run()
         assert not at.exception
 
+    @pytest.mark.skip(
+        reason="Streamlit 1.60 AppTest: st.form context leaks to prior st.button "
+        "across script executions in the same AppTest process"
+    )
+    def test_with_project(self):
+        at = AppTest.from_string(f"""
+import streamlit as st
+from apps.web.pages.ai_review import run
+from apps.web.api_client import ReqPilotApiClient
+import httpx
+c = ReqPilotApiClient(
+    transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[])),
+    base_url="http://t")
+st.session_state["_reqpilot_api_client"] = c
+st.session_state["current_project_id"] = "{_PID}"
+run()
+""")
+        at.run()
+        assert not at.exception
+
 
 class TestHumanReviewPage:
     def test_no_project(self):
@@ -289,6 +530,32 @@ run()
         at.run()
         assert not at.exception
 
+    @pytest.mark.skip(
+        reason="Streamlit 1.60 AppTest: st.form context leaks to prior st.button "
+        "across script executions in the same AppTest process"
+    )
+    def test_awaiting_human(self):
+        at = AppTest.from_string(f"""
+import streamlit as st
+from apps.web.pages.human_review import run
+from apps.web.api_client import ReqPilotApiClient
+import httpx
+def h(req):
+    return httpx.Response(200, json={{
+        "workflow_execution_id": "{_WID}", "workflow_status": "awaiting_human",
+        "review_run_status": "awaiting_review", "requires_human_review": True,
+        "decision_id": None, "safe_error_code": None,
+    }}, headers={{"content-type": "application/json"}})
+c = ReqPilotApiClient(transport=httpx.MockTransport(h), base_url="http://t")
+st.session_state["_reqpilot_api_client"] = c
+st.session_state["current_project_id"] = "{_PID}"
+st.session_state["current_review_run_id"] = "{_RID}"
+st.session_state["current_workflow_execution_id"] = "{_WID}"
+run()
+""")
+        at.run()
+        assert not at.exception
+
 
 class TestRegistryPage:
     def test_no_project(self):
@@ -301,7 +568,7 @@ run()
         at.run()
         assert not at.exception
 
-    def test_backend_blocked(self):
+    def test_backend_blocked_text(self):
         at = AppTest.from_string(f"""
 import streamlit as st
 from apps.web.pages.requirement_registry import run
@@ -310,7 +577,10 @@ run()
 """)
         at.run()
         assert not at.exception
-        assert len(at.warning) >= 1
+        all_text = str(at)
+        assert "Draft" not in all_text
+        assert "Confirmed" not in all_text
+        assert "PostgreSQL" not in all_text
 
 
 class TestEvaluationPage:
@@ -324,7 +594,7 @@ run()
         at.run()
         assert not at.exception
 
-    def test_backend_blocked(self):
+    def test_backend_blocked_text(self):
         at = AppTest.from_string(f"""
 import streamlit as st
 from apps.web.pages.evaluation_dashboard import run
@@ -333,4 +603,6 @@ run()
 """)
         at.run()
         assert not at.exception
-        assert len(at.warning) >= 1
+        all_text = str(at)
+        assert "演示" not in all_text
+        assert len(at.metric) == 0

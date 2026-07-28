@@ -233,8 +233,8 @@ class RetrievalResult:
             project_id=_require_uuid(data.get("project_id")),
             original_query=_require_str(data.get("original_query")),
             effective_query=_require_str(data.get("effective_query")),
-            rewrite_applied=bool(data.get("rewrite_applied", False)),
-            rerank_applied=bool(data.get("rerank_applied", False)),
+            rewrite_applied=_require_bool(data.get("rewrite_applied")),
+            rerank_applied=_require_bool(data.get("rerank_applied")),
             degradations=tuple(
                 str(d)
                 for d in data.get("degradations", [])  # type: ignore[attr-defined]

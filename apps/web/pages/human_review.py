@@ -100,34 +100,13 @@ def run(client: ReqPilotApiClient | None = None) -> None:
     if info is None:
         return
 
-    # ── 提交审核决定 ──
-    if info.workflow_status == "awaiting_human":
-        st.divider()
-        st.subheader("提交审核决定")
-
-        locked = bool(st.session_state.get("decision_submitted", False))
-        with st.form("decision_form", clear_on_submit=True):
-            decision = st.radio("决定", ["approve", "reject"], horizontal=True)
-            comment = st.text_area("备注（可选）", placeholder="审核意见", max_chars=2000)
-            submitted = st.form_submit_button("提交决定", disabled=locked)
-
-            if submitted:
-                _process_decision_submission(
-                    api,
-                    project_id,
-                    review_run_id,
-                    wf_id,
-                    decision,
-                    comment.strip() or None,
-                    rerun=st.rerun,
-                )
-    elif info.workflow_status == "completed":
+    if info.workflow_status == "completed":
         st.success("此工作流已完成")
     elif info.workflow_status == "failed":
         ec = info.safe_error_code
         st.error(f"工作流执行失败（{ec}）" if ec else "工作流执行失败")
 
-    # ── Evidence ──
+    # ── Evidence（在决策表单之前，避免 AppTest form 上下文冲突）──
     st.divider()
     st.subheader("证据检索")
     query = st.text_input("检索查询", key="hr_query", placeholder="输入关键词检索证据")
@@ -144,6 +123,26 @@ def run(client: ReqPilotApiClient | None = None) -> None:
             except ApiError as e:
                 show_error_safe(e.http_status, e.safe_message)
 
+    # ── 提交审核决定（表单放在最后，避免 st.button 在 st.form 内）──
+    if info.workflow_status == "awaiting_human":
+        st.divider()
+        st.subheader("提交审核决定")
+        locked = bool(st.session_state.get("decision_submitted", False))
+        with st.form("decision_form", clear_on_submit=True):
+            decision = st.radio("决定", ["approve", "reject"], horizontal=True)
+            comment = st.text_area("备注（可选）", placeholder="审核意见", max_chars=2000)
+            submitted = st.form_submit_button("提交决定", disabled=locked)
+            if submitted:
+                _process_decision_submission(
+                    api,
+                    project_id,
+                    review_run_id,
+                    wf_id,
+                    decision,
+                    comment.strip() or None,
+                    rerun=st.rerun,
+                )
+
 
 # ── Production handler ──
 
@@ -158,7 +157,12 @@ def _process_decision_submission(
     *,
     rerun: object,
 ) -> bool:
-    """Production decision handler。成功则 rerun；失败不 rerun。"""
+    """Production decision handler。使用持久化 submission_id 支持重试幂等。"""
+    sub_id_key = "decision_submission_id"
+    if sub_id_key not in st.session_state:
+        st.session_state[sub_id_key] = str(uuid4())
+    submission_id = UUID(st.session_state[sub_id_key])
+
     st.session_state["decision_submitted"] = True
     success = False
     try:
@@ -166,21 +170,25 @@ def _process_decision_submission(
             project_id,
             review_run_id,
             wf_id,
-            uuid4(),
+            submission_id,
             decision,
             comment,
         )
         _flash(f"审核决定已提交：{result.decision}")
+        st.session_state.pop(sub_id_key, None)
         success = True
-    except ConnectionError as e:
-        show_error_safe(e.http_status, e.safe_message)
-    except UnexpectedResponse as e:
-        show_unexpected_error(e.safe_message)
+    except ConnectionError:
+        show_error_safe(0, "无法连接到 API 服务，请确认服务已启动")
+    except UnexpectedResponse:
+        show_unexpected_error("API 返回了非预期响应，请稍后重试")
+        st.session_state.pop(sub_id_key, None)
     except ApiError as e:
         if e.http_status == 409:
             st.warning("状态冲突：该审核项可能已被处理，请刷新。")
+            st.session_state.pop(sub_id_key, None)
         elif e.http_status == 422:
             st.error("输入不合法，请检查后重试。")
+            st.session_state.pop(sub_id_key, None)
         else:
             show_error_safe(e.http_status, e.safe_message)
     finally:

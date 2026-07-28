@@ -147,24 +147,33 @@ def _process_enqueue_submission(
     *,
     rerun: object,
 ) -> bool:
-    """Production enqueue handler。成功则 rerun；失败不 rerun。"""
+    """Production enqueue handler。使用持久化 request_id 支持重试幂等。"""
+    req_id_key = "enqueue_request_id"
+    if req_id_key not in st.session_state:
+        st.session_state[req_id_key] = str(uuid4())
+    request_id = UUID(st.session_state[req_id_key])
+
     st.session_state["enqueue_submitted"] = True
     success = False
     try:
         result: WorkflowEnqueueInfo = api.enqueue_workflow(
             project_id,
             review_run_id,
-            uuid4(),
+            request_id,
         )
         st.session_state["current_workflow_execution_id"] = str(result.workflow_execution_id)
         _flash(f"工作流入队成功（ID: {str(result.workflow_execution_id)[:8]}…）")
+        st.session_state.pop(req_id_key, None)
         success = True
-    except ConnectionError as e:
-        show_error_safe(e.http_status, e.safe_message)
-    except UnexpectedResponse as e:
-        show_unexpected_error(e.safe_message)
+    except ConnectionError:
+        show_error_safe(0, "无法连接到 API 服务，请确认服务已启动")
+    except UnexpectedResponse:
+        show_unexpected_error("API 返回了非预期响应，请稍后重试")
+        st.session_state.pop(req_id_key, None)
     except ApiError as e:
         show_error_safe(e.http_status, e.safe_message)
+        if e.http_status in (404, 422):
+            st.session_state.pop(req_id_key, None)
     finally:
         st.session_state["enqueue_submitted"] = False
     if success:
