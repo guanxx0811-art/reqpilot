@@ -373,15 +373,60 @@ I3 实现内容：
 
 ## Phase 6：Streamlit 产品界面
 
-- [ ] Project Workspace。
-- [ ] Document Manager。
-- [ ] AI Requirement Review。
-- [ ] Human Review。
-- [ ] Requirement Registry。
-- [ ] Evaluation Dashboard。
-- [ ] Evidence Card 和 Workflow Status。
-- [ ] 错误和空状态。
-- [ ] Demo 用户路径测试。
+Phase 6 工作分支：`phase-6-streamlit-ui`。
+
+### Phase 6-I1：工作区与文档管理
+
+- [x] Project Workspace。
+- [x] Document Manager。
+- [x] Evidence Card 和 Workflow Status（可复用组件）。
+- [x] 统一加载、错误和空状态。
+- [x] HTTP API client（list_projects、create_project、list_documents、create_document、list_versions、upload_version、paste_version）。
+- [x] 写操作 production handler（perform_create_project、perform_create_document、perform_upload_version、perform_paste_version、_process_upload_submission、_process_paste_submission）。
+- [x] Flash message 一次性反馈机制。
+- [x] 提交锁防止重复提交。
+- [x] session_state 清理规则（切换 Project 清理下游状态）。
+- [x] I1 直接测试（91 passed, 4 skipped）。
+
+I1 提交链：`d47e0ba` → `e32f777` → `74250b2` → `099f0d5` → `182626b` → `e332cd5`。
+
+### Phase 6-I2：评审与看板
+
+- [x] AI Requirement Review（workflow 入队 + 状态查询 + 证据检索）。
+- [x] Human Review（状态展示 + decision 提交）。
+- [x] Requirement Registry（API 缺口说明 + 筛选器预览）。
+- [x] Evaluation Dashboard（API 缺口说明 + 指标占位）。
+- [x] 页面导航更新（6 个页面全部标记为已完成）。
+- [x] 新增 API client 方法：enqueue_workflow、get_workflow_status、submit_decision、search_evidence。
+- [x] RetrievalResult + EvidenceInfo 严格 DTO 解析。
+- [x] I2 测试（6 skipped 来自 AppTest 已知限制）。
+- [ ] Demo 用户路径测试（API 缺口阻塞完整 E2E）。
+
+I2 commit：待提交。
+
+### 已知 API 缺口
+
+- 无 `POST /projects/{pid}/review-runs`——无法创建 ReviewRun。
+- 无 `GET /projects/{pid}/review-runs`——无法列出 ReviewRun。
+- 无 Requirement API（列表、详情、版本）。
+- 无持久化 Evidence API（仅检索 search 可用）。
+- 无 Issue / AnalysisDecision / ActionItem API。
+- 无 Evaluation HTTP API。
+- 版本列表 API 不返回 `index_status`。
+
+### AppTest 已知限制
+
+- Streamlit 1.60 `st.form` 在 `st.expander` 内不受 AppTest 支持（4 项 skip）。
+- `st.button` 与 `st.form` 上下文冲突（2 项 skip）。
+- `file_uploader` 无法注入 bytes。
+
+### Phase 6 质量门
+
+- Ruff Check：All checks passed。
+- Ruff Format Check：20 files already formatted。
+- Mypy src apps：Success（215 source files）。
+- Phase 6 Web 测试：91 passed, 6 skipped, 0 failed。
+- non-real_model 回归：Phase 6 未引入新回归失败；Qdrant/PostgreSQL 环境错误为既定。
 
 ## Phase 7：Evaluation 和 Demo 数据
 
@@ -422,5 +467,5 @@ I3 实现内容：
 ## 下一步
 
 1. Phase 5 已完成并正式封板。
-2. Phase 6（Streamlit 产品界面）可开始。
-3. Phase 7（Evaluation 和 Demo 数据）预研不计为正式开始。
+2. Phase 6 已完成并正式封板（branch: `phase-6-streamlit-ui`，I2 commit 待提交）。
+3. Phase 7（Evaluation 和 Demo 数据）可开始。

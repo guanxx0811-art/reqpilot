@@ -210,6 +210,40 @@ class IngestionVersionInfo:
         )
 
 
+# ── Retrieval DTO ──
+
+
+@dataclass(frozen=True, slots=True)
+class RetrievalResult:
+    project_id: UUID
+    original_query: str
+    effective_query: str
+    rewrite_applied: bool
+    rerank_applied: bool
+    degradations: tuple[str, ...]
+    evidence: tuple[EvidenceInfo, ...]
+
+    @classmethod
+    def from_response(cls, data: dict[str, object]) -> RetrievalResult:
+        evidence_raw = data.get("evidence", [])
+        if not isinstance(evidence_raw, list):
+            raise UnexpectedResponse()
+        evidence_items = tuple(EvidenceInfo.from_response(e) for e in evidence_raw)
+        return cls(
+            project_id=_require_uuid(data.get("project_id")),
+            original_query=_require_str(data.get("original_query")),
+            effective_query=_require_str(data.get("effective_query")),
+            rewrite_applied=bool(data.get("rewrite_applied", False)),
+            rerank_applied=bool(data.get("rerank_applied", False)),
+            degradations=tuple(
+                str(d)
+                for d in data.get("degradations", [])  # type: ignore[attr-defined]
+                if isinstance(d, str)
+            ),
+            evidence=evidence_items,
+        )
+
+
 # ── Component DTO ──
 
 
@@ -230,6 +264,32 @@ class EvidenceInfo:
     heading_path: tuple[str, ...] = ()
     score: float = 0.0
     score_type: str = "rrf"
+
+    @classmethod
+    def from_response(cls, item: object) -> EvidenceInfo:
+        d = _require_dict(item)
+        pn = d.get("page_number")
+        sn = d.get("slide_number")
+        score_val = d.get("score")
+        if isinstance(score_val, bool) or not isinstance(score_val, (int, float)):
+            score_val = 0.0
+        return cls(
+            rank=_require_int(d.get("rank")),
+            reference=_require_str(d.get("reference")),
+            text=_require_str(d.get("text")),
+            chunk_id=_require_uuid(d.get("chunk_id")),
+            document_id=_require_uuid(d.get("document_id")),
+            document_version_id=_require_uuid(d.get("document_version_id")),
+            source_type=_require_str(d.get("source_type")),
+            chunk_index=_require_int(d.get("chunk_index")),
+            page_number=int(pn) if isinstance(pn, int) and not isinstance(pn, bool) else None,
+            slide_number=int(sn) if isinstance(sn, int) and not isinstance(sn, bool) else None,
+            sheet_name=_require_opt_str(d.get("sheet_name")),
+            cell_range=_require_opt_str(d.get("cell_range")),
+            heading_path=tuple(str(h) for h in d.get("heading_path", []) if isinstance(h, str)),
+            score=float(score_val),
+            score_type=_require_str(d.get("score_type")),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,3 +442,61 @@ class ReqPilotApiClient:
         )
         data = self._handle_response(response, 202)
         return IngestionVersionInfo.from_response(data)
+
+    # ── Retrieval ──
+
+    def search_evidence(self, project_id: UUID, query: str, limit: int = 10) -> RetrievalResult:
+        response = self._post(
+            f"/projects/{project_id}/retrieval/search",
+            body={"query": query, "limit": limit},
+        )
+        data = self._handle_response(response, 200)
+        return RetrievalResult.from_response(data)
+
+    # ── Review Workflow ──
+
+    def enqueue_workflow(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        request_id: UUID,
+    ) -> dict[str, object]:
+        response = self._post(
+            f"/projects/{project_id}/review-runs/{review_run_id}/workflow-executions",
+            body={"request_id": str(request_id)},
+        )
+        return self._handle_response(response, 202)
+
+    def get_workflow_status(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        workflow_execution_id: UUID,
+    ) -> dict[str, object]:
+        response = self._get(
+            f"/projects/{project_id}/review-runs/{review_run_id}"
+            f"/workflow-executions/{workflow_execution_id}"
+        )
+        return self._handle_response(response, 200)
+
+    def submit_decision(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+        workflow_execution_id: UUID,
+        submission_id: UUID,
+        decision: str,
+        comment: str | None = None,
+    ) -> dict[str, object]:
+        body: dict[str, object] = {
+            "submission_id": str(submission_id),
+            "decision": decision,
+        }
+        if comment:
+            body["comment"] = comment
+        response = self._post(
+            f"/projects/{project_id}/review-runs/{review_run_id}"
+            f"/workflow-executions/{workflow_execution_id}/decisions",
+            body=body,
+        )
+        return self._handle_response(response, 200)
