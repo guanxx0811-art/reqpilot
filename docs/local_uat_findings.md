@@ -138,12 +138,13 @@
 | UAT-F-004 | API | 已知限制 | `GET /projects/{id}/review-runs` 返回 404——该端点不存在 | 尝试列出 ReviewRuns | API 返回列表或明确说明端点不存在 | 404 Not Found | Phase 6 已知 API 缺口（ROADMAP 已记录），非新增问题 |
 | UAT-F-005 | 环境 | 已知限制 | .env 文件不存在 | 项目目录下无 .env 文件 | 有 .env 文件（可从 .env.example 复制） | 无 .env，全部使用默认值 | README 已说明 `cp .env.example .env`，人工操作步骤 |
 | UAT-F-006 | 文档 | Minor | Home.py 中 Phase 描述为 "Phase 6：Streamlit 产品界面"，但实际已到 Phase 9 | 查看 Streamlit 首页 "当前阶段" 区域 | 显示当前最新 Phase | 显示 "Phase 6" | Home.py 硬编码的文案未随 Phase 更新，建议改为动态或更新到当前阶段 |
+| UAT-F-007 | UAT-01-5 | Blocker | 使用标准 `uv run streamlit run apps/web/Home.py` 启动后，所有 `apps/web/pages/` 页面报 `ModuleNotFoundError: No module named 'apps'` | 1. `uv run streamlit run apps/web/Home.py` 2. 浏览器切换到任意子页面 | 各页面正常加载 | 页面报 ModuleNotFoundError | **已修复（Resolved）**。根因：`pyproject.toml` 中 `[tool.hatch.build.targets.wheel]` 仅配置 `packages = ["src/reqpilot"]`，`apps` 未注册为可安装 Python 包。Streamlit 多页加载不依赖 CWD 的 `sys.path`，需 `apps` 为正式安装包。修复方式：`packages = ["src/reqpilot", "apps"]`。修复后七个页面导入正常，标准命令启动通过 |
 
 ## 问题汇总
 
 | 级别 | 数量 | 列表 |
 | --- | --- | --- |
-| Blocker | 0 | — |
+| Blocker | 1 | UAT-F-007（**已修复**） |
 | Major | 1 | UAT-F-003 |
 | Minor | 2 | UAT-F-001, UAT-F-006 |
 | 已知限制 | 3 | UAT-F-002, UAT-F-004, UAT-F-005 |
