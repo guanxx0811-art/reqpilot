@@ -3,7 +3,7 @@
 ## 当前状态
 
 - 当前阶段：Phase 5 进行中。P5-B1、P5-B2、P5-B3 已完成。P5-B4-I1、P5-B4-I2 已完成并正式验收。P5-B4-I3 正在进行。
-- 当前实现基线：`36cfbc5`（分支 `phase-5-review-workflow`）。
+- 当前仓库 HEAD / P5-B4-I3 实施基线：`f700933`（分支 `phase-5-review-workflow`）。
 - 本地目标目录：`D:/开发/reqpilot`
 - Phase 2 完成基线 commit：`965572b`（分支 `phase-2-ingestion-foundation`，B1–B6 全部提交，最终全量质量门通过）。
 - Phase 3 工作分支：`phase-3-hybrid-retrieval`，从 `965572b` 创建，已全部完成。
@@ -189,7 +189,7 @@ B1–B6 已完成并提交。真实 Qdrant 集成、摄入 E2E、故障恢复、
 - [x] CitationCatalog：E1..En handle 分配、CitationBinding（ID only）/PromptCitation（repr=False）、handle 对齐 + 连续性验证。
 - [x] RequirementCandidateCatalog：R1..Rn handle 系统分配、project/run 从 CitationCatalog 派生、canonical JSON fingerprint 去重、直接构造 full invariant。
 - [x] ModelGateway contract tests：_SequencedGatewayStub + _SecondaryOutput 多 Schema 验证、static typing contract（mypy 通过）。
-- [x] Issue schema 延后到 P5-B3/P5-B4。
+- [x] Issue schema 与领域持久化延后到 P5-B5。
 - [x] AI contract tests 49 + static typing 1 + 全量回归 1315 passed。
 - [x] 最终验收 commit：`c7c289b`。
 
@@ -448,8 +448,7 @@ Phase 5 完成标准：正常路径完整；高风险强制暂停；人工操作
 
 ## 下一步
 
-1. 本次 ROADMAP-only docs commit。
-2. 以该 docs commit 为新基线恢复 P5-B4-I3 实施。
-3. I3 完成前不进入 I4。
-4. I3 只运行受影响测试，提交前执行一次统一验收。
-5. 不重新审计或重复验证已封板的 I1/I2，除非 I3 实际修改其代码。
+1. 以 `f700933` 后续文档修正 commit 为基线恢复 P5-B4-I3。
+2. I3 完成前不进入 I4。
+3. I3 开发只运行受影响测试，提交前执行一次统一验收。
+4. 不重新审计已封板的 I1/I2，除非 I3 实际修改其代码。
