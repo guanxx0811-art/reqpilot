@@ -22,32 +22,19 @@ DEFAULT_READ_TIMEOUT = 30.0
 
 
 class ApiError(Exception):
-    """UI 可安全展示的 API 错误。
-
-    不包含原始 response body、traceback 或内部异常信息。
-    """
-
-    def __init__(
-        self,
-        http_status: int,
-        safe_message: str = "",
-    ) -> None:
+    def __init__(self, http_status: int, safe_message: str = "") -> None:
         self.http_status = http_status
         self.safe_message = safe_message
         super().__init__(safe_message)
 
 
 class ConnectionError(ApiError):
-    """连接失败（DNS、refused、timeout 等）。"""
-
     def __init__(self, message: str = "无法连接到 API 服务，请确认服务已启动") -> None:
         super().__init__(http_status=0, safe_message=message)
 
 
 class UnexpectedResponse(ApiError):
-    """响应结构不符合预期。"""
-
-    def __init__(self, message: str = "API 返回了非预期的响应格式") -> None:
+    def __init__(self, message: str = "API 返回了非预期响应，请稍后重试") -> None:
         super().__init__(http_status=0, safe_message=message)
 
 
@@ -62,7 +49,55 @@ _SAFE_STATUS_MESSAGES: dict[int, str] = {
 }
 
 
-# ── UI DTO（与 API 响应结构一致）──
+# ── Strict field parsing helpers ──
+
+
+def _require_dict(data: object) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        raise UnexpectedResponse()
+    return data
+
+
+def _require_list(data: object) -> list[Any]:
+    if not isinstance(data, list):
+        raise UnexpectedResponse()
+    return data
+
+
+def _require_str(value: object, field: str) -> str:
+    if not isinstance(value, str) or isinstance(value, bool):
+        raise UnexpectedResponse()
+    return value
+
+
+def _require_opt_str(value: object) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        raise UnexpectedResponse()
+    if isinstance(value, str):
+        return value
+    raise UnexpectedResponse()
+
+
+def _require_int(value: object, field: str) -> int:
+    if isinstance(value, bool):
+        raise UnexpectedResponse()
+    if isinstance(value, int):
+        return value
+    raise UnexpectedResponse()
+
+
+def _require_uuid(value: object) -> UUID:
+    if not isinstance(value, str) or isinstance(value, bool):
+        raise UnexpectedResponse()
+    try:
+        return UUID(value)
+    except (ValueError, AttributeError):
+        raise UnexpectedResponse() from None
+
+
+# ── UI DTO ──
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +109,18 @@ class ProjectInfo:
     created_at: str
     updated_at: str
 
+    @classmethod
+    def from_response(cls, item: object) -> ProjectInfo:
+        d = _require_dict(item)
+        return cls(
+            id=_require_uuid(d.get("id")),
+            name=_require_str(d.get("name"), "name"),
+            description=_require_opt_str(d.get("description")),
+            status=_require_str(d.get("status"), "status"),
+            created_at=_require_str(d.get("created_at"), "created_at"),
+            updated_at=_require_str(d.get("updated_at"), "updated_at"),
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class DocumentInfo:
@@ -84,6 +131,19 @@ class DocumentInfo:
     status: str
     created_at: str
     updated_at: str
+
+    @classmethod
+    def from_response(cls, item: object) -> DocumentInfo:
+        d = _require_dict(item)
+        return cls(
+            id=_require_uuid(d.get("id")),
+            project_id=_require_uuid(d.get("project_id")),
+            title=_require_str(d.get("title"), "title"),
+            description=_require_opt_str(d.get("description")),
+            status=_require_str(d.get("status"), "status"),
+            created_at=_require_str(d.get("created_at"), "created_at"),
+            updated_at=_require_str(d.get("updated_at"), "updated_at"),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,11 +161,27 @@ class DocumentVersionInfo:
     parse_status: str
     created_at: str
 
+    @classmethod
+    def from_response(cls, item: object) -> DocumentVersionInfo:
+        d = _require_dict(item)
+        return cls(
+            id=_require_uuid(d.get("id")),
+            project_id=_require_uuid(d.get("project_id")),
+            document_id=_require_uuid(d.get("document_id")),
+            version_number=_require_int(d.get("version_number"), "version_number"),
+            filename=_require_opt_str(d.get("filename")),
+            document_type=_require_str(d.get("document_type"), "document_type"),
+            source_kind=_require_str(d.get("source_kind"), "source_kind"),
+            document_date=_require_opt_str(d.get("document_date")),
+            content_hash=_require_opt_str(d.get("content_hash")),
+            storage_path=_require_opt_str(d.get("storage_path")),
+            parse_status=_require_str(d.get("parse_status"), "parse_status"),
+            created_at=_require_str(d.get("created_at"), "created_at"),
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class IngestionVersionInfo:
-    """上传/粘贴即时响应 DTO——202 响应包含 index_status。"""
-
     id: UUID
     project_id: UUID
     document_id: UUID
@@ -119,8 +195,26 @@ class IngestionVersionInfo:
     index_status: str
     created_at: str
 
+    @classmethod
+    def from_response(cls, item: object) -> IngestionVersionInfo:
+        d = _require_dict(item)
+        return cls(
+            id=_require_uuid(d.get("id")),
+            project_id=_require_uuid(d.get("project_id")),
+            document_id=_require_uuid(d.get("document_id")),
+            version_number=_require_int(d.get("version_number"), "version_number"),
+            filename=_require_opt_str(d.get("filename")),
+            document_type=_require_str(d.get("document_type"), "document_type"),
+            source_kind=_require_str(d.get("source_kind"), "source_kind"),
+            content_hash=_require_opt_str(d.get("content_hash")),
+            storage_path=_require_opt_str(d.get("storage_path")),
+            parse_status=_require_str(d.get("parse_status"), "parse_status"),
+            index_status=_require_str(d.get("index_status"), "index_status"),
+            created_at=_require_str(d.get("created_at"), "created_at"),
+        )
 
-# ── Component DTO（仅用于 Evidence Card / Workflow Status 组件测试）──
+
+# ── Component DTO ──
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,13 +263,16 @@ class ReqPilotApiClient:
         self._base_url = resolved.rstrip("/")  # type: ignore[union-attr]
         self._timeout = httpx.Timeout(connect_timeout, read=read_timeout)
         self._transport = transport
+        # 可记录调用用于测试
+        self.call_log: list[tuple[str, dict[str, object]]] = []
 
     def _client(self) -> httpx.Client:
         if self._transport is not None:
             return httpx.Client(transport=self._transport, timeout=self._timeout)
         return httpx.Client(timeout=self._timeout)
 
-    # ── helpers ──
+    def _log_call(self, method: str, **kwargs: object) -> None:
+        self.call_log.append((method, kwargs))
 
     @staticmethod
     def _safe_error(http_status: int) -> ApiError:
@@ -198,182 +295,78 @@ class ReqPilotApiClient:
             raise ApiError(
                 http_status=response.status_code,
                 safe_message=_SAFE_STATUS_MESSAGES.get(
-                    response.status_code, "API 返回了非预期的响应格式"
+                    response.status_code, "API 返回了非预期响应，请稍后重试"
                 ),
             ) from None
 
-    @staticmethod
-    def _parse_uuid(value: object) -> UUID:
-        if not isinstance(value, str):
-            raise UnexpectedResponse("API 响应字段类型错误")
+    def _get(self, path: str) -> httpx.Response:
         try:
-            return UUID(value)
-        except (ValueError, AttributeError):
-            raise UnexpectedResponse("API 响应字段类型错误") from None
+            with self._client() as c:
+                return c.get(f"{self._base_url}{path}")
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, OSError):
+            raise ConnectionError() from None
+
+    def _post(
+        self, path: str, body: dict[str, object] | None = None, files: Any = None
+    ) -> httpx.Response:
+        try:
+            with self._client() as c:
+                if files is not None:
+                    return c.post(f"{self._base_url}{path}", files=files)
+                return c.post(f"{self._base_url}{path}", json=body)
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, OSError):
+            raise ConnectionError() from None
 
     # ── Projects ──
 
     def list_projects(self) -> list[ProjectInfo]:
-        """GET /projects"""
-        try:
-            with self._client() as c:
-                response = c.get(f"{self._base_url}/projects")
-        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, OSError):
-            raise ConnectionError() from None
+        self._log_call("list_projects")
+        response = self._get("/projects")
         if response.status_code == 200:
-            data = self._parse_json(response)
-            if not isinstance(data, list):
-                raise UnexpectedResponse()
-            result: list[ProjectInfo] = []
-            for item in data:
-                if not isinstance(item, dict):
-                    raise UnexpectedResponse()
-                try:
-                    result.append(
-                        ProjectInfo(
-                            id=self._parse_uuid(item.get("id")),
-                            name=str(item.get("name", "")),
-                            description=item.get("description"),
-                            status=str(item.get("status", "")),
-                            created_at=str(item.get("created_at", "")),
-                            updated_at=str(item.get("updated_at", "")),
-                        )
-                    )
-                except (KeyError, TypeError):
-                    raise UnexpectedResponse() from None
-            return result
+            items = _require_list(self._parse_json(response))
+            return [ProjectInfo.from_response(item) for item in items]
         raise self._safe_error(response.status_code)
 
     def create_project(self, name: str, description: str | None = None) -> ProjectInfo:
-        """POST /projects"""
-        body: dict[str, str] = {"name": name}
+        body: dict[str, object] = {"name": name}
         if description:
             body["description"] = description
-        try:
-            with self._client() as c:
-                response = c.post(f"{self._base_url}/projects", json=body)
-        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, OSError):
-            raise ConnectionError() from None
+        self._log_call("create_project", name=name, description=description)
+        response = self._post("/projects", body)
         if response.status_code == 201:
-            data = self._parse_json(response)
-            if not isinstance(data, dict):
-                raise UnexpectedResponse()
-            try:
-                return ProjectInfo(
-                    id=self._parse_uuid(data.get("id")),
-                    name=str(data.get("name", "")),
-                    description=data.get("description"),
-                    status=str(data.get("status", "")),
-                    created_at=str(data.get("created_at", "")),
-                    updated_at=str(data.get("updated_at", "")),
-                )
-            except (KeyError, TypeError):
-                raise UnexpectedResponse() from None
+            return ProjectInfo.from_response(self._parse_json(response))
         raise self._safe_error(response.status_code)
 
     # ── Documents ──
 
     def list_documents(self, project_id: UUID) -> list[DocumentInfo]:
-        """GET /projects/{project_id}/documents"""
-        try:
-            with self._client() as c:
-                response = c.get(f"{self._base_url}/projects/{project_id}/documents")
-        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, OSError):
-            raise ConnectionError() from None
+        self._log_call("list_documents", project_id=str(project_id))
+        response = self._get(f"/projects/{project_id}/documents")
         if response.status_code == 200:
-            data = self._parse_json(response)
-            if not isinstance(data, list):
-                raise UnexpectedResponse()
-            result: list[DocumentInfo] = []
-            for item in data:
-                if not isinstance(item, dict):
-                    raise UnexpectedResponse()
-                try:
-                    result.append(
-                        DocumentInfo(
-                            id=self._parse_uuid(item.get("id")),
-                            project_id=self._parse_uuid(item.get("project_id")),
-                            title=str(item.get("title", "")),
-                            description=item.get("description"),
-                            status=str(item.get("status", "")),
-                            created_at=str(item.get("created_at", "")),
-                            updated_at=str(item.get("updated_at", "")),
-                        )
-                    )
-                except (KeyError, TypeError):
-                    raise UnexpectedResponse() from None
-            return result
+            items = _require_list(self._parse_json(response))
+            return [DocumentInfo.from_response(item) for item in items]
         raise self._safe_error(response.status_code)
 
     def create_document(
         self, project_id: UUID, title: str, description: str | None = None
     ) -> DocumentInfo:
-        """POST /projects/{project_id}/documents"""
-        body: dict[str, str] = {"title": title}
+        body: dict[str, object] = {"title": title}
         if description:
             body["description"] = description
-        try:
-            with self._client() as c:
-                response = c.post(f"{self._base_url}/projects/{project_id}/documents", json=body)
-        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, OSError):
-            raise ConnectionError() from None
+        self._log_call("create_document", project_id=str(project_id), title=title)
+        response = self._post(f"/projects/{project_id}/documents", body)
         if response.status_code == 201:
-            data = self._parse_json(response)
-            if not isinstance(data, dict):
-                raise UnexpectedResponse()
-            try:
-                return DocumentInfo(
-                    id=self._parse_uuid(data.get("id")),
-                    project_id=self._parse_uuid(data.get("project_id")),
-                    title=str(data.get("title", "")),
-                    description=data.get("description"),
-                    status=str(data.get("status", "")),
-                    created_at=str(data.get("created_at", "")),
-                    updated_at=str(data.get("updated_at", "")),
-                )
-            except (KeyError, TypeError):
-                raise UnexpectedResponse() from None
+            return DocumentInfo.from_response(self._parse_json(response))
         raise self._safe_error(response.status_code)
 
     # ── Document Versions ──
 
     def list_versions(self, project_id: UUID, document_id: UUID) -> list[DocumentVersionInfo]:
-        """GET .../versions。注意：不包含 index_status。"""
-        try:
-            with self._client() as c:
-                response = c.get(
-                    f"{self._base_url}/projects/{project_id}/documents/{document_id}/versions"
-                )
-        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, OSError):
-            raise ConnectionError() from None
+        self._log_call("list_versions", project_id=str(project_id), document_id=str(document_id))
+        response = self._get(f"/projects/{project_id}/documents/{document_id}/versions")
         if response.status_code == 200:
-            data = self._parse_json(response)
-            if not isinstance(data, list):
-                raise UnexpectedResponse()
-            result: list[DocumentVersionInfo] = []
-            for item in data:
-                if not isinstance(item, dict):
-                    raise UnexpectedResponse()
-                try:
-                    result.append(
-                        DocumentVersionInfo(
-                            id=self._parse_uuid(item.get("id")),
-                            project_id=self._parse_uuid(item.get("project_id")),
-                            document_id=self._parse_uuid(item.get("document_id")),
-                            version_number=int(item.get("version_number", 0)),
-                            filename=item.get("filename"),
-                            document_type=str(item.get("document_type", "")),
-                            source_kind=str(item.get("source_kind", "")),
-                            document_date=item.get("document_date"),
-                            content_hash=item.get("content_hash"),
-                            storage_path=item.get("storage_path"),
-                            parse_status=str(item.get("parse_status", "")),
-                            created_at=str(item.get("created_at", "")),
-                        )
-                    )
-                except (KeyError, TypeError, ValueError):
-                    raise UnexpectedResponse() from None
-            return result
+            items = _require_list(self._parse_json(response))
+            return [DocumentVersionInfo.from_response(item) for item in items]
         raise self._safe_error(response.status_code)
 
     # ── Upload / Paste ──
@@ -381,67 +374,26 @@ class ReqPilotApiClient:
     def upload_version(
         self, project_id: UUID, document_id: UUID, filename: str, data: bytes
     ) -> IngestionVersionInfo:
-        """POST .../versions/upload → 202"""
-        try:
-            with self._client() as c:
-                response = c.post(
-                    f"{self._base_url}/projects/{project_id}/documents/{document_id}/versions/upload",
-                    files={"file": (filename, data)},
-                )
-        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, OSError):
-            raise ConnectionError() from None
+        self._log_call(
+            "upload_version",
+            project_id=str(project_id),
+            document_id=str(document_id),
+            filename=filename,
+        )
+        response = self._post(
+            f"/projects/{project_id}/documents/{document_id}/versions/upload",
+            files={"file": (filename, data)},
+        )
         if response.status_code == 202:
-            data = self._parse_json(response)
-            if not isinstance(data, dict):
-                raise UnexpectedResponse()
-            try:
-                return IngestionVersionInfo(
-                    id=self._parse_uuid(data.get("id")),
-                    project_id=self._parse_uuid(data.get("project_id")),
-                    document_id=self._parse_uuid(data.get("document_id")),
-                    version_number=int(data.get("version_number", 0)),
-                    filename=data.get("filename"),
-                    document_type=str(data.get("document_type", "")),
-                    source_kind=str(data.get("source_kind", "")),
-                    content_hash=data.get("content_hash"),
-                    storage_path=data.get("storage_path"),
-                    parse_status=str(data.get("parse_status", "")),
-                    index_status=str(data.get("index_status", "")),
-                    created_at=str(data.get("created_at", "")),
-                )
-            except (KeyError, TypeError, ValueError):
-                raise UnexpectedResponse() from None
+            return IngestionVersionInfo.from_response(self._parse_json(response))
         raise self._safe_error(response.status_code)
 
     def paste_version(self, project_id: UUID, document_id: UUID, text: str) -> IngestionVersionInfo:
-        """POST .../versions/paste → 202"""
-        try:
-            with self._client() as c:
-                response = c.post(
-                    f"{self._base_url}/projects/{project_id}/documents/{document_id}/versions/paste",
-                    json={"text": text},
-                )
-        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, OSError):
-            raise ConnectionError() from None
+        self._log_call("paste_version", project_id=str(project_id), document_id=str(document_id))
+        response = self._post(
+            f"/projects/{project_id}/documents/{document_id}/versions/paste",
+            body={"text": text},
+        )
         if response.status_code == 202:
-            data = self._parse_json(response)
-            if not isinstance(data, dict):
-                raise UnexpectedResponse()
-            try:
-                return IngestionVersionInfo(
-                    id=self._parse_uuid(data.get("id")),
-                    project_id=self._parse_uuid(data.get("project_id")),
-                    document_id=self._parse_uuid(data.get("document_id")),
-                    version_number=int(data.get("version_number", 0)),
-                    filename=data.get("filename"),
-                    document_type=str(data.get("document_type", "")),
-                    source_kind=str(data.get("source_kind", "")),
-                    content_hash=data.get("content_hash"),
-                    storage_path=data.get("storage_path"),
-                    parse_status=str(data.get("parse_status", "")),
-                    index_status=str(data.get("index_status", "")),
-                    created_at=str(data.get("created_at", "")),
-                )
-            except (KeyError, TypeError, ValueError):
-                raise UnexpectedResponse() from None
+            return IngestionVersionInfo.from_response(self._parse_json(response))
         raise self._safe_error(response.status_code)
