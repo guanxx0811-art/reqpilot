@@ -1,113 +1,265 @@
-"""Phase 7 Runner 测试——仅 deterministic 模式和 report schema。"""
+"""Phase 7 Runner 测试。"""
 
 from __future__ import annotations
 
 import json
+import tempfile
 from pathlib import Path
+
+import pytest
+
+
+def _write_predictions(preds: list[dict], path: str) -> None:
+    with open(path, "w", encoding="utf-8") as f:
+        for p in preds:
+            f.write(json.dumps(p) + "\n")
+
+
+def _pred_for_case(case_id: str, **overrides) -> dict:
+    d = {
+        "case_id": case_id,
+        "output_valid": True,
+        "predicted_requirement_types": ["functional"],
+        "predicted_issue_categories": [],
+        "citation_ids": ["E1"],
+        "required_fields_total": 2,
+        "required_fields_valid": 2,
+        "actual_human_review": False,
+    }
+    d.update(overrides)
+    return d
+
+
+class TestLoadPredictions:
+    def test_load_and_match(self):
+        from evals.phase7.phase7_eval_runner import load_predictions
+
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".jsonl", delete=False, encoding="utf-8") as f:
+            _write_predictions(
+                [_pred_for_case("c1"), _pred_for_case("c2")], f.name,
+            )
+            tmp = f.name
+        try:
+            preds = load_predictions(tmp)
+            assert len(preds) == 2
+            assert "c1" in preds
+            assert preds["c1"].citation_ids == ["E1"]
+        finally:
+            Path(tmp).unlink()
+
+    def test_rejects_duplicate_case_id(self):
+        from evals.phase7.phase7_eval_runner import load_predictions
+
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".jsonl", delete=False, encoding="utf-8") as f:
+            _write_predictions(
+                [_pred_for_case("c1"), _pred_for_case("c1")], f.name,
+            )
+            tmp = f.name
+        try:
+            with pytest.raises(ValueError, match="duplicate case_id"):
+                load_predictions(tmp)
+        finally:
+            Path(tmp).unlink()
+
+    def test_rejects_missing_field(self):
+        from evals.phase7.phase7_eval_runner import load_predictions
+
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".jsonl", delete=False, encoding="utf-8") as f:
+            f.write(json.dumps({"case_id": "c1"}) + "\n")
+            tmp = f.name
+        try:
+            with pytest.raises(ValueError, match="缺少字段"):
+                load_predictions(tmp)
+        finally:
+            Path(tmp).unlink()
 
 
 class TestDeterministicRunner:
-    def test_run_all_cases(self):
-        """确定性 runner 应覆盖所有 22 cases。"""
+    def test_run_with_predictions(self):
         from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
-        from evals.phase7.phase7_eval_runner import run_deterministic_evaluation
+        from evals.phase7.phase7_eval_runner import (
+            EvalConfiguration,
+            load_predictions,
+            run_deterministic_evaluation,
+        )
 
-        path = Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
-        dataset = load_phase7_eval_dataset(str(path))
-        result = run_deterministic_evaluation(dataset)
-        assert len(result.results) >= 20
+        ds_path = Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
+        pred_path = (
+            Path(__file__).parent.parent.parent.parent
+            / "evals/phase7/phase7_deterministic_predictions.jsonl"
+        )
+        dataset = load_phase7_eval_dataset(str(ds_path))
+        preds = load_predictions(str(pred_path))
+
+        result = run_deterministic_evaluation(
+            dataset,
+            EvalConfiguration(
+                model_role="standard",
+                prompt_version="requirement_extraction_v1",
+                evidence_max_items=10,
+                evidence_max_chars=4000,
+            ),
+            predictions=preds,
+        )
+        assert len(result.results) == len(dataset.cases)
         assert len(result.failed_cases) == 0
 
-    def test_aggregate_has_expected_keys(self):
-        """聚合结果应包含所有预期 key。"""
+    def test_missing_prediction_records_failure(self):
         from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
-        from evals.phase7.phase7_eval_runner import run_deterministic_evaluation
+        from evals.phase7.phase7_eval_runner import (
+            EvalConfiguration,
+            run_deterministic_evaluation,
+        )
 
-        path = Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
-        dataset = load_phase7_eval_dataset(str(path))
-        result = run_deterministic_evaluation(dataset)
-        agg = result.aggregate
-        assert "schema_valid_rate" in agg
-        assert "avg_citation_completeness" in agg
-        assert "category_match_rate" in agg
-        assert "avg_field_completeness" in agg
-        assert "human_decision_match_rate" in agg
-        assert "all_correct_rate" in agg
+        ds_path = Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
+        dataset = load_phase7_eval_dataset(str(ds_path))
+        # 空 predictions ——所有 case 都失败
+        result = run_deterministic_evaluation(
+            dataset,
+            EvalConfiguration(
+                model_role="standard",
+                prompt_version="requirement_extraction_v1",
+                evidence_max_items=10,
+                evidence_max_chars=4000,
+            ),
+            predictions={},
+        )
+        assert len(result.results) == 0
+        assert len(result.failed_cases) == len(dataset.cases)
 
-    def test_special_cases(self):
-        """特殊 case 应得到预期指标。"""
+    def test_no_model_called(self):
+        """确定性 runner 不调用模型。"""
         from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
-        from evals.phase7.phase7_eval_runner import run_deterministic_evaluation
+        from evals.phase7.phase7_eval_runner import (
+            EvalConfiguration,
+            load_predictions,
+            run_deterministic_evaluation,
+        )
 
-        path = Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
-        dataset = load_phase7_eval_dataset(str(path))
-        result = run_deterministic_evaluation(dataset)
+        ds_path = Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
+        pred_path = (
+            Path(__file__).parent.parent.parent.parent
+            / "evals/phase7/phase7_deterministic_predictions.jsonl"
+        )
+        dataset = load_phase7_eval_dataset(str(ds_path))
+        preds = load_predictions(str(pred_path))
 
-        by_id = {r.case_id: r for r in result.results}
-
-        # p7-06: 模拟 citation 不完整
-        c6 = by_id["p7-06-incomplete-citation"]
-        assert c6.metrics.citation_completeness == 0.0
-
-        # p7-20: 模拟 schema 异常
-        c20 = by_id["p7-20-schema-edge"]
-        assert c20.metrics.schema_valid is False
-
-        # p7-09: HITL case
-        c9 = by_id["p7-09-hitl-high-risk"]
-        assert c9.metrics.human_decision_match is True
+        result = run_deterministic_evaluation(
+            dataset,
+            EvalConfiguration(
+                model_role="standard", prompt_version="requirement_extraction_v1",
+                evidence_max_items=10, evidence_max_chars=4000,
+            ),
+            predictions=preds,
+        )
+        for cr in result.call_records:
+            assert len(cr.calls) == 0
 
 
 class TestBaselineReport:
-    def test_report_schema(self):
-        """baseline report 应包含所有必需字段。"""
+    def test_report_no_empty_recommendation(self):
         from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
         from evals.phase7.phase7_eval_runner import (
+            EvalConfiguration,
             build_baseline_report,
+            load_predictions,
             run_deterministic_evaluation,
         )
 
-        path = Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
-        dataset = load_phase7_eval_dataset(str(path))
-        run_result = run_deterministic_evaluation(dataset)
-        report = build_baseline_report([run_result], dataset)
+        ds_path = Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
+        pred_path = (
+            Path(__file__).parent.parent.parent.parent
+            / "evals/phase7/phase7_deterministic_predictions.jsonl"
+        )
+        dataset = load_phase7_eval_dataset(str(ds_path))
+        preds = load_predictions(str(pred_path))
+        rr = run_deterministic_evaluation(
+            dataset,
+            EvalConfiguration(
+                model_role="standard", prompt_version="requirement_extraction_v1",
+                evidence_max_items=10, evidence_max_chars=4000,
+            ),
+            predictions=preds,
+        )
+        report = build_baseline_report([rr], dataset)
+        assert report["recommendation"] != ""
+        assert report["token_usage_available"] is False
+        assert "token_usage_note" in report
 
-        required_keys = [
-            "report_version",
-            "generated_at",
-            "dataset_version",
-            "total_cases",
-            "executed_cases",
-            "failed_cases",
-            "configurations",
-            "aggregate_metrics",
-            "per_case_results",
-            "errors",
-            "real_model_used",
-            "recommendation",
-        ]
-        for key in required_keys:
-            assert key in report, f"Missing key: {key}"
+    def test_report_real_model_used_false(self):
+        from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
+        from evals.phase7.phase7_eval_runner import (
+            EvalConfiguration,
+            build_baseline_report,
+            load_predictions,
+            run_deterministic_evaluation,
+        )
 
-        assert report["total_cases"] >= 20
+        ds_path = Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
+        pred_path = (
+            Path(__file__).parent.parent.parent.parent
+            / "evals/phase7/phase7_deterministic_predictions.jsonl"
+        )
+        dataset = load_phase7_eval_dataset(str(ds_path))
+        preds = load_predictions(str(pred_path))
+        rr = run_deterministic_evaluation(
+            dataset,
+            EvalConfiguration(
+                model_role="standard", prompt_version="requirement_extraction_v1",
+                evidence_max_items=10, evidence_max_chars=4000,
+            ),
+            predictions=preds,
+        )
+        report = build_baseline_report([rr], dataset)
         assert report["real_model_used"] is False
-        assert isinstance(report["configurations"], list)
-        assert len(report["configurations"]) >= 1
 
-    def test_report_json_serializable(self):
-        """报告应可序列化为 JSON。"""
-        from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
-        from evals.phase7.phase7_eval_runner import (
-            build_baseline_report,
-            run_deterministic_evaluation,
+
+class TestEvidenceFiltering:
+    def test_max_items_cutoff(self):
+        from evals.phase7.phase7_eval_dataset import EvidenceItem
+        from evals.phase7.phase7_eval_runner import _filter_evidence
+
+        evidence = [
+            EvidenceItem(evidence_id="E1", text="a", reference="r1"),
+            EvidenceItem(evidence_id="E2", text="b", reference="r2"),
+            EvidenceItem(evidence_id="E3", text="c", reference="r3"),
+        ]
+        filtered, count, chars = _filter_evidence(evidence, max_items=2, max_chars=1000)
+        assert count == 2
+        assert filtered[0].evidence_id == "E1"
+
+    def test_max_chars_cutoff(self):
+        from evals.phase7.phase7_eval_dataset import EvidenceItem
+        from evals.phase7.phase7_eval_runner import _filter_evidence
+
+        evidence = [
+            EvidenceItem(evidence_id="E1", text="abcdef", reference="r1"),
+            EvidenceItem(evidence_id="E2", text="ghijkl", reference="r2"),
+        ]
+        filtered, count, chars = _filter_evidence(evidence, max_items=10, max_chars=5)
+        # E1 是 6 chars，超过 max_chars=5 但因为是第一项所以保留；E2 加入后会超，截断
+        assert count >= 1
+        assert filtered[0].evidence_id == "E1"
+
+
+class TestPromptVersions:
+    def test_v1_v2_different(self):
+        """v1 和 v2 的 message content 必须不同。"""
+        from evals.phase7.phase7_eval_dataset import EvidenceItem, Phase7EvalCase
+
+        case = Phase7EvalCase(
+            case_id="test",
+            title="t",
+            description="d",
+            task="test task",
+            evidence=[EvidenceItem(evidence_id="E1", text="test text", reference="ref")],
         )
+        from evals.phase7.phase7_eval_runner import _build_messages_v1, _build_messages_v2
 
-        path = Path(__file__).parent.parent.parent.parent / "evals/phase7/phase7_eval_cases.jsonl"
-        dataset = load_phase7_eval_dataset(str(path))
-        run_result = run_deterministic_evaluation(dataset)
-        report = build_baseline_report([run_result], dataset)
+        s1, u1 = _build_messages_v1(case, case.evidence)
+        s2, u2 = _build_messages_v2(case, case.evidence)
 
-        serialized = json.dumps(report, ensure_ascii=False, indent=2)
-        assert len(serialized) > 0
-        re_read = json.loads(serialized)
-        assert re_read["total_cases"] == report["total_cases"]
+        # v1 和 v2 的 SYSTEM content 应该不同
+        assert s1.content != s2.content
+        # USER content 也应该不同
+        assert u1.content != u2.content

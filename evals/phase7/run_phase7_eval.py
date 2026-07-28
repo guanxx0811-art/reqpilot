@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """Phase 7 Evaluation CLI runner。
 
-支持命令：
-- validate：验证 Dataset 格式
-- run-deterministic：确定性评估（默认，不调用模型）
+命令：
+- validate：验证 Dataset 格式与交叉校验
+- run-deterministic：加载 predictions 文件，计算 metrics
+- run-real-model：逐 Case 调用模型（需 --real-model）
 - import-manual-scores：导入人工评分
-- run-real-model：真实模型评估（显式 opt-in，需要 --real-model）
-- aggregate：生成完整报告
-
-默认不调用真实模型。使用 --real-model 显式 opt-in。
+- aggregate：合并多个 report
 """
 
 from __future__ import annotations
@@ -18,7 +16,6 @@ import json
 import sys
 from pathlib import Path
 
-# Allow running from project root
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(_PROJECT_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT / "src"))
@@ -30,36 +27,62 @@ def _default_dataset_path() -> str:
     return str(Path(__file__).resolve().parent / "phase7_eval_cases.jsonl")
 
 
+def _default_predictions_path() -> str:
+    return str(Path(__file__).resolve().parent / "phase7_deterministic_predictions.jsonl")
+
+
 def _default_output_path() -> str:
     return str(Path(__file__).resolve().parent / "phase7_baseline_report.json")
 
 
+# ------------------------------------------------------------------ #
+# validate
+# ------------------------------------------------------------------ #
+
+
 def cmd_validate(args: argparse.Namespace) -> int:
-    """验证 Dataset 格式。"""
     from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
 
     try:
         dataset = load_phase7_eval_dataset(args.dataset)
         print(f"[OK] Dataset valid: {len(dataset.cases)} cases")
         for case in dataset.cases:
-            print(f"  [{case.case_id}] {case.title} ({case.category})")
+            ev_count = len(case.evidence)
+            print(f"  [{case.case_id}] {case.title} ({case.category}, {ev_count} evidence items)")
         return 0
     except (ValueError, FileNotFoundError) as e:
         print(f"[FAIL] Dataset validation failed: {e}", file=sys.stderr)
         return 1
 
 
+# ------------------------------------------------------------------ #
+# run-deterministic
+# ------------------------------------------------------------------ #
+
+
 def cmd_run_deterministic(args: argparse.Namespace) -> int:
-    """确定性评估——使用 fake 预测值。"""
     from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
     from evals.phase7.phase7_eval_runner import (
         EvalConfiguration,
         build_baseline_report,
+        load_predictions,
         run_deterministic_evaluation,
     )
 
     try:
         dataset = load_phase7_eval_dataset(args.dataset)
+        predictions = load_predictions(args.predictions)
+
+        # 交叉校验 predictions 与 dataset
+        pred_ids = set(predictions.keys())
+        case_ids = {c.case_id for c in dataset.cases}
+        missing_preds = case_ids - pred_ids
+        if missing_preds:
+            print(
+                f"[FAIL] Predictions missing for cases: {sorted(missing_preds)}",
+                file=sys.stderr,
+            )
+            return 1
 
         configs: list[EvalConfiguration] = [
             EvalConfiguration(
@@ -68,27 +91,11 @@ def cmd_run_deterministic(args: argparse.Namespace) -> int:
                 evidence_max_items=10,
                 evidence_max_chars=4000,
             ),
-            EvalConfiguration(
-                model_role="reasoning",
-                prompt_version="requirement_extraction_v1",
-                evidence_max_items=10,
-                evidence_max_chars=4000,
-            ),
         ]
-
-        if args.prompt_v2:
-            configs.append(
-                EvalConfiguration(
-                    model_role="standard",
-                    prompt_version="requirement_extraction_v2",
-                    evidence_max_items=10,
-                    evidence_max_chars=4000,
-                )
-            )
 
         run_results = []
         for config in configs:
-            result = run_deterministic_evaluation(dataset, config)
+            result = run_deterministic_evaluation(dataset, config, predictions=predictions)
             run_results.append(result)
             label = f"{config.model_role}/{config.prompt_version}"
             print(
@@ -106,8 +113,12 @@ def cmd_run_deterministic(args: argparse.Namespace) -> int:
         return 1
 
 
+# ------------------------------------------------------------------ #
+# run-real-model
+# ------------------------------------------------------------------ #
+
+
 def cmd_run_real_model(args: argparse.Namespace) -> int:
-    """真实模型评估——需要 --real-model 显式 opt-in。"""
     if not args.real_model:
         print(
             "ERROR: Real model evaluation requires --real-model flag.\n"
@@ -126,7 +137,6 @@ def cmd_run_real_model(args: argparse.Namespace) -> int:
     try:
         dataset = load_phase7_eval_dataset(args.dataset)
 
-        # Build ModelGateway
         from apps.api.dependencies import build_model_gateway
 
         model_gateway = build_model_gateway()
@@ -135,8 +145,8 @@ def cmd_run_real_model(args: argparse.Namespace) -> int:
             EvalConfiguration(
                 model_role="standard",
                 prompt_version="requirement_extraction_v1",
-                evidence_max_items=10,
-                evidence_max_chars=4000,
+                evidence_max_items=args.evidence_max_items,
+                evidence_max_chars=args.evidence_max_chars,
             ),
         ]
 
@@ -145,8 +155,8 @@ def cmd_run_real_model(args: argparse.Namespace) -> int:
                 EvalConfiguration(
                     model_role="reasoning",
                     prompt_version="requirement_extraction_v1",
-                    evidence_max_items=10,
-                    evidence_max_chars=4000,
+                    evidence_max_items=args.evidence_max_items,
+                    evidence_max_chars=args.evidence_max_chars,
                 )
             )
 
@@ -155,8 +165,8 @@ def cmd_run_real_model(args: argparse.Namespace) -> int:
                 EvalConfiguration(
                     model_role="standard",
                     prompt_version="requirement_extraction_v2",
-                    evidence_max_items=10,
-                    evidence_max_chars=4000,
+                    evidence_max_items=args.evidence_max_items,
+                    evidence_max_chars=args.evidence_max_chars,
                 )
             )
 
@@ -164,10 +174,7 @@ def cmd_run_real_model(args: argparse.Namespace) -> int:
         for config in configs:
             print(f"Running {config.model_role}/{config.prompt_version}...")
             result = run_real_model_evaluation(
-                dataset,
-                model_gateway,
-                config,
-                continue_on_failure=True,
+                dataset, model_gateway, config, continue_on_failure=True,
             )
             run_results.append(result)
             ag = result.aggregate
@@ -191,8 +198,12 @@ def cmd_run_real_model(args: argparse.Namespace) -> int:
         return 2
 
 
+# ------------------------------------------------------------------ #
+# import-manual-scores
+# ------------------------------------------------------------------ #
+
+
 def cmd_import_manual_scores(args: argparse.Namespace) -> int:
-    """导入人工评分并合并到报告。"""
     from evals.phase7.phase7_eval_dataset import load_phase7_eval_dataset
     from evals.phase7.phase7_manual_score import load_manual_scores, merge_manual_scores_into_report
 
@@ -218,10 +229,82 @@ def cmd_import_manual_scores(args: argparse.Namespace) -> int:
         return 1
 
 
+# ------------------------------------------------------------------ #
+# aggregate
+# ------------------------------------------------------------------ #
+
+
 def cmd_aggregate(args: argparse.Namespace) -> int:
-    """从多个 report 生成聚合报告（当前为占位——单 report 场景）。"""
-    print("Aggregate: use --report to specify input report for manual score merge.")
+    """合并多个 report JSON 文件为一个聚合报告。"""
+    if not args.reports:
+        print("[FAIL] --reports is required", file=sys.stderr)
+        return 1
+
+    reports: list[dict] = []
+    for path in args.reports:
+        try:
+            with open(path, encoding="utf-8") as f:
+                r = json.load(f)
+        except (json.JSONDecodeError, FileNotFoundError) as e:
+            print(f"[FAIL] Cannot read report {path}: {e}", file=sys.stderr)
+            return 1
+        if not isinstance(r, dict):
+            print(f"[FAIL] Report {path} is not a JSON object", file=sys.stderr)
+            return 1
+        reports.append(r)
+
+    total_cases = 0
+    total_executed = 0
+    total_failed = 0
+    all_configs: list[dict] = []
+    merged_errors: list[dict] = []
+    merged_per_case: list[dict] = []
+
+    for r in reports:
+        total_cases = max(total_cases, r.get("total_cases", 0))
+        total_executed += r.get("executed_cases", 0)
+        total_failed += r.get("failed_cases", 0)
+        all_configs.extend(r.get("configurations", []))
+        merged_errors.extend(r.get("errors", []))
+        merged_per_case.extend(r.get("per_case_results", []))
+
+    aggregate: dict[str, dict[str, float]] = {
+        "from_reports": {
+            "count": len(reports),
+            "total_executed": total_executed,
+            "total_failed": total_failed,
+        }
+    }
+
+    recommendation = "review_failed_cases" if total_failed > 0 else "ready_for_demo"
+
+    output: dict = {
+        "aggregate_version": "1.0.0",
+        "generated_at": _now_utc_simple(),
+        "source_reports": [str(p) for p in args.reports],
+        "total_cases": total_cases,
+        "executed_cases": total_executed,
+        "failed_cases": total_failed,
+        "configurations": all_configs,
+        "aggregate": aggregate,
+        "per_case_results": merged_per_case,
+        "errors": merged_errors,
+        "recommendation": recommendation,
+    }
+
+    _write_report(output, args.output)
+    print(f"[OK] Aggregate report written to {args.output}")
     return 0
+
+
+def _now_utc_simple() -> str:
+    from datetime import UTC, datetime
+    return datetime.now(UTC).isoformat()
+
+
+# ------------------------------------------------------------------ #
+# Helpers
+# ------------------------------------------------------------------ #
 
 
 def _write_report(report: dict, output_path: str) -> None:
@@ -232,38 +315,40 @@ def _write_report(report: dict, output_path: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Phase 7 Evaluation Runner")
-    sub = parser.add_subparsers(dest="command", help="Evaluation commands")
+    sub = parser.add_subparsers(dest="command", help="Commands")
 
     # validate
-    p_validate = sub.add_parser("validate", help="Validate dataset format")
-    p_validate.add_argument("--dataset", default=_default_dataset_path(), help="Dataset JSONL path")
+    p_val = sub.add_parser("validate", help="Validate dataset")
+    p_val.add_argument("--dataset", default=_default_dataset_path())
 
     # run-deterministic
-    p_det = sub.add_parser("run-deterministic", help="Run deterministic evaluation (no model)")
-    p_det.add_argument("--dataset", default=_default_dataset_path(), help="Dataset JSONL path")
-    p_det.add_argument("--output", default=_default_output_path(), help="Output JSON path")
-    p_det.add_argument("--prompt-v2", action="store_true", help="Include prompt v2 config")
+    p_det = sub.add_parser("run-deterministic", help="Deterministic evaluation")
+    p_det.add_argument("--dataset", default=_default_dataset_path())
+    p_det.add_argument("--predictions", default=_default_predictions_path())
+    p_det.add_argument("--output", default=_default_output_path())
 
     # run-real-model
-    p_real = sub.add_parser("run-real-model", help="Run real model evaluation")
-    p_real.add_argument(
-        "--real-model", action="store_true", help="Explicit opt-in for real model calls [REQUIRED]"
-    )
-    p_real.add_argument("--dataset", default=_default_dataset_path(), help="Dataset JSONL path")
-    p_real.add_argument("--output", default=_default_output_path(), help="Output JSON path")
-    p_real.add_argument("--reasoning", action="store_true", help="Include REASONING config")
-    p_real.add_argument("--prompt-v2", action="store_true", help="Include prompt v2 config")
+    p_real = sub.add_parser("run-real-model", help="Real model evaluation")
+    p_real.add_argument("--real-model", action="store_true",
+                        help="Explicit opt-in [REQUIRED]")
+    p_real.add_argument("--dataset", default=_default_dataset_path())
+    p_real.add_argument("--output", default=_default_output_path())
+    p_real.add_argument("--reasoning", action="store_true")
+    p_real.add_argument("--prompt-v2", action="store_true")
+    p_real.add_argument("--evidence-max-items", type=int, default=10)
+    p_real.add_argument("--evidence-max-chars", type=int, default=4000)
 
     # import-manual-scores
     p_ms = sub.add_parser("import-manual-scores", help="Import manual scores")
-    p_ms.add_argument("--dataset", default=_default_dataset_path(), help="Dataset JSONL path")
-    p_ms.add_argument("--scores", required=True, help="Manual scores JSON path")
-    p_ms.add_argument("--report", help="Existing report to merge with")
-    p_ms.add_argument("--output", help="Output path (defaults to --report)")
+    p_ms.add_argument("--dataset", default=_default_dataset_path())
+    p_ms.add_argument("--scores", required=True)
+    p_ms.add_argument("--report")
+    p_ms.add_argument("--output")
 
     # aggregate
     p_agg = sub.add_parser("aggregate", help="Aggregate reports")
-    p_agg.add_argument("--report", help="Input report path")
+    p_agg.add_argument("--reports", nargs="+", required=True)
+    p_agg.add_argument("--output", required=True)
 
     args = parser.parse_args()
 

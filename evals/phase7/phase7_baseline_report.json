@@ -1,0 +1,353 @@
+{
+  "aggregate_metrics": {
+    "all_correct_rate": 0.9090909090909091,
+    "avg_citation_completeness": 0.9545454545454546,
+    "avg_field_completeness": 0.9545454545454546,
+    "category_match_rate": 0.9545454545454546,
+    "human_decision_match_rate": 1.0,
+    "schema_valid_rate": 0.9545454545454546
+  },
+  "configurations": [
+    {
+      "aggregate_metrics": {
+        "all_correct_rate": 0.9090909090909091,
+        "avg_citation_completeness": 0.9545454545454546,
+        "avg_field_completeness": 0.9545454545454546,
+        "category_match_rate": 0.9545454545454546,
+        "human_decision_match_rate": 1.0,
+        "schema_valid_rate": 0.9545454545454546
+      },
+      "evidence_max_chars": 4000,
+      "evidence_max_items": 10,
+      "failed_cases": 0,
+      "latency_total_ms": 0.0,
+      "model_role": "standard",
+      "prompt_version": "requirement_extraction_v1",
+      "successful_cases": 22,
+      "token_summary": {
+        "total_calls": 0
+      }
+    }
+  ],
+  "dataset_version": "1.0.0",
+  "errors": [],
+  "executed_cases": 22,
+  "failed_cases": 0,
+  "generated_at": "2026-07-28T18:14:41.795971+00:00",
+  "per_case_results": [
+    {
+      "case_id": "p7-01-normal-functional",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-02-multiple-requirements",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-03-ambiguous",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-04-direct-conflict",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-05-insufficient-evidence",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-06-incomplete-citation",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": false,
+        "category_match": true,
+        "citation_completeness": 0.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-07-category-mismatch",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-08-empty-result",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-09-hitl-high-risk",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-10-version-conflict",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-11-similar-not-identical",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-12-cross-document",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-13-non-functional",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-14-out-of-scope",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-15-business-rule",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-16-missing-acceptance",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-17-missing-exception",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-18-data-integration",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-19-complex-compound",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-20-schema-edge",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": false,
+        "category_match": false,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 0.0,
+        "schema_valid": false
+      }
+    },
+    {
+      "case_id": "p7-21-idempotent-check",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    },
+    {
+      "case_id": "p7-22-low-confidence",
+      "details": {
+        "prediction_source": "deterministic"
+      },
+      "metrics": {
+        "all_correct": true,
+        "category_match": true,
+        "citation_completeness": 1.0,
+        "human_decision_match": true,
+        "required_field_completeness": 1.0,
+        "schema_valid": true
+      }
+    }
+  ],
+  "real_model_used": false,
+  "recommendation": "ready_for_demo",
+  "report_version": "1.0.0",
+  "token_usage_available": false,
+  "token_usage_note": "ModelGateway Protocol does not expose token usage metadata.",
+  "total_cases": 22
+}

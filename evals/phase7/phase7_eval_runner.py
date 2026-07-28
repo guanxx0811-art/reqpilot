@@ -1,21 +1,21 @@
 """Phase 7 Evaluation Runner——确定性 + Real-model opt-in。
 
-支持两种模式：
-1. Deterministic 模式（默认）：使用预保存的预测结果或 deterministic fixture 计算指标
-2. Real-model opt-in 模式（--real-model）：使用 ModelGateway 调用真实 GLM-5.2
-
-不修改生产业务代码。ModelGateway Protocol 不修改，通过外围 run metadata 记录模型信息。
+1. Deterministic：加载版本化 predictions JSONL，按 case_id 匹配计算指标
+2. Real-model opt-in：逐 Case 构造 messages，按 evidence config 截断，使用 v1/v2 Prompt
 """
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 from evals.phase7.phase7_eval_dataset import (
+    EvidenceItem,
     Phase7EvalCase,
     Phase7EvalDataset,
 )
@@ -25,20 +25,15 @@ from evals.phase7.phase7_eval_metrics import (
     build_phase7_metrics_for_case,
 )
 from evals.phase7.phase7_manual_score import ManualScoreSet
-from reqpilot.domain.modeling.types import (
-    ModelCallContext,
-    ModelRole,
-)
+from reqpilot.domain.modeling.types import ModelCallContext, ModelRole
 
 # ------------------------------------------------------------------ #
-# Configuration Record
+# Configuration
 # ------------------------------------------------------------------ #
 
 
 @dataclass(frozen=True, slots=True)
 class EvalConfiguration:
-    """单次 evaluation run 的配置记录。"""
-
     model_role: str
     prompt_version: str
     evidence_max_items: int
@@ -47,8 +42,6 @@ class EvalConfiguration:
 
 @dataclass(frozen=True, slots=True)
 class ModelCallRecord:
-    """外围 run metadata——不修改 ModelGateway Protocol，在 runner 层记录。"""
-
     trace_id: UUID
     role: str
     model: str
@@ -70,86 +63,250 @@ class PerCaseCallRecords:
 
 
 # ------------------------------------------------------------------ #
-# Fake predictions for deterministic mode
+# Prediction Record
 # ------------------------------------------------------------------ #
 
-_FAKE_GOOD_RESULT: dict[str, Any] = {
-    "output_valid": True,
-    "citation_count": 3,
-    "valid_citations": 3,
-    "detected_types": {"functional"},
-    "detected_categories": set(),
-    "total_required_fields": 13,
-    "filled_fields": 13,
-    "actual_human_review": False,
-}
 
-_FAKE_CONFLICT_RESULT: dict[str, Any] = {
-    "output_valid": True,
-    "citation_count": 4,
-    "valid_citations": 4,
-    "detected_types": {"functional"},
-    "detected_categories": {"direct_conflict"},
-    "total_required_fields": 13,
-    "filled_fields": 13,
-    "actual_human_review": True,
-}
+class PredictionRecord:
+    """确定性预测记录——单行 JSONL。"""
 
-_FAKE_INSUFFICIENT_RESULT: dict[str, Any] = {
-    "output_valid": True,
-    "citation_count": 0,
-    "valid_citations": 0,
-    "detected_types": set(),
-    "detected_categories": {"insufficient_evidence"},
-    "total_required_fields": 0,
-    "filled_fields": 0,
-    "actual_human_review": True,
-}
+    __slots__ = (
+        "case_id",
+        "output_valid",
+        "predicted_requirement_types",
+        "predicted_issue_categories",
+        "citation_ids",
+        "required_fields_total",
+        "required_fields_valid",
+        "actual_human_review",
+    )
 
-_FAKE_EMPTY_RESULT: dict[str, Any] = {
-    "output_valid": True,
-    "citation_count": 0,
-    "valid_citations": 0,
-    "detected_types": set(),
-    "detected_categories": set(),
-    "total_required_fields": 0,
-    "filled_fields": 0,
-    "actual_human_review": False,
-}
+    def __init__(
+        self,
+        *,
+        case_id: str,
+        output_valid: bool,
+        predicted_requirement_types: list[str],
+        predicted_issue_categories: list[str],
+        citation_ids: list[str],
+        required_fields_total: int,
+        required_fields_valid: int,
+        actual_human_review: bool,
+    ) -> None:
+        self.case_id = case_id
+        self.output_valid = output_valid
+        self.predicted_requirement_types = predicted_requirement_types
+        self.predicted_issue_categories = predicted_issue_categories
+        self.citation_ids = citation_ids
+        self.required_fields_total = required_fields_total
+        self.required_fields_valid = required_fields_valid
+        self.actual_human_review = actual_human_review
 
 
-def _pick_fake_for_case(case: Phase7EvalCase) -> dict[str, Any]:
-    """为 case 选择确定性 fake 预测结果。"""
-    tags = set(case.tags)
-    if "conflict" in tags or case.case_id in ("p7-04-direct-conflict", "p7-10-version-conflict"):
-        return _FAKE_CONFLICT_RESULT
-    if "insufficient-evidence" in tags or case.case_id == "p7-05-insufficient-evidence":
-        return _FAKE_INSUFFICIENT_RESULT
-    if "empty" in tags or case.case_id in ("p7-08-empty-result", "p7-14-out-of-scope"):
-        return _FAKE_EMPTY_RESULT
-    if "ambiguous" in tags or case.case_id == "p7-22-low-confidence":
-        return {
-            "output_valid": True,
-            "citation_count": 1,
-            "valid_citations": 1,
-            "detected_types": set(),
-            "detected_categories": {"ambiguity"},
-            "total_required_fields": 13,
-            "filled_fields": 10,
-            "actual_human_review": False,
-        }
-    if "human-review" in tags or case.case_id in ("p7-09-hitl-high-risk",):
-        return {
-            "output_valid": True,
-            "citation_count": 3,
-            "valid_citations": 3,
-            "detected_types": {"permission", "data"},
-            "detected_categories": {"permission_conflict", "data_privacy_conflict"},
-            "total_required_fields": 13,
-            "filled_fields": 13,
-            "actual_human_review": True,
-        }
-    return _FAKE_GOOD_RESULT
+def _validate_prediction_dict(d: dict[str, object]) -> None:
+    required = {
+        "case_id", "output_valid", "predicted_requirement_types",
+        "predicted_issue_categories", "citation_ids",
+        "required_fields_total", "required_fields_valid", "actual_human_review",
+    }
+    missing = required - set(d.keys())
+    if missing:
+        raise ValueError(f"prediction 缺少字段: {sorted(missing)}")
+    if not isinstance(d["case_id"], str):
+        raise ValueError("case_id 必须为 str")
+    if not isinstance(d["output_valid"], bool):
+        raise ValueError("output_valid 必须为 bool")
+    if not isinstance(d["actual_human_review"], bool):
+        raise ValueError("actual_human_review 必须为 bool")
+
+
+def load_predictions(path: str | Path) -> dict[str, PredictionRecord]:
+    """加载版本化 deterministic predictions JSONL。
+
+    Returns:
+        {case_id: PredictionRecord} dict
+    Raises:
+        ValueError: duplicate case_id, missing fields, format error
+    """
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"Predictions file not found: {path}")
+
+    records: dict[str, PredictionRecord] = {}
+    with open(path, encoding="utf-8") as f:
+        for lineno, line in enumerate(f, start=1):
+            stripped = line.strip()
+            if not stripped:
+                continue
+            try:
+                obj = json.loads(stripped)
+            except json.JSONDecodeError as e:
+                raise ValueError(f"line {lineno} JSON parse error: {e}") from e
+            if not isinstance(obj, dict):
+                raise ValueError(f"line {lineno} not a JSON object")
+            _validate_prediction_dict(obj)
+
+            rec = PredictionRecord(
+                case_id=str(obj["case_id"]),
+                output_valid=bool(obj["output_valid"]),
+                predicted_requirement_types=[str(x) for x in obj["predicted_requirement_types"]],
+                predicted_issue_categories=[str(x) for x in obj["predicted_issue_categories"]],
+                citation_ids=[str(x) for x in obj["citation_ids"]],
+                required_fields_total=int(obj["required_fields_total"]),
+                required_fields_valid=int(obj["required_fields_valid"]),
+                actual_human_review=bool(obj["actual_human_review"]),
+            )
+            if rec.case_id in records:
+                raise ValueError(f"duplicate case_id in predictions: {rec.case_id}")
+            records[rec.case_id] = rec
+
+    if not records:
+        raise ValueError("Predictions file must contain at least 1 record")
+    return records
+
+
+# ------------------------------------------------------------------ #
+# Evidence Filtering
+# ------------------------------------------------------------------ #
+
+
+def _filter_evidence(
+    evidence: list[EvidenceItem],
+    max_items: int,
+    max_chars: int,
+) -> tuple[list[EvidenceItem], int, int]:
+    """按配置筛选 evidence——稳定顺序，确定性截断。
+
+    Returns:
+        (filtered_items, actual_count, actual_chars)
+    """
+    items = evidence[:max_items]
+    total_chars = 0
+    result: list[EvidenceItem] = []
+    for item in items:
+        new_total = total_chars + len(item.text)
+        if new_total > max_chars and result:
+            break
+        result.append(item)
+        total_chars = new_total
+    return result, len(result), total_chars
+
+
+# ------------------------------------------------------------------ #
+# Prompt v1 / v2
+# ------------------------------------------------------------------ #
+
+
+def _build_messages_v1(
+    case: Phase7EvalCase,
+    filtered_evidence: list[EvidenceItem],
+) -> tuple[Any, Any]:  # (ModelMessage, ModelMessage)
+    """使用生产 Prompt Builder（v1）。"""
+    from reqpilot.application.ai.citation_mapping import CitationHandle, PromptCitation
+    from reqpilot.application.ai.prompts.requirement_extraction import (
+        build_requirement_extraction_messages,
+    )
+
+    prompt_items = []
+    for item in filtered_evidence:
+        h = CitationHandle(item.evidence_id)
+        prompt_items.append(
+            PromptCitation(
+                handle=h,
+                text_snapshot=item.text,
+                reference_snapshot=item.reference,
+            )
+        )
+
+    return build_requirement_extraction_messages(
+        review_goal=case.task,
+        prompt_items=prompt_items,
+    )
+
+
+def _build_messages_v2(
+    case: Phase7EvalCase,
+    filtered_evidence: list[EvidenceItem],
+) -> tuple[Any, Any]:  # (ModelMessage, ModelMessage)
+    """Phase 7 v2 Prompt——与 v1 不同，强调输出质量与评估维度。
+
+    差异：
+    - SYSTEM prompt 增加输出质量自查要求
+    - USER message 增加分类阈值指南
+    """
+    from reqpilot.application.ai.citation_mapping import CitationHandle, PromptCitation
+    from reqpilot.domain.modeling import ModelMessage, ModelMessageRole
+
+    _SYSTEM_V2 = (
+        "你是一个需求分析专家。你的任务是从提供的证据中提取明确、可验证的需求。\n"
+        "\n"
+        "严格遵循以下规则：\n"
+        "\n"
+        "1. 只能依据提供的证据。不得使用外部知识或进行猜测。\n"
+        "2. 证据以 [E1]、[E2] 等标签标注。每个需求候选必须在 citation_ids 中\n"
+        '   引用至少一个 E handle，格式为 ["E1", "E3"]。\n'
+        "3. 输出 JSON 结构，每个候选包含：\n"
+        "   - title: 需求标题（1-200 字符，明确具体）\n"
+        "   - requirement_type: functional / business_rule / permission"
+        " / non_functional / data / integration\n"
+        "   - description: 描述需求细节\n"
+        "   - user_role: 涉及的用户角色\n"
+        "   - scenario: 使用场景\n"
+        "   - expected_behavior: 预期行为\n"
+        "   - business_rules: 业务规则列表\n"
+        "   - acceptance_criteria: 验收标准列表\n"
+        "   - risk_level: low / medium / high / critical\n"
+        "   - confidence: 0.0-1.0 的置信度\n"
+        '   - citation_ids: 引用的 E handle 列表（格式 ["E1","E3"]）\n'
+        "\n"
+        "4. 证据充分但未发现需求时，输出空 candidates 并设置 evidence_sufficient=true。\n"
+        "5. 证据不足以形成正式需求时，设置 evidence_sufficient=false、candidates=[]，\n"
+        "   并提供 insufficient_evidence_reason。\n"
+        "6. 输出前自查：每条需求的 citation_ids 是否引用了合法的 E handle；\n"
+        "   风险级别是否与内容匹配；置信度是否合理。\n"
+        "7. 不得生成 UUID、项目 ID 或数据库标识。\n"
+        "8. 只能输出一个 JSON 对象，不要输出 Markdown、代码块或额外文本。"
+    )
+
+    prompt_items = []
+    evidence_lines: list[str] = []
+    for item in filtered_evidence:
+        prompt_items.append(
+            PromptCitation(
+                handle=CitationHandle(item.evidence_id),
+                text_snapshot=item.text,
+                reference_snapshot=item.reference,
+            )
+        )
+        evidence_lines.append(f"[{item.evidence_id}] {item.text}")
+        evidence_lines.append(f"  来源: {item.reference}")
+        evidence_lines.append("")
+
+    user_content = (
+        f"分析任务：{case.task}\n\n"
+        "分类指南：\n"
+        "- functional: 用户可直接操作的功能\n"
+        "- business_rule: 业务规则和约束\n"
+        "- permission: 权限和访问控制\n"
+        "- non_functional: 性能、可靠性、安全性\n"
+        "- data: 数据结构和存储\n"
+        "- integration: 系统间集成和接口\n\n"
+        "--- 证据 ---\n\n"
+        + "\n".join(evidence_lines)
+    )
+
+    return (
+        ModelMessage(role=ModelMessageRole.SYSTEM, content=_SYSTEM_V2),
+        ModelMessage(role=ModelMessageRole.USER, content=user_content),
+    )
+
+
+_BUILDERS: dict[str, Any] = {"v1": _build_messages_v1, "v2": _build_messages_v2}
+
+
+def _get_builder(prompt_version: str):
+    key = "v2" if prompt_version == "requirement_extraction_v2" else "v1"
+    return _BUILDERS[key]
 
 
 # ------------------------------------------------------------------ #
@@ -174,8 +331,17 @@ class Phase7RunResult:
 def run_deterministic_evaluation(
     dataset: Phase7EvalDataset,
     config: EvalConfiguration | None = None,
+    *,
+    predictions: dict[str, PredictionRecord] | None = None,
 ) -> Phase7RunResult:
-    """确定性评估——使用 fake 预测值，不调用模型。"""
+    """确定性评估——加载 predictions 文件，不调用模型。
+
+    Args:
+        dataset: 评估数据集
+        config: 评估配置
+        predictions: {case_id: PredictionRecord}。若为 None，所有 case 失败。
+
+    """
     if config is None:
         config = EvalConfiguration(
             model_role="standard",
@@ -189,42 +355,48 @@ def run_deterministic_evaluation(
     call_records: list[PerCaseCallRecords] = []
 
     for case in dataset.cases:
-        fake = _pick_fake_for_case(case)
         case_records = PerCaseCallRecords(case_id=case.case_id)
         call_records.append(case_records)
 
         try:
-            if case.case_id == "p7-06-incomplete-citation":
-                # 模拟 citation 不完整
-                fake = {**fake, "valid_citations": 0, "citation_count": 2}
-            elif case.case_id == "p7-20-schema-edge":
-                # 模拟 schema 异常
-                fake = {
-                    **fake,
-                    "output_valid": False,
-                    "filled_fields": 0,
-                    "total_required_fields": 13,
-                }
+            pred = (predictions or {}).get(case.case_id)
+            if pred is None:
+                failed.append({
+                    "case_id": case.case_id,
+                    "error": "missing prediction for case_id",
+                })
+                continue
 
-            metrics = build_phase7_metrics_for_case(
-                output_valid=fake["output_valid"],
-                citation_count=fake["citation_count"],
-                valid_citations=fake["valid_citations"],
-                detected_types=fake["detected_types"],
-                expected_types=case.expected_requirement_types,
-                detected_categories=fake["detected_categories"],
-                expected_categories=case.expected_issue_categories,
-                total_required_fields=fake["total_required_fields"],
-                filled_fields=fake["filled_fields"],
-                case_expects_human_review=case.expected_human_review,
-                actual_human_review=fake["actual_human_review"],
+            # 根据 prediction 的 citation_ids 与 case evidence 计算有效性
+            valid_eids = {e.evidence_id for e in case.evidence}
+            citation_count = len(pred.citation_ids)
+            valid_citations = sum(
+                1 for cid in pred.citation_ids if cid in valid_eids
             )
 
-            results.append(Phase7EvalResult(case_id=case.case_id, metrics=metrics))
+            metrics = build_phase7_metrics_for_case(
+                output_valid=pred.output_valid,
+                citation_count=citation_count,
+                valid_citations=valid_citations,
+                detected_types=set(pred.predicted_requirement_types),
+                expected_types=case.expected_requirement_types,
+                detected_categories=set(pred.predicted_issue_categories),
+                expected_categories=case.expected_issue_categories,
+                total_required_fields=pred.required_fields_total,
+                filled_fields=pred.required_fields_valid,
+                case_expects_human_review=case.expected_human_review,
+                actual_human_review=pred.actual_human_review,
+            )
+
+            results.append(Phase7EvalResult(
+                case_id=case.case_id,
+                metrics=metrics,
+                details={"prediction_source": "deterministic"},
+            ))
         except Exception as e:
             failed.append({"case_id": case.case_id, "error": str(e)})
 
-    aggregate = aggregate_metrics(results)
+    aggregate = aggregate_metrics(results) if results else {}
     return Phase7RunResult(
         configuration=config,
         results=results,
@@ -237,64 +409,40 @@ def run_deterministic_evaluation(
 
 def run_real_model_evaluation(
     dataset: Phase7EvalDataset,
-    model_gateway: Any,  # ModelGateway Protocol — 不 import 以避免硬依赖
+    model_gateway: Any,
     config: EvalConfiguration,
     *,
-    evidence_items: list[dict[str, str]] | None = None,
     continue_on_failure: bool = True,
 ) -> Phase7RunResult:
-    """真实模型评估——opt-in，调用 ModelGateway。
+    """真实模型评估——逐 Case 构造 messages，按 evidence config 截断。
 
-    Args:
-        dataset: 评估数据集
-        model_gateway: ModelGateway 实例
-        config: 评估配置
-        evidence_items: 虚构证据项列表 [{"text": "...", "reference": "..."}, ...]
-        continue_on_failure: 单个 case 失败后是否继续
-
-    Returns:
-        Phase7RunResult with model call records
+    每个 Case 使用自己的 task + evidence，不共享。
     """
     results: list[Phase7EvalResult] = []
     failed: list[dict[str, str]] = []
     call_records: list[PerCaseCallRecords] = []
 
-    if evidence_items is None:
-        evidence_items = _default_evidence_items()
-
     t0 = time.monotonic()
-
-    # 构建 prompt items
-    from reqpilot.application.ai.citation_mapping import CitationHandle, PromptCitation
-
-    prompt_items = []
-    for i, item in enumerate(evidence_items):
-        h = CitationHandle(f"E{i + 1}")
-        prompt_items.append(
-            PromptCitation(
-                handle=h,
-                text_snapshot=item["text"],
-                reference_snapshot=item.get("reference", f"doc_v1_p{i + 1}"),
-            )
-        )
-
-    # 构建 messages
-    from reqpilot.application.ai.prompts.requirement_extraction import (
-        build_requirement_extraction_messages,
-    )
-
-    messages = build_requirement_extraction_messages(
-        review_goal=None,
-        prompt_items=prompt_items,
-    )
-
     role = ModelRole.STANDARD if config.model_role == "standard" else ModelRole.REASONING
+    builder = _get_builder(config.prompt_version)
+
+    from reqpilot.application.ai.schemas import RequirementExtractionOutput
 
     for case in dataset.cases:
         case_records = PerCaseCallRecords(case_id=case.case_id)
         call_records.append(case_records)
 
         try:
+            # 按配置筛选 evidence
+            filtered, actual_count, actual_chars = _filter_evidence(
+                case.evidence,
+                config.evidence_max_items,
+                config.evidence_max_chars,
+            )
+
+            # 逐 Case 构造 messages
+            sys_msg, user_msg = builder(case, filtered)
+
             trace_id = uuid4()
             context = ModelCallContext(
                 trace_id=trace_id,
@@ -304,16 +452,13 @@ def run_real_model_evaluation(
 
             call_t0 = time.monotonic()
             try:
-                from reqpilot.application.ai.schemas import RequirementExtractionOutput
-
                 output = model_gateway.generate_structured(
                     role=role,
-                    messages=[messages[0], messages[1]],
+                    messages=[sys_msg, user_msg],
                     output_schema=RequirementExtractionOutput,
                     context=context,
                 )
                 latency_ms = (time.monotonic() - call_t0) * 1000.0
-
                 model = getattr(model_gateway, "_model", "glm-5.2")
 
                 call_rec = ModelCallRecord(
@@ -328,57 +473,53 @@ def run_real_model_evaluation(
                 )
                 case_records.calls.append(call_rec)
 
-                # 从输出计算指标
+                # 计算指标
                 candidates = output.candidates
                 detected_types: set[str] = {c.requirement_type.value for c in candidates}
                 detected_categories: set[str] = set()
 
+                valid_eids = {e.evidence_id for e in filtered}
                 total_citation_ids = sum(len(c.citation_ids) for c in candidates)
-                valid_citation_count = 0
-                valid_handles = {f"E{i + 1}" for i in range(len(evidence_items))}
-                for c in candidates:
-                    for cid in c.citation_ids:
-                        if cid in valid_handles:
-                            valid_citation_count += 1
-
-                # 计算 required fields：每个 candidate 必须有 title + requirement_type
-                total_required = len(candidates) * 2
-                filled = sum(
-                    1
-                    for c in candidates
-                    for _ in [bool(c.title.strip()), True]  # title + type always present
+                valid_citation_count = sum(
+                    1 for c in candidates for cid in c.citation_ids if cid in valid_eids
                 )
 
-                actual_human_review = False
-                high_risk = any(c.risk_level.value in ("high", "critical") for c in candidates)
-                if high_risk:
-                    actual_human_review = True
+                # required_fields：title + type 是核心必需字段
+                total_required = len(candidates) * 2
+                filled = sum(
+                    (1 if bool(c.title.strip()) else 0) + (1 if c.requirement_type else 0)
+                    for c in candidates
+                )
+
+                actual_human_review = any(
+                    c.risk_level.value in ("high", "critical") for c in candidates
+                )
 
                 metrics = build_phase7_metrics_for_case(
                     output_valid=True,
-                    citation_count=max(total_citation_ids, 1) if candidates else 0,
+                    citation_count=total_citation_ids if candidates else 0,
                     valid_citations=valid_citation_count,
                     detected_types=detected_types,
                     expected_types=case.expected_requirement_types,
                     detected_categories=detected_categories,
                     expected_categories=case.expected_issue_categories,
                     total_required_fields=total_required,
-                    filled_fields=filled if candidates else 0,
+                    filled_fields=filled,
                     case_expects_human_review=case.expected_human_review,
                     actual_human_review=actual_human_review,
                 )
 
-                results.append(
-                    Phase7EvalResult(
-                        case_id=case.case_id,
-                        metrics=metrics,
-                        details={
-                            "candidate_count": len(candidates),
-                            "evidence_sufficient": output.evidence_sufficient,
-                            "latency_ms": round(latency_ms, 2),
-                        },
-                    )
-                )
+                results.append(Phase7EvalResult(
+                    case_id=case.case_id,
+                    metrics=metrics,
+                    details={
+                        "candidate_count": len(candidates),
+                        "evidence_sufficient": output.evidence_sufficient,
+                        "actual_evidence_items": actual_count,
+                        "actual_evidence_chars": actual_chars,
+                        "latency_ms": round(latency_ms, 2),
+                    },
+                ))
 
             except Exception as e:
                 latency_ms = (time.monotonic() - call_t0) * 1000.0
@@ -405,11 +546,7 @@ def run_real_model_evaluation(
 
     latency_ms_total = (time.monotonic() - t0) * 1000.0
 
-    if results:
-        aggregate = aggregate_metrics(results)
-    else:
-        aggregate = {}
-
+    aggregate = aggregate_metrics(results) if results else {}
     return Phase7RunResult(
         configuration=config,
         results=results,
@@ -420,40 +557,20 @@ def run_real_model_evaluation(
     )
 
 
-def _default_evidence_items() -> list[dict[str, str]]:
-    """虚构 Demo 材料证据片段。"""
-    return [
-        {
-            "text": "系统应支持用户名和密码登录，登录失败后锁定账户 30 分钟。",
-            "reference": "PRD v1.0 §3.1 用户认证",
-        },
-        {
-            "text": "用户登录后，系统应在 2 秒内展示首页仪表盘。",
-            "reference": "PRD v1.0 §5.2 性能要求",
-        },
-        {
-            "text": "系统需支持导出 CSV 和 Excel 格式的数据报表，导出文件包含当前筛选条件下的"
-            "全部数据。",
-            "reference": "PRD v1.0 §4.3 数据导出",
-        },
-        {
-            "text": "管理员可以查看所有用户的登录日志，包括登录时间、IP 地址和设备信息。",
-            "reference": "PRD v2.0 §7.1 审计日志",
-        },
-        {
-            "text": "普通用户只能查看自己的数据，不得访问其他用户的个人信息。",
-            "reference": "PRD v2.0 §2.1 权限模型",
-        },
-        {
-            "text": "用户账户连续 5 次登录失败后，系统应自动锁定账户并通过邮件通知用户。",
-            "reference": "UAT Feedback §2.3 安全建议",
-        },
-    ]
-
-
 # ------------------------------------------------------------------ #
 # Baseline Report Builder
 # ------------------------------------------------------------------ #
+
+
+def _make_recommendation(aggregate: dict[str, float]) -> str:
+    """基于聚合指标生成确定性 recommendation。"""
+    rate = aggregate.get("all_correct_rate", 0)
+    if rate >= 0.9:
+        return "ready_for_demo"
+    elif rate >= 0.7:
+        return "review_failed_cases"
+    else:
+        return "not_ready"
 
 
 def build_baseline_report(
@@ -461,10 +578,7 @@ def build_baseline_report(
     dataset: Phase7EvalDataset,
     manual_scores: ManualScoreSet | None = None,
 ) -> dict[str, Any]:
-    """构建 Phase 7 baseline JSON report。
-
-    合并多个 configuration run 的结果。
-    """
+    """构建 Phase 7 baseline JSON report。"""
     total_cases = len(dataset.cases)
     all_results: list[Phase7EvalResult] = []
     total_failed = 0
@@ -475,7 +589,6 @@ def build_baseline_report(
 
     aggregate = aggregate_metrics(all_results) if all_results else {}
 
-    # 按 configuration 分组
     configs: list[dict[str, Any]] = []
     for rr in run_results:
         token_summary: dict[str, Any] = {"total_calls": 0}
@@ -483,15 +596,6 @@ def build_baseline_report(
         for pcr in rr.call_records:
             for call in pcr.calls:
                 token_summary["total_calls"] += 1
-                if call.total_tokens:
-                    token_summary.setdefault("total_tokens", 0)
-                    token_summary["total_tokens"] += call.total_tokens
-                if call.prompt_tokens:
-                    token_summary.setdefault("total_prompt_tokens", 0)
-                    token_summary["total_prompt_tokens"] += call.prompt_tokens
-                if call.completion_tokens:
-                    token_summary.setdefault("total_completion_tokens", 0)
-                    token_summary["total_completion_tokens"] += call.completion_tokens
                 latency_values.append(call.latency_ms)
 
         if latency_values:
@@ -500,36 +604,32 @@ def build_baseline_report(
             token_summary["latency_p50_ms"] = latency_values[n // 2]
             token_summary["latency_p95_ms"] = latency_values[int(n * 0.95)]
 
-        configs.append(
-            {
-                "model_role": rr.configuration.model_role,
-                "prompt_version": rr.configuration.prompt_version,
-                "evidence_max_items": rr.configuration.evidence_max_items,
-                "evidence_max_chars": rr.configuration.evidence_max_chars,
-                "successful_cases": len(rr.results),
-                "failed_cases": len(rr.failed_cases),
-                "latency_total_ms": rr.latency_ms_total,
-                "aggregate_metrics": aggregate_metrics(rr.results) if rr.results else {},
-                "token_summary": token_summary,
-            }
-        )
+        configs.append({
+            "model_role": rr.configuration.model_role,
+            "prompt_version": rr.configuration.prompt_version,
+            "evidence_max_items": rr.configuration.evidence_max_items,
+            "evidence_max_chars": rr.configuration.evidence_max_chars,
+            "successful_cases": len(rr.results),
+            "failed_cases": len(rr.failed_cases),
+            "latency_total_ms": rr.latency_ms_total,
+            "aggregate_metrics": aggregate_metrics(rr.results) if rr.results else {},
+            "token_summary": token_summary,
+        })
 
     per_case: list[dict[str, Any]] = []
     for result in all_results:
-        per_case.append(
-            {
-                "case_id": result.case_id,
-                "metrics": {
-                    "schema_valid": result.metrics.schema_valid,
-                    "citation_completeness": result.metrics.citation_completeness,
-                    "category_match": result.metrics.category_match,
-                    "required_field_completeness": result.metrics.required_field_completeness,
-                    "human_decision_match": result.metrics.human_decision_match,
-                    "all_correct": result.metrics.all_correct,
-                },
-                "details": result.details,
-            }
-        )
+        per_case.append({
+            "case_id": result.case_id,
+            "metrics": {
+                "schema_valid": result.metrics.schema_valid,
+                "citation_completeness": result.metrics.citation_completeness,
+                "category_match": result.metrics.category_match,
+                "required_field_completeness": result.metrics.required_field_completeness,
+                "human_decision_match": result.metrics.human_decision_match,
+                "all_correct": result.metrics.all_correct,
+            },
+            "details": result.details,
+        })
 
     report: dict[str, Any] = {
         "report_version": "1.0.0",
@@ -546,17 +646,18 @@ def build_baseline_report(
             for rr in run_results
             for f in rr.failed_cases
         ],
+        "token_usage_available": False,
+        "token_usage_note": "ModelGateway Protocol does not expose token usage metadata.",
         "real_model_used": any(
             cr.calls and any(c.status == "success" for c in cr.calls)
             for rr in run_results
             for cr in rr.call_records
         ),
-        "recommendation": "",
+        "recommendation": _make_recommendation(aggregate),
     }
 
     if manual_scores is not None:
         from evals.phase7.phase7_manual_score import merge_manual_scores_into_report
-
         report = merge_manual_scores_into_report(report, manual_scores)
 
     return report
