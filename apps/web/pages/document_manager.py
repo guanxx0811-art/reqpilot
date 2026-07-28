@@ -104,7 +104,7 @@ def _build_doc_options(
         did = str(doc.id)
         title = doc.title
         if title_counts[title] > 1:
-            label = f"{title} · {did[:8]}"
+            label = f"{title} · {did[-8:]}"
         else:
             label = title
         options.append(did)

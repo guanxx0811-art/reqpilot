@@ -132,16 +132,16 @@ def run(client: ReqPilotApiClient | None = None) -> None:
             _create_project_form(api)
         return
 
-    with st.expander("＋ 创建新项目", expanded=False):
-        _create_project_form(api)
-
-    # 验证当前 project 仍在列表中
+    # 验证当前 project 仍在列表中（在渲染表单之前）
     current_id = st.session_state.get(_CURRENT_PROJECT_ID_KEY)
     if current_id is not None:
         pid = safe_parse_uuid(current_id)
         if pid is not None and not any(p.id == pid for p in projects):
             _clear_project_selection()
             st.warning("当前选择的项目已不存在，请重新选择。")
+
+    with st.expander("＋ 创建新项目", expanded=False):
+        _create_project_form(api)
 
     st.divider()
     st.subheader("项目列表")

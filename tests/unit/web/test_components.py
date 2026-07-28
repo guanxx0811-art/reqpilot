@@ -112,6 +112,22 @@ evidence_card(ev)
         vt = _visible_text(at) + str(at.main)
         assert "00000000-0000-0000-0000-000000000097" not in vt
 
+    def test_no_embedding_or_prompt(self):
+        at = self._at()
+        at.run()
+        vt = _visible_text(at)
+        forbidden = [
+            "embedding",
+            "prompt",
+            "processing_token",
+            "lease",
+            "generation",
+            "worker_id",
+            "checkpoint",
+        ]
+        for term in forbidden:
+            assert term not in vt.lower(), f"'{term}' should not appear in Evidence Card"
+
 
 class TestWorkflowStatus:
     def _at(self, status, review, human, code="None"):
@@ -170,6 +186,21 @@ workflow_status_badge(info)
         at.run()
         vt = _visible_text(at) + str(at.main)
         assert "00000000-0000-0000-0000-000000000099" not in vt
+
+    def test_no_internal_fields(self):
+        at = self._at("completed", "completed", "False")
+        at.run()
+        vt = _visible_text(at)
+        forbidden = [
+            "processing_token",
+            "lease",
+            "generation",
+            "worker_id",
+            "checkpoint",
+            "decision_id",
+        ]
+        for term in forbidden:
+            assert term not in vt.lower(), f"'{term}' should not appear in Workflow Status"
 
 
 class TestLoading:
