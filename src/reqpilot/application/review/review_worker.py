@@ -249,8 +249,8 @@ class ReviewWorkflowWorker:
             self._hb_failure_count += 1
             if self._hb_failure_count >= self._hb_failure_threshold:
                 self._healthy = False
-        except Exception:
-            self._hb_error = RuntimeError("Unknown heartbeat error — worker unhealthy")
+        except Exception as exc:
+            self._hb_error = exc
             self._stop_hb_event.set()
             self._healthy = False
 

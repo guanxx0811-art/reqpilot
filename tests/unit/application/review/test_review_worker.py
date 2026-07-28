@@ -233,6 +233,24 @@ class TestHeartbeat:
         assert r.outcome == WorkerCycleOutcome.NO_WORK
 
 
+class TestHeartbeatExceptionPreservation:
+    def test_original_exception_is_propagated(self):
+        wf = _FakeWfSvc()
+        rec = _FakeRecSvc()
+        claim = _claim()
+        wf._claim_result = claim
+        w = _worker(wf, rec)
+
+        class _MarkerError(Exception):
+            pass
+
+        original = _MarkerError("distinct-marker")
+        wf._renew_err = original
+        w._current_claim = claim
+        w._heartbeat_once()
+        assert w._hb_error is original
+
+
 class TestThreadSafety:
     def test_thread_non_daemon(self):
         from threading import Thread

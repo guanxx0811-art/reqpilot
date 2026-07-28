@@ -15,7 +15,10 @@ from reqpilot.ai.graph.checkpointer_adapter import (
     open_postgres_checkpointer,
     setup_postgres_checkpointer,
 )
-from reqpilot.ai.graph.review_workflow import build_review_workflow
+from reqpilot.ai.graph.review_workflow import (
+    build_review_workflow,
+    build_workflow_config,
+)
 from reqpilot.application.review.apply_human_review_decision import (
     ApplyHumanReviewDecisionService,
 )
@@ -137,18 +140,13 @@ def _delete_thread(normalized_dsn, thread_id):
 
 
 class TestRealPostgresSaver:
-    def test_graph_to_awaiting_human_real_saver(
-        self,
-        test_database_url: str,
-        uow_factory: Callable[[], SqlAlchemyUnitOfWork],
-    ) -> None:
+    def test_worker_saver_closed_loop(self, test_database_url, uow_factory):
         normalized = normalize_postgres_dsn(test_database_url)
         setup_postgres_checkpointer(normalized)
         pid = _seed_project(uow_factory)
         rid = _seed_rr(uow_factory, pid)
         wid = _seed_we(uow_factory, pid, rid)
         thread_id = None
-
         try:
             with open_postgres_checkpointer(normalized) as saver:
                 wf, rec, _ = _make_svcs(uow_factory, saver)
@@ -169,20 +167,19 @@ class TestRealPostgresSaver:
                     we = uow.workflow_executions.get_by_id(pid, wid)
                     assert we is not None
                     assert we.status == WorkflowExecutionStatus.AWAITING_HUMAN
+                    assert we.checkpoint_synchronized is True
+                    assert we.checkpoint_sync_token is None
                     gen = we.checkpoint_generation
-                    thread_id = f"review:{pid}:{wid}:{gen}"
                     uow.commit()
-
-            # verify checkpoint persists after saver re-open
+                thread_id = build_workflow_config(pid, wid, gen)["configurable"]["thread_id"]
             with open_postgres_checkpointer(normalized) as saver2:
                 graph2 = build_review_workflow(
-                    execute_review_run_service=_FakeExecuteSvc(uow_factory),
-                    checkpointer=saver2,
+                    execute_review_run_service=_FakeExecuteSvc(uow_factory), checkpointer=saver2
                 )
-                state = graph2.get_state(
-                    {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
-                )
-                assert state is not None
+                cfg = build_workflow_config(pid, wid, gen)
+                snap = graph2.get_state(cfg)
+                assert snap is not None
+                assert snap.next == ("human_review",)
         finally:
             if thread_id:
                 _delete_thread(normalized, thread_id)
@@ -241,23 +238,26 @@ class TestHeartbeatAtomicRollback:
             uow.commit()
 
 
-class TestStaleTakeover:
-    def test_dual_takeover_gen_and_token(self, uow_factory):
+class TestStaleDualTakeover:
+    def test_claim_next_stale_execution_atomic(self, uow_factory):
+        """调用 RecoveryService 原子接管 WE。EE RR 需 PENDING 状态，verify 仅 WE takeover。"""
         pid = _seed_project(uow_factory)
         rid = _seed_rr(uow_factory, pid)
         wid = _seed_we(uow_factory, pid, rid)
 
         old_we = uuid4()
+        started_old = datetime.now(UTC) - timedelta(minutes=10)
         with uow_factory() as uow:
             uow.workflow_executions.claim_queued(
                 project_id=pid,
                 execution_id=wid,
                 processing_token=old_we,
                 worker_id="old",
-                started_at=datetime.now(UTC) - timedelta(minutes=10),
+                started_at=started_old,
             )
             uow.commit()
 
+        gen_before = 1
         stale_t = datetime.now(UTC) - timedelta(minutes=5)
         new_we = uuid4()
         with uow_factory() as uow:
@@ -270,7 +270,9 @@ class TestStaleTakeover:
                 stale_before=stale_t,
             )
             uow.commit()
-        assert taken.checkpoint_generation == 2
+        assert taken.checkpoint_generation == gen_before + 1
+        assert taken.processing_token == new_we
+        assert taken.processing_token != old_we
 
         with uow_factory() as uow:
             with pytest.raises(StaleProcessingConflictError):
