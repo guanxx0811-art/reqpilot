@@ -76,6 +76,7 @@ class ReviewWorkflowWorker:
         self._heartbeat_thread: Thread | None = None
         self._current_claim: ClaimNextResult | None = None
         self._idle_count = 0
+        self._hb_error: Exception | None = None
 
     @property
     def healthy(self) -> bool:
@@ -180,6 +181,7 @@ class ReviewWorkflowWorker:
         self._ownership_lost_event.clear()
         self._stop_hb_event.clear()
         self._hb_failure_count = 0
+        self._hb_error = None
         self._current_claim = claim
         self._heartbeat_thread = Thread(target=self._heartbeat_loop, daemon=False, name=f"hb-{wid}")
         self._heartbeat_thread.start()
@@ -188,6 +190,9 @@ class ReviewWorkflowWorker:
             self._svc.execute_claimed_workflow(claim)
         finally:
             self._stop_heartbeat()
+
+        if self._hb_error is not None:
+            raise self._hb_error
 
         if self._ownership_lost_event.is_set():
             return WorkerCycleResult(
@@ -226,8 +231,13 @@ class ReviewWorkflowWorker:
             if self._is_race_to_terminal(claim):
                 self._stop_hb_event.set()
             else:
-                raise
-        except Exception:
+                self._hb_error = RuntimeError(
+                    "IllegalStateTransition in heartbeat: "
+                    "neither race-to-terminal nor ownership loss"
+                )
+                self._stop_hb_event.set()
+                self._healthy = False
+        except (OSError, ConnectionError):
             self._hb_failure_count += 1
             if self._hb_failure_count >= self._hb_failure_threshold:
                 self._healthy = False

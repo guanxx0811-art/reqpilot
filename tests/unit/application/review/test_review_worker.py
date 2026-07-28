@@ -219,7 +219,7 @@ class TestHeartbeat:
 
     def test_transient_threshold_unhealthy(self):
         wf = _FakeWfSvc()
-        wf._renew_err = RuntimeError("db")
+        wf._renew_err = ConnectionError("db")
         w = _worker(wf)
         w._current_claim = _claim()
         for _ in range(3):
