@@ -6,7 +6,13 @@ from uuid import UUID
 
 import streamlit as st
 
-from apps.web.api_client import ApiError, ConnectionError, ReqPilotApiClient, UnexpectedResponse
+from apps.web.api_client import (
+    ApiError,
+    ConnectionError,
+    ProjectInfo,
+    ReqPilotApiClient,
+    UnexpectedResponse,
+)
 from apps.web.components.loading_states import (
     show_empty,
     show_error_safe,
@@ -184,6 +190,13 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         st.caption(f"状态：{info.get('status', '—')}　|　ID：{current_id[:8]}…")
 
 
+def perform_create_project(
+    api: ReqPilotApiClient, name: str, description: str | None
+) -> ProjectInfo:
+    """调用 API 创建 Project，异常原样传播。"""
+    return api.create_project(name, description)
+
+
 def _create_project_form(api: ReqPilotApiClient) -> None:
     with st.form("create_project_form", clear_on_submit=True):
         name = st.text_input("项目名称", placeholder="输入项目名称")
@@ -192,8 +205,8 @@ def _create_project_form(api: ReqPilotApiClient) -> None:
         if submitted and name.strip():
             with show_loading("创建项目中…"):
                 try:
-                    new_project = api.create_project(
-                        name=name.strip(), description=description.strip() or None
+                    new_project = perform_create_project(
+                        api, name=name.strip(), description=description.strip() or None
                     )
                 except ConnectionError as e:
                     show_error_safe(e.http_status, e.safe_message)
@@ -204,7 +217,6 @@ def _create_project_form(api: ReqPilotApiClient) -> None:
                 except ApiError as e:
                     show_error_safe(e.http_status, e.safe_message)
                     return
-            # 创建成功 —— 不在此处刷新列表，由 rerun 后正常加载
             _flash(f"项目「{new_project.name}」创建成功")
             st.rerun()
 

@@ -1,14 +1,19 @@
-"""Phase 6-I1 Document Manager 真实性测试。"""
+"""Phase 6-I1 Document Manager 测试。
+
+所有写操作测试调用 production handler，不复刻编排逻辑。
+"""
 
 from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 from uuid import UUID
 
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 from apps.web.api_client import (
     ApiError,
+    ConnectionError,
     DocumentInfo,
     IngestionVersionInfo,
     ReqPilotApiClient,
@@ -26,6 +31,9 @@ def _ss(at, key):
         return at.session_state[key]
     except KeyError:
         return None
+
+
+# ═══════════════════════  重复标题  ═══════════════════════
 
 
 class TestDuplicateTitles:
@@ -114,8 +122,11 @@ class TestDuplicateTitles:
             assert did[-8:] in labels[did]
 
 
-class TestCreateDocument:
-    def test_mock_params(self):
+# ═══════════════════════  production action  ═══════════════════════
+
+
+class TestPerformCreateDocument:
+    def test_calls_api(self):
         from apps.web.pages.document_manager import perform_create_document
 
         mock_api = MagicMock(spec=ReqPilotApiClient)
@@ -133,8 +144,8 @@ class TestCreateDocument:
         assert isinstance(result, DocumentInfo)
 
 
-class TestUpload:
-    def test_mock_params(self):
+class TestPerformUpload:
+    def test_calls_api(self):
         from apps.web.pages.document_manager import perform_upload_version
 
         mock_api = MagicMock(spec=ReqPilotApiClient)
@@ -152,35 +163,13 @@ class TestUpload:
             index_status="pending",
             created_at="t",
         )
-        result = perform_upload_version(mock_api, _PID, _DID2, "req.pdf", b"file-data")
-        mock_api.upload_version.assert_called_once_with(_PID, _DID2, "req.pdf", b"file-data")
-        assert isinstance(result, IngestionVersionInfo)
-
-    def test_second_duplicate_uuid_passed(self):
-        from apps.web.pages.document_manager import perform_upload_version
-
-        mock_api = MagicMock(spec=ReqPilotApiClient)
-        mock_api.upload_version.return_value = IngestionVersionInfo(
-            id=_DID1,
-            project_id=_PID,
-            document_id=_DID2,
-            version_number=1,
-            filename="f.pdf",
-            document_type="pdf",
-            source_kind="file",
-            content_hash=None,
-            storage_path=None,
-            parse_status="pending",
-            index_status="pending",
-            created_at="t",
-        )
-        perform_upload_version(mock_api, _PID, _DID2, "f.pdf", b"data")
-        call_args = mock_api.upload_version.call_args
-        assert call_args[0][1] == _DID2
+        result = perform_upload_version(mock_api, _PID, _DID2, "req.pdf", b"data")
+        mock_api.upload_version.assert_called_once_with(_PID, _DID2, "req.pdf", b"data")
+        assert result.document_id == _DID2
 
 
-class TestPaste:
-    def test_mock_params(self):
+class TestPerformPaste:
+    def test_calls_api(self):
         from apps.web.pages.document_manager import perform_paste_version
 
         mock_api = MagicMock(spec=ReqPilotApiClient)
@@ -200,108 +189,185 @@ class TestPaste:
         )
         result = perform_paste_version(mock_api, _PID, _DID2, "requirement text")
         mock_api.paste_version.assert_called_once_with(_PID, _DID2, "requirement text")
-        assert isinstance(result, IngestionVersionInfo)
+        assert result.document_id == _DID2
 
 
-class TestUploadBranch:
-    def test_success_sets_flash_and_rerun(self):
-        import streamlit as st
+# ═══════════════════════  production 上传提交编排  ═══════════════════════
 
-        from apps.web.pages.document_manager import _consume_flash, _flash, perform_upload_version
 
+_UPLOAD_RESULT = IngestionVersionInfo(
+    id=_DID1,
+    project_id=_PID,
+    document_id=_DID2,
+    version_number=2,
+    filename="f.pdf",
+    document_type="pdf",
+    source_kind="file",
+    content_hash=None,
+    storage_path=None,
+    parse_status="pending",
+    index_status="indexing",
+    created_at="t",
+)
+
+
+class TestProcessUploadSubmission:
+    def _make_api(self):
         mock_api = MagicMock(spec=ReqPilotApiClient)
-        mock_api.upload_version.return_value = IngestionVersionInfo(
-            id=_DID1,
-            project_id=_PID,
-            document_id=_DID2,
-            version_number=2,
-            filename="f.pdf",
-            document_type="pdf",
-            source_kind="file",
-            content_hash=None,
-            storage_path=None,
-            parse_status="pending",
-            index_status="indexing",
-            created_at="t",
+        mock_api.upload_version.return_value = _UPLOAD_RESULT
+        return mock_api
+
+    def test_success_returns_true_rerun_called(self):
+        from apps.web.pages.document_manager import _process_upload_submission
+
+        mock_api = self._make_api()
+        mock_rerun = MagicMock()
+        st.session_state["upload_submitted"] = False
+
+        result = _process_upload_submission(
+            mock_api, _PID, _DID2, "f.pdf", b"data", rerun=mock_rerun
         )
-        st.session_state["upload_submitted"] = True
-        with patch("apps.web.pages.document_manager.st.rerun") as mock_rerun:
-            result = perform_upload_version(mock_api, _PID, _DID2, "f.pdf", b"data")
-            _flash(
-                f"上传成功（版本 {result.version_number}），解析状态：pending，"
-                f"索引状态：indexing（来自本次上传响应）"
-            )
-            st.session_state["upload_submitted"] = False
-            mock_rerun()
-        mock_api.upload_version.assert_called_once()
+
+        assert result is True
+        mock_api.upload_version.assert_called_once_with(_PID, _DID2, "f.pdf", b"data")
         mock_rerun.assert_called_once()
         assert st.session_state.get("upload_submitted") is False
-        _consume_flash()
 
-    def test_api_error_no_rerun_lock_false(self):
-        import streamlit as st
+    def test_success_flash_contains_version_and_status(self):
+        from apps.web.pages.document_manager import _process_upload_submission
 
-        from apps.web.pages.document_manager import perform_upload_version
+        mock_api = self._make_api()
+        mock_rerun = MagicMock()
+        st.session_state.pop("_flash_message", None)
+
+        _process_upload_submission(mock_api, _PID, _DID2, "f.pdf", b"data", rerun=mock_rerun)
+
+        flash = st.session_state.get("_flash_message")
+        assert flash is not None
+        kind, text = flash
+        assert kind == "success"
+        assert "版本 2" in text
+        assert "索引中" in text  # _index_status_label("indexing")
+        assert "来自本次上传响应" in text
+
+    def test_api_error_returns_false_no_rerun(self):
+        from apps.web.pages.document_manager import _process_upload_submission
 
         mock_api = MagicMock(spec=ReqPilotApiClient)
         mock_api.upload_version.side_effect = ApiError(422, "bad")
-        st.session_state["upload_submitted"] = True
-        with patch("apps.web.pages.document_manager.st.rerun") as mock_rerun:
-            try:
-                perform_upload_version(mock_api, _PID, _DID2, "f.pdf", b"data")
-            except ApiError:
-                st.session_state["upload_submitted"] = False
+        mock_rerun = MagicMock()
+        st.session_state.pop("_flash_message", None)
+
+        result = _process_upload_submission(
+            mock_api, _PID, _DID2, "f.pdf", b"data", rerun=mock_rerun
+        )
+
+        assert result is False
+        mock_api.upload_version.assert_called_once()
         mock_rerun.assert_not_called()
         assert st.session_state.get("upload_submitted") is False
+        assert "_flash_message" not in st.session_state
 
-    def test_unexpected_no_rerun_lock_false(self):
-        import streamlit as st
-
-        from apps.web.pages.document_manager import perform_upload_version
+    def test_unexpected_response_returns_false(self):
+        from apps.web.pages.document_manager import _process_upload_submission
 
         mock_api = MagicMock(spec=ReqPilotApiClient)
         mock_api.upload_version.side_effect = UnexpectedResponse("bad")
-        st.session_state["upload_submitted"] = True
-        with patch("apps.web.pages.document_manager.st.rerun") as mock_rerun:
-            try:
-                perform_upload_version(mock_api, _PID, _DID2, "f.pdf", b"data")
-            except UnexpectedResponse:
-                st.session_state["upload_submitted"] = False
+        mock_rerun = MagicMock()
+        st.session_state.pop("_flash_message", None)
+
+        result = _process_upload_submission(
+            mock_api, _PID, _DID2, "f.pdf", b"data", rerun=mock_rerun
+        )
+
+        assert result is False
         mock_rerun.assert_not_called()
         assert st.session_state.get("upload_submitted") is False
+        assert "_flash_message" not in st.session_state
+
+    def test_connection_error_returns_false(self):
+        from apps.web.pages.document_manager import _process_upload_submission
+
+        mock_api = MagicMock(spec=ReqPilotApiClient)
+        mock_api.upload_version.side_effect = ConnectionError("down")
+        mock_rerun = MagicMock()
+        st.session_state.pop("_flash_message", None)
+
+        result = _process_upload_submission(
+            mock_api, _PID, _DID2, "f.pdf", b"data", rerun=mock_rerun
+        )
+
+        assert result is False
+        mock_rerun.assert_not_called()
+        assert st.session_state.get("upload_submitted") is False
+        assert "_flash_message" not in st.session_state
 
 
-class TestFlashDisplay:
-    def test_success_calls_st_success(self):
-        import streamlit as st
+# ═══════════════════════  production 粘贴提交编排  ═══════════════════════
 
-        from apps.web.pages.document_manager import _consume_flash, _flash
-
-        with patch.object(st, "success") as mock_s:
-            _flash("创建成功")
-            _consume_flash()
-        mock_s.assert_called_once_with("创建成功")
-
-    def test_second_consume_noop(self):
-        import streamlit as st
-
-        from apps.web.pages.document_manager import _consume_flash, _flash
-
-        _flash("msg")
-        _consume_flash()
-        with patch.object(st, "success") as mock:
-            _consume_flash()
-        mock.assert_not_called()
+_PASTE_RESULT = IngestionVersionInfo(
+    id=_DID1,
+    project_id=_PID,
+    document_id=_DID2,
+    version_number=1,
+    filename=None,
+    document_type="pasted",
+    source_kind="pasted_text",
+    content_hash=None,
+    storage_path=None,
+    parse_status="pending",
+    index_status="indexing",
+    created_at="t",
+)
 
 
-class TestLoadingPaths:
+class TestProcessPasteSubmission:
+    def test_success_returns_true_rerun_called(self):
+        from apps.web.pages.document_manager import _process_paste_submission
+
+        mock_api = MagicMock(spec=ReqPilotApiClient)
+        mock_api.paste_version.return_value = _PASTE_RESULT
+        mock_rerun = MagicMock()
+        st.session_state.pop("_flash_message", None)
+
+        result = _process_paste_submission(
+            mock_api, _PID, _DID2, "requirement text", rerun=mock_rerun
+        )
+
+        assert result is True
+        mock_api.paste_version.assert_called_once_with(_PID, _DID2, "requirement text")
+        mock_rerun.assert_called_once()
+
+        flash = st.session_state.get("_flash_message")
+        assert flash is not None
+        _kind, text = flash
+        assert "版本 1" in text
+        assert "索引中" in text  # _index_status_label("indexing")
+
+    def test_api_error_returns_false_no_rerun(self):
+        from apps.web.pages.document_manager import _process_paste_submission
+
+        mock_api = MagicMock(spec=ReqPilotApiClient)
+        mock_api.paste_version.side_effect = ApiError(422, "bad")
+        mock_rerun = MagicMock()
+        st.session_state.pop("_flash_message", None)
+
+        result = _process_paste_submission(mock_api, _PID, _DID2, "text", rerun=mock_rerun)
+
+        assert result is False
+        mock_rerun.assert_not_called()
+        assert "_flash_message" not in st.session_state
+
+
+# ═══════════════════════  loading 路径  ═══════════════════════
+
+
+class TestLoading:
     def test_list_documents_uses_loading(self):
         from apps.web.pages.document_manager import run
 
         mock_api = MagicMock(spec=ReqPilotApiClient)
         mock_api.list_documents.return_value = []
-        import streamlit as st
-
         st.session_state["_reqpilot_api_client"] = mock_api
         st.session_state["current_project_id"] = str(_PID)
         messages: list[str] = []
@@ -340,6 +406,9 @@ class TestLoadingPaths:
         with patch("apps.web.pages.document_manager.show_loading", _Rec):
             _show_versions(mock_api, _PID, _DID1, "Test")
         assert "加载版本列表…" in messages
+
+
+# ═══════════════════════  AppTest 页面  ═══════════════════════
 
 
 class TestDocumentManagerPage:

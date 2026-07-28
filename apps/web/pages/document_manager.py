@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from uuid import UUID
 
 import streamlit as st
@@ -200,7 +201,9 @@ def _create_document_form(api: ReqPilotApiClient, project_id: UUID) -> None:
         if submitted and title.strip():
             with show_loading("创建文档中…"):
                 try:
-                    new_doc = api.create_document(project_id, title.strip(), desc.strip() or None)
+                    new_doc = perform_create_document(
+                        api, project_id, title.strip(), desc.strip() or None
+                    )
                 except ConnectionError as e:
                     show_error_safe(e.http_status, e.safe_message)
                     return
@@ -237,30 +240,51 @@ def _upload_form(
         st.caption(f"文件：{uploaded.name}（{len(uploaded.getvalue())} 字节）")
         submit_disabled = bool(st.session_state.get("upload_submitted", False))
         if st.button("上传并解析", key="upload_btn", disabled=submit_disabled):
-            st.session_state["upload_submitted"] = True
-            success = False
-            try:
-                with show_loading("上传并解析中…"):
-                    result = api.upload_version(
-                        project_id, selected_doc_id, uploaded.name, uploaded.getvalue()
-                    )
-                _flash(
-                    f"上传成功（版本 {result.version_number}），"
-                    f"解析状态：{_parse_status_label(result.parse_status)}，"
-                    f"索引状态：{_index_status_label(result.index_status)}"
-                    "（来自本次上传响应）"
-                )
-                success = True
-            except ConnectionError as e:
-                show_error_safe(e.http_status, e.safe_message)
-            except UnexpectedResponse as e:
-                show_unexpected_error(e.safe_message)
-            except ApiError as e:
-                show_error_safe(e.http_status, e.safe_message)
-            finally:
-                st.session_state["upload_submitted"] = False
-            if success:
-                st.rerun()
+            _process_upload_submission(
+                api,
+                project_id,
+                selected_doc_id,
+                uploaded.name,
+                uploaded.getvalue(),
+                rerun=st.rerun,
+            )
+
+
+def _process_upload_submission(
+    api: ReqPilotApiClient,
+    project_id: UUID,
+    document_id: UUID,
+    filename: str,
+    data: bytes,
+    *,
+    rerun: Any | None = None,
+) -> bool:
+    """Production 上传提交编排。rerun 仅在生产成功时调用；测试注入 Mock。"""
+    if rerun is None:
+        rerun = st.rerun
+    st.session_state["upload_submitted"] = True
+    success = False
+    try:
+        with show_loading("上传并解析中…"):
+            result = perform_upload_version(api, project_id, document_id, filename, data)
+        _flash(
+            f"上传成功（版本 {result.version_number}），"
+            f"解析状态：{_parse_status_label(result.parse_status)}，"
+            f"索引状态：{_index_status_label(result.index_status)}"
+            "（来自本次上传响应）"
+        )
+        success = True
+    except ConnectionError as e:
+        show_error_safe(e.http_status, e.safe_message)
+    except UnexpectedResponse as e:
+        show_unexpected_error(e.safe_message)
+    except ApiError as e:
+        show_error_safe(e.http_status, e.safe_message)
+    finally:
+        st.session_state["upload_submitted"] = False
+    if success:
+        rerun()
+    return success
 
 
 def _paste_form(
@@ -285,25 +309,48 @@ def _paste_form(
         pasted_text = st.text_area("粘贴文本内容", placeholder="在此粘贴文档文本…", height=200)
         submitted = st.form_submit_button("提交文本", disabled=not pasted_text.strip())
         if submitted and pasted_text.strip() and selected_doc_id:
-            with show_loading("提交文本中…"):
-                try:
-                    result = api.paste_version(project_id, selected_doc_id, pasted_text)
-                except ConnectionError as e:
-                    show_error_safe(e.http_status, e.safe_message)
-                    return
-                except UnexpectedResponse as e:
-                    show_unexpected_error(e.safe_message)
-                    return
-                except ApiError as e:
-                    show_error_safe(e.http_status, e.safe_message)
-                    return
-            _flash(
-                f"文本提交成功（版本 {result.version_number}），"
-                f"解析状态：{_parse_status_label(result.parse_status)}，"
-                f"索引状态：{_index_status_label(result.index_status)}"
-                "（来自本次提交响应）"
+            _process_paste_submission(
+                api,
+                project_id,
+                selected_doc_id,
+                pasted_text,
+                rerun=st.rerun,
             )
-            st.rerun()
+
+
+def _process_paste_submission(
+    api: ReqPilotApiClient,
+    project_id: UUID,
+    document_id: UUID,
+    text: str,
+    *,
+    rerun: Any | None = None,
+) -> bool:
+    """Production 粘贴提交编排。rerun 仅在生产成功时调用；测试注入 Mock。"""
+    if rerun is None:
+        rerun = st.rerun
+    success = False
+    try:
+        with show_loading("提交文本中…"):
+            result = perform_paste_version(api, project_id, document_id, text)
+        _flash(
+            f"文本提交成功（版本 {result.version_number}），"
+            f"解析状态：{_parse_status_label(result.parse_status)}，"
+            f"索引状态：{_index_status_label(result.index_status)}"
+            "（来自本次提交响应）"
+        )
+        success = True
+    except ConnectionError as e:
+        show_error_safe(e.http_status, e.safe_message)
+    except UnexpectedResponse as e:
+        show_unexpected_error(e.safe_message)
+    except ApiError as e:
+        show_error_safe(e.http_status, e.safe_message)
+    finally:
+        pass
+    if success:
+        rerun()
+    return success
 
 
 def _show_versions(
