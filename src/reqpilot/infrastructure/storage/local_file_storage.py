@@ -148,7 +148,10 @@ class LocalFileStorage:
         except OSError as exc:
             raise StorageWriteFailedError("创建存储目录失败") from exc
 
-        tmp = target.parent / f".{target.name}.{os.getpid()}.{uuid4().hex}.tmp"
+        # Short tmp name to stay within Windows MAX_PATH (260 chars).
+        # Full target path can be ~200+ chars with UUID components; the
+        # previous format (.name.pid.uuid_hex.tmp) pushed past the limit.
+        tmp = target.parent / f".tmp.{os.getpid()}.{uuid4().hex[:12]}"
         try:
             try:
                 with open(tmp, "wb") as f:
