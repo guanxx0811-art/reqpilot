@@ -10,9 +10,8 @@ from fastapi import APIRouter, HTTPException
 
 router = APIRouter(prefix="/evaluations", tags=["evaluations"])
 
-_BASELINE_PATH = (
-    Path(__file__).resolve().parents[4] / "evals" / "phase7" / "phase7_baseline_report.json"
-)
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+_BASELINE_PATH = _REPOSITORY_ROOT / "evals" / "phase7" / "phase7_baseline_report.json"
 
 
 def _load_baseline() -> dict[str, Any]:

@@ -639,16 +639,136 @@ run()
         at.run()
         assert not at.exception
 
-    @pytest.mark.skip(reason="Phase 8: 页面已激活需要 HTTP API，由 API-level test 覆盖")
-    def test_page_no_longer_backend_blocked(self):
-        pass
+    def test_empty_list_with_fake_client(self):
+        from unittest.mock import patch
+
+        import streamlit as st
+
+        from apps.web.api_client import ReqPilotApiClient
+        from apps.web.pages.requirement_registry import run
+
+        fake = MagicMock(spec=ReqPilotApiClient)
+        fake.list_requirements.return_value = []
+        st.session_state["current_project_id"] = str(_PID)
+        st.session_state.pop("current_requirement_id", None)
+        with (
+            patch.object(st, "header"),
+            patch.object(st, "caption"),
+            patch.object(st, "selectbox", return_value="全部"),
+            patch.object(st, "columns", return_value=[MagicMock(), MagicMock()]),
+            patch.object(st, "info"),
+        ):
+            run(client=fake)
+        fake.list_requirements.assert_called_once()
+        assert st.session_state.get("current_requirement_id") is None
+
+    def test_non_empty_list_with_fake_client(self):
+        from unittest.mock import patch
+
+        import streamlit as st
+
+        from apps.web.api_client import ReqPilotApiClient, RequirementSummaryInfo
+
+        fake = MagicMock(spec=ReqPilotApiClient)
+        summary = RequirementSummaryInfo(
+            id=_RID,
+            project_id=_PID,
+            origin_key="REQ-001",
+            status="draft",
+            requirement_type="functional",
+            title="登录",
+            risk_level="medium",
+            current_version=1,
+            created_at="t",
+        )
+        fake.list_requirements.return_value = [summary]
+        st.session_state["current_project_id"] = str(_PID)
+        st.session_state.pop("current_requirement_id", None)
+        from apps.web.pages.requirement_registry import run
+
+        with (
+            patch.object(st, "header"),
+            patch.object(st, "caption"),
+            patch.object(st, "selectbox", return_value="全部"),
+            patch.object(st, "columns", return_value=[MagicMock(), MagicMock()]),
+            patch.object(st, "container", return_value=MagicMock()),
+            patch.object(st, "button", return_value=False),
+        ):
+            run(client=fake)
+        fake.list_requirements.assert_called_once()
 
 
 class TestEvaluationPage:
-    @pytest.mark.skip(reason="Phase 8: 页面已激活需要 HTTP API，由 API-level test 覆盖")
-    def test_page_no_project(self):
-        pass
+    def test_baseline_with_fake_client(self):
+        from unittest.mock import patch
 
-    @pytest.mark.skip(reason="Phase 8: 页面已激活需要 HTTP API，由 API-level test 覆盖")
-    def test_page_no_longer_backend_blocked(self):
-        pass
+        import streamlit as st
+
+        from apps.web.api_client import (
+            EvalMetricSet,
+            EvaluationBaselineInfo,
+            ReqPilotApiClient,
+        )
+
+        metrics = EvalMetricSet(
+            all_correct_rate=0.9,
+            avg_citation_completeness=0.95,
+            avg_field_completeness=0.95,
+            category_match_rate=0.95,
+            human_decision_match_rate=1.0,
+            schema_valid_rate=0.95,
+        )
+        baseline = EvaluationBaselineInfo(
+            dataset_version="1.0.0",
+            generated_at="t",
+            total_cases=22,
+            executed_cases=22,
+            failed_cases=0,
+            real_model_used=False,
+            token_usage_available=False,
+            token_usage_note="not available",
+            recommendation="ready_for_demo",
+            aggregate_metrics=metrics,
+            configurations=(),
+            per_case_results=(),
+            errors=(),
+        )
+        fake = MagicMock(spec=ReqPilotApiClient)
+        fake.get_phase7_baseline.return_value = baseline
+        st.session_state["current_project_id"] = str(_PID)
+        from apps.web.pages.evaluation_dashboard import run
+
+        with (
+            patch.object(st, "header"),
+            patch.object(st, "caption"),
+            patch.object(st, "subheader"),
+            patch.object(st, "info"),
+            patch.object(st, "columns", return_value=[MagicMock() for _ in range(4)]),
+            patch.object(st, "metric"),
+            patch.object(st, "dataframe"),
+            patch.object(st, "expander", return_value=MagicMock()),
+        ):
+            run(client=fake)
+        fake.get_phase7_baseline.assert_called_once()
+
+    def test_service_unavailable_with_fake_client(self):
+        from unittest.mock import patch
+
+        import streamlit as st
+
+        from apps.web.api_client import ApiError, ReqPilotApiClient
+
+        fake = MagicMock(spec=ReqPilotApiClient)
+        fake.get_phase7_baseline.side_effect = ApiError(
+            http_status=503, safe_message="Phase 7 baseline report 不可用"
+        )
+        st.session_state["current_project_id"] = str(_PID)
+        from apps.web.pages.evaluation_dashboard import run
+
+        with (
+            patch.object(st, "header"),
+            patch.object(st, "caption"),
+            patch.object(st, "error"),
+        ):
+            run(client=fake)
+        fake.get_phase7_baseline.assert_called_once()

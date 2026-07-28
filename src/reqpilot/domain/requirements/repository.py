@@ -32,9 +32,18 @@ class RequirementRepository(Protocol):
         ...
 
     def list_by_project(
-        self, project_id: UUID, limit: int = 50, offset: int = 0
+        self,
+        project_id: UUID,
+        limit: int = 50,
+        offset: int = 0,
+        requirement_type: str | None = None,
+        status: str | None = None,
     ) -> list[Requirement]:
-        """按 project_id 列表。"""
+        """按 project_id 列表，支持 requirement_type / status 过滤。
+
+        requirement_type 按当前版本过滤；status 按 Requirement 自身状态过滤。
+        过滤在分页前执行。
+        """
         ...
 
     def append_version(self, requirement_version: RequirementVersion) -> RequirementVersion:

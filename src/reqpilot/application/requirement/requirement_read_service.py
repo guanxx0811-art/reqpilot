@@ -90,12 +90,14 @@ class RequirementReadService:
 
     def __init__(
         self,
+        project_repo: Any,
         requirement_repo: Any,
         evidence_repo: Any,
         issue_repo: Any,
         decision_repo: Any,
         action_item_repo: Any,
     ) -> None:
+        self._project_repo = project_repo
         self._requirement_repo = requirement_repo
         self._evidence_repo = evidence_repo
         self._issue_repo = issue_repo
@@ -110,19 +112,21 @@ class RequirementReadService:
         limit: int = 50,
         offset: int = 0,
     ) -> list[RequirementSummary]:
+        # Project 存在性校验
+        project = self._project_repo.get_by_id(project_id)
+        if project is None:
+            raise NotFoundError(f"Project {project_id} 不存在")
+
         requirements = self._requirement_repo.list_by_project(
-            project_id, limit=limit, offset=offset
+            project_id,
+            limit=limit,
+            offset=offset,
+            requirement_type=requirement_type,
+            status=status,
         )
         summaries: list[RequirementSummary] = []
         for req in requirements:
             version = self._requirement_repo.get_current_version(project_id, req.id)
-            # 应用层过滤
-            if requirement_type and (
-                version is None or version.requirement_type.value != requirement_type
-            ):
-                continue
-            if status and req.status.value != status:
-                continue
             summaries.append(
                 RequirementSummary(
                     id=req.id,
@@ -139,6 +143,11 @@ class RequirementReadService:
         return summaries
 
     def get_requirement_detail(self, project_id: UUID, requirement_id: UUID) -> RequirementDetail:
+        # Project 存在性校验
+        project = self._project_repo.get_by_id(project_id)
+        if project is None:
+            raise NotFoundError(f"Project {project_id} 不存在")
+
         req = self._requirement_repo.get_by_id(project_id, requirement_id)
         if req is None:
             raise NotFoundError(f"Requirement {requirement_id} 不存在")

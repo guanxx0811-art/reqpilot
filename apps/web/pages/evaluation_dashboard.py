@@ -16,6 +16,7 @@ from apps.web.api_client import (
     EvalConfiguration,
     EvalMetricSet,
     EvaluationBaselineInfo,
+    EvaluationErrorInfo,
     ReqPilotApiClient,
     UnexpectedResponse,
 )
@@ -128,12 +129,12 @@ def _render_case_table(cases: tuple[EvalCaseResult, ...]) -> None:
     )
 
 
-def _render_errors(errors: tuple[str, ...]) -> None:
+def _render_errors(errors: tuple[EvaluationErrorInfo, ...]) -> None:
     """渲染错误列表。"""
     if errors:
         st.subheader("Errors")
-        for i, err in enumerate(errors):
-            st.error(f"Error {i + 1}: {err}")
+        for err in errors:
+            st.error(f"Case `{err.case_id}`: {err.error}")
 
 
 def run(client: ReqPilotApiClient | None = None) -> None:

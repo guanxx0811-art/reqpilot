@@ -116,6 +116,21 @@ class TestGetPhase7Baseline:
             response = client.get("/evaluations/phase7/baseline")
             assert response.status_code == 500
 
+    def test_real_path_smoke(self):
+        """使用正式 baseline 路径调用 API，确认返回 200 且数据正确。"""
+        client = TestClient(app, raise_server_exceptions=False)
+        response = client.get("/evaluations/phase7/baseline")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total_cases"] == 22
+        assert data["executed_cases"] == 22
+        assert data["real_model_used"] is False
+        assert data["token_usage_available"] is False
+        am = data["aggregate_metrics"]
+        assert "all_correct_rate" in am
+        assert "schema_valid_rate" in am
+        assert "category_match_rate" in am
+
     def test_real_model_used_false_preserved(self):
         data = dict(_MOCK_DATA)
         data["real_model_used"] = False

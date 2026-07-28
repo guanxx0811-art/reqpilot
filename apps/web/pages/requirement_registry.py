@@ -230,23 +230,32 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         return
 
     # 选择模式
-    if "selected_requirement_id" not in st.session_state:
-        st.session_state["selected_requirement_id"] = None
+    current_req_id_str = st.session_state.get("current_requirement_id")
+    current_req_id = safe_parse_uuid(current_req_id_str) if current_req_id_str else None
 
-    # 如果已选择，渲染详情
-    selected_id = st.session_state["selected_requirement_id"]
-    if selected_id is not None:
+    # 非法 ID → 清除
+    if current_req_id_str and current_req_id is None:
+        st.session_state.pop("current_requirement_id", None)
+        st.warning("需求 ID 无效，已返回列表。")
+        st.rerun()
+
+    if current_req_id is not None:
         if st.button("← 返回列表", key="back_to_list"):
-            st.session_state["selected_requirement_id"] = None
+            st.session_state.pop("current_requirement_id", None)
             st.rerun()
 
         try:
-            detail = client.get_requirement(project_id, selected_id)
+            detail = client.get_requirement(project_id, current_req_id)
         except ConnectionError:
             show_connection_error()
             return
         except ApiError as e:
-            show_error_safe(e.http_status, e.safe_message)
+            st.session_state.pop("current_requirement_id", None)
+            if e.http_status == 404:
+                show_error_safe(404, "需求不存在，可能已被删除。")
+            else:
+                show_error_safe(e.http_status, e.safe_message)
+            st.rerun()
             return
         except UnexpectedResponse:
             show_unexpected_error()
@@ -263,7 +272,8 @@ def run(client: ReqPilotApiClient | None = None) -> None:
 
 
 def _on_select_requirement(item: RequirementSummaryInfo) -> None:
-    st.session_state["selected_requirement_id"] = item.id
+    st.session_state["current_requirement_id"] = str(item.id)
+    st.rerun()
 
 
 if __name__ == "__main__":

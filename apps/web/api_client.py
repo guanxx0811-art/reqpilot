@@ -897,6 +897,20 @@ class EvalCaseResult:
 
 
 @dataclass(frozen=True, slots=True)
+class EvaluationErrorInfo:
+    case_id: str
+    error: str
+
+    @classmethod
+    def from_response(cls, item: object) -> EvaluationErrorInfo:
+        d = _require_dict(item)
+        return cls(
+            case_id=_require_str(d.get("case_id")),
+            error=_require_str(d.get("error")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class EvaluationBaselineInfo:
     dataset_version: str
     generated_at: str
@@ -910,7 +924,7 @@ class EvaluationBaselineInfo:
     aggregate_metrics: EvalMetricSet
     configurations: tuple[EvalConfiguration, ...]
     per_case_results: tuple[EvalCaseResult, ...]
-    errors: tuple[str, ...]
+    errors: tuple[EvaluationErrorInfo, ...]
 
     @classmethod
     def from_response(cls, data: object) -> EvaluationBaselineInfo:
@@ -940,5 +954,5 @@ class EvaluationBaselineInfo:
             aggregate_metrics=EvalMetricSet.from_response(am_raw),
             configurations=tuple(EvalConfiguration.from_response(c) for c in cfgs_raw),
             per_case_results=tuple(EvalCaseResult.from_response(c) for c in pcr_raw),
-            errors=tuple(_require_str(e) for e in errs_raw),
+            errors=tuple(EvaluationErrorInfo.from_response(e) for e in errs_raw),
         )

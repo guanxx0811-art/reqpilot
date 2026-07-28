@@ -428,11 +428,15 @@ def get_requirement_read_service(session: SessionDep) -> Any:
     from reqpilot.infrastructure.database.repositories.issue_repository import (
         SqlAlchemyIssueRepository,
     )
+    from reqpilot.infrastructure.database.repositories.project_repository import (
+        SqlAlchemyProjectRepository,
+    )
     from reqpilot.infrastructure.database.repositories.requirement_repository import (
         SqlAlchemyRequirementRepository,
     )
 
     return RequirementReadService(
+        project_repo=SqlAlchemyProjectRepository(session),
         requirement_repo=SqlAlchemyRequirementRepository(session),
         evidence_repo=SqlAlchemyEvidenceRepository(session),
         issue_repo=SqlAlchemyIssueRepository(session),

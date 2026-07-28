@@ -93,14 +93,37 @@ class SqlAlchemyRequirementRepository:
         return _requirement_to_entity(record) if record else None
 
     def list_by_project(
-        self, project_id: UUID, limit: int = 50, offset: int = 0
+        self,
+        project_id: UUID,
+        limit: int = 50,
+        offset: int = 0,
+        requirement_type: str | None = None,
+        status: str | None = None,
     ) -> list[Requirement]:
+        stmt = select(RequirementRecord).where(RequirementRecord.project_id == project_id)
+
+        if status is not None:
+            stmt = stmt.where(RequirementRecord.status == status)
+
+        if requirement_type is not None:
+            current_version_sub = (
+                select(RequirementVersionRecord.requirement_id)
+                .where(
+                    RequirementVersionRecord.project_id == project_id,
+                    RequirementVersionRecord.requirement_type == requirement_type,
+                    RequirementVersionRecord.version_number == RequirementRecord.current_version,
+                )
+                .correlate(RequirementRecord)
+                .scalar_subquery()
+            )
+            stmt = stmt.where(RequirementRecord.id.in_(current_version_sub))
+
         stmt = (
-            select(RequirementRecord)
-            .where(RequirementRecord.project_id == project_id)
+            stmt.order_by(RequirementRecord.created_at.desc(), RequirementRecord.id.desc())
             .limit(limit)
             .offset(offset)
         )
+
         records = self._session.execute(stmt).scalars().all()
         return [_requirement_to_entity(r) for r in records]
 

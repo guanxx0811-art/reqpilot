@@ -194,3 +194,19 @@ class TestEvaluationBaselineDTO:
         client = _client(lambda req: _json(200, body))
         baseline = client.get_phase7_baseline()
         assert baseline.per_case_results[0].human_decision_match is None
+
+    def test_structured_errors_non_empty(self):
+        body = _baseline()
+        body["errors"] = [{"case_id": "p7-err", "error": "something wrong"}]
+        client = _client(lambda req: _json(200, body))
+        baseline = client.get_phase7_baseline()
+        assert len(baseline.errors) == 1
+        assert baseline.errors[0].case_id == "p7-err"
+        assert baseline.errors[0].error == "something wrong"
+
+    def test_malformed_error_element_rejected(self):
+        body = _baseline()
+        body["errors"] = ["not a dict"]
+        client = _client(lambda req: _json(200, body))
+        with pytest.raises(UnexpectedResponse):
+            client.get_phase7_baseline()
