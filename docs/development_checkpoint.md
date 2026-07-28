@@ -20,6 +20,17 @@
 | I5 | `43a3cd1` | 独立后台 Worker |
 | I6 | `f9292ed` → `6261f65` → `228d49c` → `09b783d` | 并发恢复与 E2E 验收 |
 
+## I7 封板提交链
+
+| Commit | 主题 |
+| --- | --- |
+| `4ff496e` | docs: 完成 P5-B4 文档与最终封板 |
+| `5b4045b` | style: 闭合 P5-B4 全仓质量门 |
+| `1f97cf9` | docs: 修正 P5-B4 最终封板证据 |
+| `9350adc` | fix: 修复 Windows 本地存储路径规范化 |
+
+I7 最终回归：1860 passed，0 failed，0 errors，3 deselected，2 warnings。
+
 ## Migration 状态
 
 - alembic heads：0005
@@ -38,7 +49,7 @@
 
 ## 当前测试基线
 
-- P5-B4 最终回归：1860 passed，3 deselected（external real_model），2 warnings（已知 SAWarning）。
+- P5-B4 最终回归（I7 封板）：1860 passed，0 failed，0 errors，3 deselected（external real_model），2 warnings（已知 SAWarning）。
 - I6 集成测试：`tests/integration/test_p5b4i6_e2e.py`、`test_review_worker.py`、`test_review_workflow_graph.py`。
 - 外部模型测试默认跳过（needs `REQPILOT_RUN_REAL_MODEL_TESTS=1`）。
 

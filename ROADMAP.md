@@ -327,7 +327,7 @@ I6 最终回归：1860 passed，3 deselected（external real_model），2 warnin
 - [x] 全仓 Ruff Check 通过（All checks passed）。
 - [x] 全仓 Ruff Format Check 通过（321 files already formatted）。
 - [x] Mypy src apps 通过（169 source files）。
-- [x] 完整非 real_model 测试通过（1860 passed，3 deselected）。
+- [x] 完整非 real_model 测试通过（1860 passed，0 failed，0 errors，3 deselected，2 warnings）。
 - [x] P5-B4 正式封板。
 
 ### P5-B5：API、E2E、Evaluation 与 Phase 5 验收
