@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Barrier
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
@@ -320,189 +320,227 @@ def _concurrent_setup(test_engine: Engine):
         conn.close()
 
 
+def _concurrent_cleanup(test_engine: Engine, project_id: UUID) -> None:
+    """Delete all data for a specific project via independent connection.
+
+    Must run in finally to guarantee cleanup regardless of test outcome.
+    FK-safe deletion order:
+    review_decisions → review_workflow_executions → review_runs → projects.
+    """
+    conn = test_engine.connect()
+    try:
+        conn.execute(
+            text("DELETE FROM review_decisions WHERE project_id = :pid"),
+            {"pid": project_id},
+        )
+        conn.execute(
+            text("DELETE FROM review_workflow_executions WHERE project_id = :pid"),
+            {"pid": project_id},
+        )
+        conn.execute(
+            text("DELETE FROM review_runs WHERE project_id = :pid"),
+            {"pid": project_id},
+        )
+        conn.execute(
+            text("DELETE FROM projects WHERE id = :pid"),
+            {"pid": project_id},
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 class TestRealConcurrent:
     """真实并发：两个独立连接 + ThreadPoolExecutor + Barrier。"""
 
     def test_same_submission_same_payload(self, test_engine: Engine) -> None:
         """A. 相同 submission_id + 相同 payload 并发 —— 幂等收敛。"""
         p, run, exec_ent = _concurrent_setup(test_engine)
+        pid = p.id
         sid = uuid4()
         initial_gen = exec_ent.checkpoint_generation
 
-        barrier = Barrier(2, timeout=10)
-        errors: list[Exception] = []
+        try:
+            barrier = Barrier(2, timeout=10)
+            errors: list[Exception] = []
 
-        def _worker(sub_id, decision, comment):
+            def _worker(sub_id, decision, comment):
+                conn = test_engine.connect()
+                try:
+                    from sqlalchemy.orm import Session
+                    from sqlalchemy.orm import sessionmaker as sm
+
+                    s_factory = sm(bind=conn, class_=Session, future=True)
+
+                    def _mk_uow() -> SqlAlchemyUnitOfWork:
+                        return SqlAlchemyUnitOfWork(s_factory)
+
+                    svc = ApplyHumanReviewDecisionService(_mk_uow)
+                    inp = ApplyHumanReviewDecisionInput(
+                        project_id=pid,
+                        review_run_id=run.id,
+                        workflow_execution_id=exec_ent.id,
+                        submission_id=sub_id,
+                        decision=decision,
+                        comment=comment,
+                    )
+                    barrier.wait(timeout=10)
+                    return svc(inp)
+                except Exception as e:
+                    errors.append(e)
+                    raise
+                finally:
+                    conn.close()
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                f_a = executor.submit(_worker, sid, HumanReviewDecision.APPROVE, "ok")
+                f_b = executor.submit(_worker, sid, HumanReviewDecision.APPROVE, "ok")
+
+                results = []
+                for future in as_completed([f_a, f_b], timeout=15):
+                    results.append(future.result(timeout=10))
+
+            assert not errors, f"Worker errors: {errors}"
+            assert len(results) == 2
+
+            idempotent_results = [r for r in results if r.idempotent]
+            non_idempotent_results = [r for r in results if not r.idempotent]
+            assert len(non_idempotent_results) == 1, "应有一个非幂等 winner"
+            assert len(idempotent_results) == 1, "应有一个幂等 loser"
+            assert non_idempotent_results[0].decision_id == idempotent_results[0].decision_id
+            assert non_idempotent_results[0].submission_id == sid
+            assert idempotent_results[0].submission_id == sid
+
+            # 独立连接验证数据库最终状态
             conn = test_engine.connect()
             try:
                 from sqlalchemy.orm import Session
                 from sqlalchemy.orm import sessionmaker as sm
 
                 s_factory = sm(bind=conn, class_=Session, future=True)
+                uow = SqlAlchemyUnitOfWork(s_factory)
+                uow.__enter__()
+                try:
+                    d = uow.review_decisions.get_for_review_run(pid, run.id)
+                    assert d is not None
+                    assert d.decision is HumanReviewDecision.APPROVE
+                    assert d.submission_id == sid
 
-                def _mk_uow() -> SqlAlchemyUnitOfWork:
-                    return SqlAlchemyUnitOfWork(s_factory)
+                    rr = uow.review_runs.get_by_id(pid, run.id)
+                    assert rr is not None
+                    assert rr.status is ReviewRunStatus.COMPLETED
+                    assert rr.processing_token is None
+                    assert rr.processing_started_at is None
 
-                svc = ApplyHumanReviewDecisionService(_mk_uow)
-                inp = ApplyHumanReviewDecisionInput(
-                    project_id=p.id,
-                    review_run_id=run.id,
-                    workflow_execution_id=exec_ent.id,
-                    submission_id=sub_id,
-                    decision=decision,
-                    comment=comment,
-                )
-                barrier.wait(timeout=10)
-                return svc(inp)
-            except Exception as e:
-                errors.append(e)
-                raise
+                    ex = uow.workflow_executions.get_by_id(pid, exec_ent.id)
+                    assert ex is not None
+                    assert ex.status is WorkflowExecutionStatus.COMPLETED
+                    assert ex.completed_at is not None
+                    assert ex.checkpoint_generation == initial_gen + 1
+                    assert ex.checkpoint_synchronized is False
+                    assert ex.checkpoint_sync_token is None
+                    assert ex.checkpoint_sync_started_at is None
+                    assert ex.checkpoint_sync_worker_id is None
+                finally:
+                    uow.__exit__(None, None, None)
             finally:
                 conn.close()
-
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            f_a = executor.submit(_worker, sid, HumanReviewDecision.APPROVE, "ok")
-            f_b = executor.submit(_worker, sid, HumanReviewDecision.APPROVE, "ok")
-
-            results = []
-            for future in as_completed([f_a, f_b], timeout=15):
-                results.append(future.result(timeout=10))
-
-        assert not errors, f"Worker errors: {errors}"
-        assert len(results) == 2
-
-        idempotent_results = [r for r in results if r.idempotent]
-        non_idempotent_results = [r for r in results if not r.idempotent]
-        assert len(non_idempotent_results) == 1, "应有一个非幂等 winner"
-        assert len(idempotent_results) == 1, "应有一个幂等 loser"
-        assert non_idempotent_results[0].decision_id == idempotent_results[0].decision_id
-        assert non_idempotent_results[0].submission_id == sid
-        assert idempotent_results[0].submission_id == sid
-
-        # 独立连接验证数据库最终状态
-        conn = test_engine.connect()
-        try:
-            from sqlalchemy.orm import Session
-            from sqlalchemy.orm import sessionmaker as sm
-
-            s_factory = sm(bind=conn, class_=Session, future=True)
-            uow = SqlAlchemyUnitOfWork(s_factory)
-            uow.__enter__()
-            try:
-                d = uow.review_decisions.get_for_review_run(p.id, run.id)
-                assert d is not None
-                assert d.decision is HumanReviewDecision.APPROVE
-                assert d.submission_id == sid
-
-                rr = uow.review_runs.get_by_id(p.id, run.id)
-                assert rr is not None
-                assert rr.status is ReviewRunStatus.COMPLETED
-                assert rr.processing_token is None
-                assert rr.processing_started_at is None
-
-                ex = uow.workflow_executions.get_by_id(p.id, exec_ent.id)
-                assert ex is not None
-                assert ex.status is WorkflowExecutionStatus.COMPLETED
-                assert ex.completed_at is not None
-                assert ex.checkpoint_generation == initial_gen + 1
-                assert ex.checkpoint_synchronized is False
-                assert ex.checkpoint_sync_token is None
-                assert ex.checkpoint_sync_started_at is None
-                assert ex.checkpoint_sync_worker_id is None
-            finally:
-                uow.__exit__(None, None, None)
         finally:
-            conn.close()
+            _concurrent_cleanup(test_engine, pid)
 
     def test_different_submission(self, test_engine: Engine) -> None:
         """B. 不同 submission_id 并发 —— 一个 winner，一个 ConflictError loser。"""
         p, run, exec_ent = _concurrent_setup(test_engine)
+        pid = p.id
         sid_a = uuid4()
         sid_b = uuid4()
         initial_gen = exec_ent.checkpoint_generation
 
-        barrier = Barrier(2, timeout=10)
+        try:
+            barrier = Barrier(2, timeout=10)
 
-        def _worker(sub_id, decision):
+            def _worker(sub_id, decision):
+                conn = test_engine.connect()
+                try:
+                    from sqlalchemy.orm import Session
+                    from sqlalchemy.orm import sessionmaker as sm
+
+                    s_factory = sm(bind=conn, class_=Session, future=True)
+
+                    def _mk_uow() -> SqlAlchemyUnitOfWork:
+                        return SqlAlchemyUnitOfWork(s_factory)
+
+                    svc = ApplyHumanReviewDecisionService(_mk_uow)
+                    inp = ApplyHumanReviewDecisionInput(
+                        project_id=pid,
+                        review_run_id=run.id,
+                        workflow_execution_id=exec_ent.id,
+                        submission_id=sub_id,
+                        decision=decision,
+                    )
+                    barrier.wait(timeout=10)
+                    return svc(inp)
+                finally:
+                    conn.close()
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                f_a = executor.submit(_worker, sid_a, HumanReviewDecision.APPROVE)
+                f_b = executor.submit(_worker, sid_b, HumanReviewDecision.REJECT)
+
+                winner = None
+                loser_err: Exception | None = None
+                for future in as_completed([f_a, f_b], timeout=15):
+                    try:
+                        winner = future.result(timeout=10)
+                    except ConflictError as e:
+                        loser_err = e
+                    except NotFoundError as e:
+                        loser_err = e
+                    except IntegrityError as e:
+                        loser_err = e
+
+            assert winner is not None, "必须有 winner"
+            assert winner.idempotent is False
+
+            assert loser_err is not None, "必须有 loser 异常"
+            assert isinstance(loser_err, ConflictError), (
+                f"loser 应为 ConflictError，实际: {type(loser_err).__name__}: {loser_err}"
+            )
+            assert not isinstance(loser_err, NotFoundError), "loser 不得为 NotFoundError"
+            assert not isinstance(loser_err, IntegrityError), "loser 不得为裸 IntegrityError"
+
+            # 独立连接验证数据库
             conn = test_engine.connect()
             try:
                 from sqlalchemy.orm import Session
                 from sqlalchemy.orm import sessionmaker as sm
 
                 s_factory = sm(bind=conn, class_=Session, future=True)
+                uow = SqlAlchemyUnitOfWork(s_factory)
+                uow.__enter__()
+                try:
+                    d = uow.review_decisions.get_for_review_run(pid, run.id)
+                    assert d is not None, "必须有 Decision"
+                    assert d.submission_id in (sid_a, sid_b)
+                    assert d.decision in (
+                        HumanReviewDecision.APPROVE,
+                        HumanReviewDecision.REJECT,
+                    )
 
-                def _mk_uow() -> SqlAlchemyUnitOfWork:
-                    return SqlAlchemyUnitOfWork(s_factory)
+                    rr = uow.review_runs.get_by_id(pid, run.id)
+                    assert rr is not None
+                    assert rr.status is ReviewRunStatus.COMPLETED
 
-                svc = ApplyHumanReviewDecisionService(_mk_uow)
-                inp = ApplyHumanReviewDecisionInput(
-                    project_id=p.id,
-                    review_run_id=run.id,
-                    workflow_execution_id=exec_ent.id,
-                    submission_id=sub_id,
-                    decision=decision,
-                )
-                barrier.wait(timeout=10)
-                return svc(inp)
+                    ex = uow.workflow_executions.get_by_id(pid, exec_ent.id)
+                    assert ex is not None
+                    assert ex.status is WorkflowExecutionStatus.COMPLETED
+                    assert ex.checkpoint_generation == initial_gen + 1
+                finally:
+                    uow.__exit__(None, None, None)
             finally:
                 conn.close()
-
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            f_a = executor.submit(_worker, sid_a, HumanReviewDecision.APPROVE)
-            f_b = executor.submit(_worker, sid_b, HumanReviewDecision.REJECT)
-
-            winner = None
-            loser_err: Exception | None = None
-            for future in as_completed([f_a, f_b], timeout=15):
-                try:
-                    winner = future.result(timeout=10)
-                except ConflictError as e:
-                    loser_err = e
-                except NotFoundError as e:
-                    loser_err = e
-                except IntegrityError as e:
-                    loser_err = e
-
-        assert winner is not None, "必须有 winner"
-        assert winner.idempotent is False
-
-        assert loser_err is not None, "必须有 loser 异常"
-        assert isinstance(loser_err, ConflictError), (
-            f"loser 应为 ConflictError，实际: {type(loser_err).__name__}: {loser_err}"
-        )
-        assert not isinstance(loser_err, NotFoundError), "loser 不得为 NotFoundError"
-        assert not isinstance(loser_err, IntegrityError), "loser 不得为裸 IntegrityError"
-
-        # 独立连接验证数据库
-        conn = test_engine.connect()
-        try:
-            from sqlalchemy.orm import Session
-            from sqlalchemy.orm import sessionmaker as sm
-
-            s_factory = sm(bind=conn, class_=Session, future=True)
-            uow = SqlAlchemyUnitOfWork(s_factory)
-            uow.__enter__()
-            try:
-                d = uow.review_decisions.get_for_review_run(p.id, run.id)
-                assert d is not None, "必须有 Decision"
-                assert d.submission_id in (sid_a, sid_b)
-                assert d.decision in (
-                    HumanReviewDecision.APPROVE,
-                    HumanReviewDecision.REJECT,
-                )
-
-                rr = uow.review_runs.get_by_id(p.id, run.id)
-                assert rr is not None
-                assert rr.status is ReviewRunStatus.COMPLETED
-
-                ex = uow.workflow_executions.get_by_id(p.id, exec_ent.id)
-                assert ex is not None
-                assert ex.status is WorkflowExecutionStatus.COMPLETED
-                assert ex.checkpoint_generation == initial_gen + 1
-            finally:
-                uow.__exit__(None, None, None)
         finally:
-            conn.close()
+            _concurrent_cleanup(test_engine, pid)
 
 
 # ── atomic rollback test ───────────────────────────────────────────────────

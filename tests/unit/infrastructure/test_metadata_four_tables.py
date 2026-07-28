@@ -1,24 +1,27 @@
-"""ORM metadata 恰好 10 张业务表，且关键时间字段为 timestamptz。"""
+"""ORM metadata 包含所有 Migration 0001–0005 业务表，且关键时间字段为 timestamptz。"""
 
 from __future__ import annotations
 
 from reqpilot.infrastructure.database.models import Base
 
 _EXPECTED_TABLES = {
-    "projects",
-    "documents",
-    "document_versions",
     "document_chunks",
-    "review_runs",
-    "review_run_sources",
-    "requirements",
-    "requirement_versions",
+    "document_versions",
+    "documents",
     "evidence",
+    "projects",
     "requirement_version_evidence",
+    "requirement_versions",
+    "requirements",
+    "review_decisions",
+    "review_run_sources",
+    "review_runs",
+    "review_workflow_executions",
 }
 
 
-def test_metadata_has_ten_business_tables() -> None:
+def test_metadata_has_all_business_tables() -> None:
+    """验证 Base.metadata 包含 Migration 0001–0005 全部业务表。"""
     names = set(Base.metadata.tables.keys())
     assert names == _EXPECTED_TABLES
 
