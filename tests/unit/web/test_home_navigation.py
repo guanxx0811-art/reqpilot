@@ -110,12 +110,8 @@ class TestHomeNavigation:
 
         for fname in page_files:
             resolved = _PAGES_ROOT / fname
-            assert resolved.is_file(), (
-                f"页面文件不存在: {resolved}"
-            )
+            assert resolved.is_file(), f"页面文件不存在: {resolved}"
             assert resolved.resolve().parent == _PAGES_ROOT.resolve(), (
                 f"页面文件不在 pages/ 目录: {resolved}"
             )
-            assert resolved.name == fname, (
-                f"页面文件名不匹配: 期望 {fname}，实际 {resolved.name}"
-            )
+            assert resolved.name == fname, f"页面文件名不匹配: 期望 {fname}，实际 {resolved.name}"
