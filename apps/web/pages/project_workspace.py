@@ -452,14 +452,9 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         is_selected = current_id and str(current_id) == proj_id
 
         with col:
-            card_class = "reqpilot-card-selected" if is_selected else "reqpilot-card"
-            # 打开自定义卡片容器（CSS 定义见 theme.py）
-            st.markdown(
-                f'<div class="{card_class}">',
-                unsafe_allow_html=True,
-            )
-
-            with st.container():
+            safe_id = proj_id.replace("-", "")
+            card_key = f"spc_{safe_id}" if is_selected else f"pc_{safe_id}"
+            with st.container(border=True, key=card_key):
                 # 名称行 + 当前项目标签
                 name_html = (
                     f"<span style='font-weight:600; font-size:15px; color:#101828;'>{name}</span>"
@@ -549,9 +544,6 @@ def run(client: ReqPilotApiClient | None = None) -> None:
                 with col_edit:
                     if st.button("编辑", key=f"edit_{proj_id}", use_container_width=True):
                         _edit_project_dialog(api, o)
-
-            # 关闭自定义卡片容器
-            st.markdown("</div>", unsafe_allow_html=True)
 
 
 if __name__ == "__main__":

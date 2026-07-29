@@ -247,27 +247,12 @@ input:focus, textarea:focus, select:focus {{
     padding: 16px !important;
 }}
 
-/* ── 项目卡片 ── */
-.reqpilot-card {{
-    background: {CARD_BG} !important;
-    border: 1px solid {NORMAL_BORDER} !important;
-    border-radius: {CARD_RADIUS} !important;
-    box-shadow: {CARD_SHADOW} !important;
-    padding: 20px !important;
-    margin-bottom: 12px !important;
-    transition: box-shadow 0.15s ease, border-color 0.15s ease;
-}}
-.reqpilot-card:hover {{
-    border-color: {PURPLE_BORDER} !important;
-    box-shadow: 0 2px 8px rgba(127, 86, 217, 0.10) !important;
-}}
-.reqpilot-card-selected {{
+/* ── 项目卡片选中态 ── */
+/* st.container(border=True, key="spc_...") → class ~= st-key-spc_ */
+div[class*="st-key-spc_"] {{
     background: {SECONDARY_PURPLE_BG} !important;
-    border: 1px solid {BRAND_PURPLE} !important;
-    border-radius: {CARD_RADIUS} !important;
+    border-color: {BRAND_PURPLE} !important;
     box-shadow: 0 4px 12px rgba(127, 86, 217, 0.12) !important;
-    padding: 20px !important;
-    margin-bottom: 12px !important;
 }}
 
 /* ── Dialog 位置调整 ── */
