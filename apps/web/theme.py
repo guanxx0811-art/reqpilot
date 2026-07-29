@@ -126,6 +126,10 @@ code, pre, .stCodeBlock, .stCode {{
 [data-testid="stSidebar"] {{
     background-color: {SIDEBAR_BG};
 }}
+/* 减少侧边栏顶部默认留白，品牌区贴近顶部 */
+[data-testid="stSidebar"] > div:first-child {{
+    padding-top: 8px !important;
+}}
 
 /* ── 自定义侧边栏 page_link 样式 ── */
 /* 普通页面链接 */

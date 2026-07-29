@@ -112,10 +112,11 @@ def render_custom_sidebar(
     current_url = getattr(current_page, "url_path", "")
 
     for group_name, pages in page_groups.items():
-        # 一级分组标题：左侧紫色短竖线
+        # 一级分组标题：左侧短紫色细线（inline-flex 使边框仅延展文字高度）
         st.markdown(
-            f"<div style='border-left:3px solid {BRAND_PURPLE}; "
-            f"padding:4px 0 4px 10px; margin:14px 0 5px 0;'>"
+            f"<div style='display:inline-flex; align-items:center; "
+            f"border-left:2px solid {BRAND_PURPLE}; "
+            f"padding:2px 0 2px 8px; margin:14px 0 5px 0;'>"
             f"<span style='color:{BODY_COLOR}; font-size:15px; font-weight:600;'>"
             f"{group_name}</span></div>",
             unsafe_allow_html=True,
@@ -141,70 +142,138 @@ def render_custom_sidebar(
 def render_project_header_card(
     projects: list[object] | None = None,
 ) -> None:
-    """在页面顶部渲染项目选择器和当前项目上下文卡片。
+    """页面顶部项目选择器。
 
-    用于文档管理、AI 需求评审、人工审核、需求登记表。
-    projects 由调用方通过 list_project_overviews() 提供，避免 N+1。
-
-    未选择项目时显示下拉选择器；已选择项目时显示完整上下文卡片。
+    未选择项目：展示精简项目卡片供选择。
+    已选择项目：展示紧凑切换栏（下拉 + 字段信息）。
     """
     from apps.web.pages.project_workspace import select_project
 
     project_id = st.session_state.get("current_project_id")
     info = st.session_state.get("_current_project_info", {})
-
-    # 构建项目选项
-    project_options: list[tuple[str, str]] = []
-    if projects:
-        for p in projects:
-            pid = str(getattr(p, "id", ""))
-            pname = getattr(p, "name", "")
-            project_options.append((pid, pname))
-
     selected_pid = str(project_id) if project_id else None
+    project_list = projects or []
+
+    # ═══ 已选择项目：紧凑下拉切换栏 ═══
+    if selected_pid and info:
+        _render_selected_project_bar(project_list, selected_pid, info)
+        return
+
+    # ═══ 未选择项目：精简卡片选择区 ═══
+    st.subheader("请选择要处理的项目")
+    st.caption("选择项目后，将在当前页面继续操作。")
+
+    col_btn, _ = st.columns([2, 8])
+    with col_btn:
+        if st.button("管理项目", key="manage_projects_btn", type="secondary"):
+            st.switch_page("pages/project_workspace.py")
+
+    if not project_list:
+        st.info("暂无项目，请先创建项目。")
+        return
+
+    cols = st.columns(3)
+    for idx, p in enumerate(project_list):
+        pid = str(getattr(p, "id", ""))
+        name = getattr(p, "name", "")
+        status = getattr(p, "status", "active")
+        desc = getattr(p, "description", None)
+        goal = getattr(p, "goal", None)
+        tags = list(getattr(p, "tags", []) or [])
+
+        with cols[idx % 3]:
+            with st.container(border=True):
+                st.markdown(
+                    f"<span style='font-weight:600;font-size:15px;"
+                    f"color:{TITLE_COLOR};'>{name}</span>",
+                    unsafe_allow_html=True,
+                )
+                # 状态 badge
+                from apps.web.ui_components import render_status_badge
+                render_status_badge(status)
+                # 简介或目标（一行）
+                line = desc or goal or ""
+                if line:
+                    line = str(line)[:80] + "…" if len(str(line)) > 80 else str(line)
+                st.markdown(
+                    f"<p style='color:{SECONDARY_TEXT};font-size:13px;"
+                    f"min-height:1.4em;margin:4px 0;'>{line or '&nbsp;'}</p>",
+                    unsafe_allow_html=True,
+                )
+                # 标签（最多 3 个）
+                if tags:
+                    shown = tags[:3]
+                    t_html = " ".join(
+                        f"<span style='display:inline-block;background:#F9F5FF;"
+                        f"color:#7F56D9;padding:1px 6px;border-radius:6px;"
+                        f"font-size:11px;margin-right:3px;'>{html.escape(str(t))}</span>"
+                        for t in shown
+                    )
+                    st.markdown(t_html, unsafe_allow_html=True)
+                else:
+                    st.markdown("&nbsp;", unsafe_allow_html=True)
+                # 进入按钮
+                if st.button(
+                    "进入",
+                    key=f"pick_proj_{pid}",
+                    type="primary",
+                    use_container_width=True,
+                ):
+                    select_project({
+                        "id": pid,
+                        "name": name,
+                        "description": desc,
+                        "goal": goal,
+                        "status": status,
+                        "tags": tags,
+                        "created_at": str(getattr(p, "created_at", "")),
+                        "updated_at": str(getattr(p, "updated_at", "")),
+                    })
+                    st.rerun()
+
+
+def _render_selected_project_bar(
+    project_list: list[object],
+    selected_pid: str,
+    info: dict[str, object],
+) -> None:
+    """已选择项目：紧凑切换栏。"""
+    from apps.web.pages.project_workspace import select_project
+
+    options = [str(getattr(p, "id", "")) for p in project_list]
+    labels = {str(getattr(p, "id", "")): getattr(p, "name", "") for p in project_list}
+
+    project_name = html.escape(str(info.get("name", selected_pid[:8] + "…")))
+    project_status = str(info.get("status", "active"))
 
     with st.container(border=True):
         col1, col2, col3 = st.columns([5, 3, 2])
         with col1:
-            if selected_pid and info:
-                # 已选择项目：显示名称 + 状态下拉
-                project_name = html.escape(info.get("name", selected_pid[:8] + "…"))
-                project_status = str(info.get("status", "active"))
-                st.markdown(
-                    f"<span style='font-size:11px;color:{SECONDARY_TEXT};'>当前项目</span>",
-                    unsafe_allow_html=True,
-                )
-                st.markdown(
-                    f"<span style='font-weight:600;font-size:16px;color:{TITLE_COLOR};'>"
-                    f"{project_name}</span> "
-                    f"<span style='display:inline-block;background:#F4EBFF;color:#7F56D9;"
-                    f"padding:1px 8px;border-radius:10px;font-size:11px;font-weight:500;'>"
-                    f"{project_status}</span>",
-                    unsafe_allow_html=True,
-                )
-            else:
-                st.markdown(
-                    f"<span style='font-size:14px;color:{SECONDARY_TEXT};'>请选择项目</span>",
-                    unsafe_allow_html=True,
-                )
+            st.markdown(
+                f"<span style='font-size:11px;color:{SECONDARY_TEXT};'>当前项目</span>",
+                unsafe_allow_html=True,
+            )
+            st.markdown(
+                f"<span style='font-weight:600;font-size:16px;color:{TITLE_COLOR};'>"
+                f"{project_name}</span> "
+                f"<span style='display:inline-block;background:#F4EBFF;color:#7F56D9;"
+                f"padding:1px 8px;border-radius:10px;font-size:11px;font-weight:500;'>"
+                f"{project_status}</span>",
+                unsafe_allow_html=True,
+            )
         with col2:
-            if project_options:
-                options = [pid for pid, _ in project_options]
-                labels = {pid: name for pid, name in project_options}
-                current_idx = 0
-                if selected_pid and selected_pid in options:
-                    current_idx = options.index(selected_pid)
+            if options:
+                idx = options.index(selected_pid) if selected_pid in options else 0
                 new_pid = st.selectbox(
                     "切换项目",
                     options=options,
                     format_func=lambda x: labels.get(x, x),
-                    index=current_idx,
+                    index=idx,
                     label_visibility="collapsed",
                     key="project_switcher",
                 )
                 if new_pid != selected_pid:
-                    # 找到对应的项目对象并切换
-                    for p in projects:
+                    for p in project_list:
                         if str(getattr(p, "id", "")) == new_pid:
                             select_project({
                                 "id": new_pid,
@@ -218,33 +287,29 @@ def render_project_header_card(
                             })
                             st.rerun()
         with col3:
-            if st.button("项目中心", key="to_project_center", type="secondary"):
+            if st.button("管理项目", key="to_project_center", type="secondary"):
                 st.switch_page("pages/project_workspace.py")
 
-        # 字段信息（仅已选择项目时显示）
-        if selected_pid and info:
-            desc = info.get("description")
-            goal = info.get("goal")
-            tags_list = list(info.get("tags", []) or [])
-            parts = []
-            if desc:
-                truncated = str(desc)[:120] + "…" if len(str(desc)) > 120 else desc
-                parts.append(f"项目简介：{html.escape(str(truncated))}")
-            if goal:
-                truncated = str(goal)[:120] + "…" if len(str(goal)) > 120 else goal
-                parts.append(f"项目目标：{html.escape(str(truncated))}")
-            if parts:
-                joined = "<br>".join(parts)
-                st.markdown(
-                    f"<p style='color:{SECONDARY_TEXT};font-size:13px;margin:4px 0;'>{joined}</p>",
-                    unsafe_allow_html=True,
-                )
-            if tags_list:
-                tag_parts = []
-                for t in tags_list[:8]:
-                    tag_parts.append(
-                        f"<span style='display:inline-block;background:#F9F5FF;"
-                        f"color:#7F56D9;padding:1px 6px;border-radius:6px;"
-                        f"font-size:11px;margin-right:3px;'>{html.escape(str(t))}</span>"
-                    )
-                st.markdown(" ".join(tag_parts), unsafe_allow_html=True)
+        # 字段信息
+        desc = info.get("description")
+        goal = info.get("goal")
+        tags_list = list(info.get("tags", []) or [])
+        parts = []
+        if desc:
+            parts.append(f"项目简介：{html.escape(str(desc)[:120])}")
+        if goal:
+            parts.append(f"项目目标：{html.escape(str(goal)[:120])}")
+        if parts:
+            joined = "<br>".join(parts)
+            st.markdown(
+                f"<p style='color:{SECONDARY_TEXT};font-size:13px;margin:4px 0;'>{joined}</p>",
+                unsafe_allow_html=True,
+            )
+        if tags_list:
+            t_html = " ".join(
+                f"<span style='display:inline-block;background:#F9F5FF;"
+                f"color:#7F56D9;padding:1px 6px;border-radius:6px;"
+                f"font-size:11px;margin-right:3px;'>{html.escape(str(t))}</span>"
+                for t in tags_list[:8]
+            )
+            st.markdown(t_html, unsafe_allow_html=True)
