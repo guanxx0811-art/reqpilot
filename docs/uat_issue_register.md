@@ -275,8 +275,11 @@
   - `docs/ui_rebuild_spec.md` 已改为完整自包含规范。
   - 动态 HTML（项目名称、状态）已增加 `html.escape`。
   - **浏览器发现阻塞**：侧边栏导航完全不可见。第一次尝试隐藏 `[data-testid="stToolbarActions"]` 替代 `stToolbar`（`935b2b5`），浏览器复验仍失败。
-  - **最终方案**：放弃 CSS 控制 toolbar，改用 Streamlit 1.60.0 官方 locked sidebar + `st.navigation(position="sidebar", expanded=True)` + `.streamlit/config.toml` `toolbarMode="minimal"`。
-- 浏览器复验：待用户使用 Ctrl+F5 或无痕窗口重新打开确认。
+  - **最终方案**：放弃 CSS 控制 toolbar，改用 Streamlit 1.60.0 官方 locked sidebar + `st.navigation(position="sidebar", expanded=True)` + `.streamlit/config.toml` `toolbarMode="minimal"`（`2542994`）。
+  - **浏览器复验**：固定侧边栏已成功（`2542994`），侧边栏、导航分组和页面入口可见。
+  - **新问题**：浅色背景与 Streamlit 原生文字颜色不一致，导航文字和页面正文过浅难以阅读。根因：`config.toml` 缺少 `[theme]` 和 `[theme.sidebar]` 配置，Streamlit 使用默认浅色主题导致文字对比度不足。
+  - **修复**：增加 `[theme]` 和 `[theme.sidebar]` 完整配置，`base="light"`、`textColor="#344054"`、`backgroundColor="#FAFAFC"` 等。
+- 浏览器复验：待用户访问 http://localhost:8511 确认文字可读性。
 - 人工验收标准：用户浏览器截图确认视觉风格符合规范，Kimi 视觉审查通过。未经浏览器确认，不得标记 Closed。
 
 ## 当前环境限制
@@ -294,4 +297,4 @@
 | 日期 | 变更内容 | 关联提交 |
 | --- | --- | --- |
 | 2026-07-29 | 初始创建台账，从 `docs/local_uat_findings.md` 迁移 8 条记录 | —（本次提交） |
-| 2026-07-29 | stToolbarActions 方案复验仍失败，改用 locked sidebar + 显式 navigation + toolbarMode minimal | —（本次提交） |
+| 2026-07-29 | 固定侧边栏已成功；修复浅色主题文字颜色——增加 [theme] 和 [theme.sidebar] 完整配置 | —（本次提交） |
