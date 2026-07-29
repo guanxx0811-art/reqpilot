@@ -33,10 +33,11 @@ _FLASH_KEY = "_flash_message"
 
 
 def _get_client() -> ReqPilotApiClient:
-    if _API_CLIENT_KEY not in st.session_state:
-        st.session_state[_API_CLIENT_KEY] = ReqPilotApiClient()
-    result = st.session_state[_API_CLIENT_KEY]
-    assert isinstance(result, ReqPilotApiClient)
+    """获取或创建 API Client，对 Streamlit 模块重载做防御。"""
+    result = st.session_state.get(_API_CLIENT_KEY)
+    if result is None or not hasattr(result, "list_documents"):
+        result = ReqPilotApiClient()
+        st.session_state[_API_CLIENT_KEY] = result
     return result
 
 
@@ -197,12 +198,16 @@ def _create_document_form(api: ReqPilotApiClient, project_id: UUID) -> None:
     with st.form("create_document_form", clear_on_submit=True):
         title = st.text_input("文档标题", placeholder="输入文档标题")
         desc = st.text_area("文档描述（可选）", placeholder="输入文档描述")
-        submitted = st.form_submit_button("创建文档", disabled=not title.strip())
-        if submitted and title.strip():
+        submitted = st.form_submit_button("创建文档")
+        if submitted:
+            title_val = title.strip()
+            if not title_val:
+                st.error("请填写文档标题")
+                st.stop()
             with show_loading("创建文档中…"):
                 try:
                     new_doc = perform_create_document(
-                        api, project_id, title.strip(), desc.strip() or None
+                        api, project_id, title_val, desc.strip() or None
                     )
                 except ConnectionError as e:
                     show_error_safe(e.http_status, e.safe_message)
@@ -307,8 +312,14 @@ def _paste_form(
 
     with st.form("paste_text_form", clear_on_submit=True):
         pasted_text = st.text_area("粘贴文本内容", placeholder="在此粘贴文档文本…", height=200)
-        submitted = st.form_submit_button("提交文本", disabled=not pasted_text.strip())
-        if submitted and pasted_text.strip() and selected_doc_id:
+        submitted = st.form_submit_button("提交文本")
+        if submitted:
+            if not pasted_text.strip():
+                st.error("请填写文本内容")
+                st.stop()
+            if not selected_doc_id:
+                st.error("请先选择目标文档")
+                st.stop()
             _process_paste_submission(
                 api,
                 project_id,

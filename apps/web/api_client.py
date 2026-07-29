@@ -653,6 +653,13 @@ class ReqPilotApiClient:
         data = self._handle_response(response, 200)
         return RetrievalResult.from_response(data)
 
+    # ── Review Runs ──
+
+    def list_review_runs(self, project_id: UUID) -> list[ReviewRunSummaryInfo]:
+        response = self._get(f"/projects/{project_id}/review-runs")
+        items = self._parse_list_response(response, 200)
+        return [ReviewRunSummaryInfo.from_response(item) for item in items]
+
     # ── Review Workflow ──
 
     def enqueue_workflow(
@@ -905,6 +912,35 @@ class RequirementDetailInfo:
             issues=tuple(IssueSummaryInfo.from_response(i) for i in iss_raw),
             analysis_decisions=tuple(DecisionSummaryInfo.from_response(dc) for dc in dec_raw),
             action_items=tuple(ActionItemSummaryInfo.from_response(a) for a in ai_raw),
+        )
+
+
+# ── ReviewRun DTO ──
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewRunSummaryInfo:
+    id: UUID
+    project_id: UUID
+    review_goal: str | None
+    status: str
+    created_at: str
+    updated_at: str
+    started_at: str | None
+    completed_at: str | None
+
+    @classmethod
+    def from_response(cls, item: object) -> ReviewRunSummaryInfo:
+        d = _require_dict(item)
+        return cls(
+            id=_require_uuid(d.get("id")),
+            project_id=_require_uuid(d.get("project_id")),
+            review_goal=_require_opt_str(d.get("review_goal")),
+            status=_require_str(d.get("status")),
+            created_at=_require_str(d.get("created_at")),
+            updated_at=_require_str(d.get("updated_at")),
+            started_at=_require_opt_str(d.get("started_at")),
+            completed_at=_require_opt_str(d.get("completed_at")),
         )
 
 

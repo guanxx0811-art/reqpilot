@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, status
@@ -18,6 +19,56 @@ from reqpilot.application.review.review_workflow_service import (
 from reqpilot.domain.errors import ConflictError, NotFoundError, ValidationError
 from reqpilot.domain.reviews.review_decision import HumanReviewDecision
 from reqpilot.domain.reviews.workflow_execution import WorkflowExecutionStatus
+from reqpilot.infrastructure.database.models.review_run import ReviewRunRecord
+from reqpilot.infrastructure.database.session import SessionDep
+
+# ── ReviewRun 列表（只读）──
+
+review_run_list_router = APIRouter(prefix="/projects/{project_id}/review-runs", tags=["reviews"])
+
+
+class ReviewRunSummaryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+
+    id: UUID
+    project_id: UUID
+    review_goal: str | None
+    status: str
+    created_at: datetime | None
+    updated_at: datetime | None
+    started_at: datetime | None
+    completed_at: datetime | None
+
+
+@review_run_list_router.get("", response_model=list[ReviewRunSummaryResponse])
+def list_review_runs(
+    project_id: UUID,
+    session: SessionDep,
+) -> list[ReviewRunSummaryResponse]:
+    """列出 Project 下所有 ReviewRun（只读，按创建时间倒序）。"""
+    from sqlalchemy import select
+
+    stmt = (
+        select(ReviewRunRecord)
+        .where(ReviewRunRecord.project_id == project_id)
+        .order_by(ReviewRunRecord.created_at.desc())
+        .limit(50)
+    )
+    records = session.execute(stmt).scalars().all()
+    return [
+        ReviewRunSummaryResponse(
+            id=r.id,
+            project_id=r.project_id,
+            review_goal=r.review_goal,
+            status=r.status,
+            created_at=r.created_at,
+            updated_at=r.updated_at,
+            started_at=r.started_at,
+            completed_at=r.completed_at,
+        )
+        for r in records
+    ]
+
 
 router = APIRouter(prefix="/projects/{project_id}/review-runs/{review_run_id}", tags=["reviews"])
 
