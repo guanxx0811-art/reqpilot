@@ -101,6 +101,8 @@ class ProjectInfo:
     id: UUID
     name: str
     description: str | None
+    goal: str | None
+    tags: tuple[str, ...]
     status: str
     created_at: str
     updated_at: str
@@ -108,13 +110,57 @@ class ProjectInfo:
     @classmethod
     def from_response(cls, item: object) -> ProjectInfo:
         d = _require_dict(item)
+        tags_raw = d.get("tags")
+        if not isinstance(tags_raw, list):
+            raise UnexpectedResponse()
+        tags: tuple[str, ...] = tuple(_require_str(t) for t in tags_raw)
         return cls(
             id=_require_uuid(d.get("id")),
             name=_require_str(d.get("name")),
             description=_require_opt_str(d.get("description")),
+            goal=_require_opt_str(d.get("goal")),
+            tags=tags,
             status=_require_str(d.get("status")),
             created_at=_require_str(d.get("created_at")),
             updated_at=_require_str(d.get("updated_at")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectOverviewInfo:
+    id: UUID
+    name: str
+    description: str | None
+    goal: str | None
+    tags: tuple[str, ...]
+    status: str
+    created_at: str
+    updated_at: str
+    document_count: int
+    requirement_count: int
+    pending_review_count: int
+    confirmed_requirement_count: int
+
+    @classmethod
+    def from_response(cls, item: object) -> ProjectOverviewInfo:
+        d = _require_dict(item)
+        tags_raw = d.get("tags")
+        if not isinstance(tags_raw, list):
+            raise UnexpectedResponse()
+        tags: tuple[str, ...] = tuple(_require_str(t) for t in tags_raw)
+        return cls(
+            id=_require_uuid(d.get("id")),
+            name=_require_str(d.get("name")),
+            description=_require_opt_str(d.get("description")),
+            goal=_require_opt_str(d.get("goal")),
+            tags=tags,
+            status=_require_str(d.get("status")),
+            created_at=_require_str(d.get("created_at")),
+            updated_at=_require_str(d.get("updated_at")),
+            document_count=_require_int(d.get("document_count")),
+            requirement_count=_require_int(d.get("requirement_count")),
+            pending_review_count=_require_int(d.get("pending_review_count")),
+            confirmed_requirement_count=_require_int(d.get("confirmed_requirement_count")),
         )
 
 
@@ -483,6 +529,13 @@ class ReqPilotApiClient:
         except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, OSError):
             raise ConnectionError() from None
 
+    def _patch(self, path: str, body: dict[str, object] | None = None) -> httpx.Response:
+        try:
+            with self._client() as c:
+                return c.patch(f"{self._base_url}{path}", json=body)
+        except (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout, OSError):
+            raise ConnectionError() from None
+
     # ── Projects ──
 
     def list_projects(self) -> list[ProjectInfo]:
@@ -490,12 +543,57 @@ class ReqPilotApiClient:
         items = self._parse_list_response(response, 200)
         return [ProjectInfo.from_response(item) for item in items]
 
-    def create_project(self, name: str, description: str | None = None) -> ProjectInfo:
+    def list_project_overviews(self) -> list[ProjectOverviewInfo]:
+        response = self._get("/projects/overview")
+        items = self._parse_list_response(response, 200)
+        return [ProjectOverviewInfo.from_response(item) for item in items]
+
+    def get_project(self, project_id: UUID) -> ProjectInfo:
+        response = self._get(f"/projects/{project_id}")
+        data = self._handle_response(response, 200)
+        return ProjectInfo.from_response(data)
+
+    def create_project(
+        self,
+        name: str,
+        description: str | None = None,
+        goal: str | None = None,
+        tags: list[str] | None = None,
+    ) -> ProjectInfo:
         body: dict[str, object] = {"name": name}
         if description:
             body["description"] = description
+        if goal:
+            body["goal"] = goal
+        if tags:
+            body["tags"] = tags
         response = self._post("/projects", body)
         data = self._handle_response(response, 201)
+        return ProjectInfo.from_response(data)
+
+    def update_project(
+        self,
+        project_id: UUID,
+        *,
+        name: str | None = None,
+        description: str | None = None,
+        goal: str | None = None,
+        tags: list[str] | None = None,
+        status: str | None = None,
+    ) -> ProjectInfo:
+        body: dict[str, object] = {}
+        if name is not None:
+            body["name"] = name
+        if description is not None:
+            body["description"] = description
+        if goal is not None:
+            body["goal"] = goal
+        if tags is not None:
+            body["tags"] = tags
+        if status is not None:
+            body["status"] = status
+        response = self._patch(f"/projects/{project_id}", body)
+        data = self._handle_response(response, 200)
         return ProjectInfo.from_response(data)
 
     # ── Documents ──

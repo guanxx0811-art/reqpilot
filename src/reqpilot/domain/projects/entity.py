@@ -17,6 +17,8 @@ class Project:
     name: str
     id: UUID = field(default_factory=uuid4)
     description: str | None = None
+    goal: str | None = None
+    tags: list[str] = field(default_factory=list)
     status: ProjectStatus = ProjectStatus.ACTIVE
     created_at: datetime | None = None
     updated_at: datetime | None = None
@@ -28,6 +30,10 @@ class Project:
         self.name = self.name.strip()
         if self.description is not None:
             self.description = self.description.strip() or None
+        if self.goal is not None:
+            self.goal = self.goal.strip() or None
+        # tags：trim、去空、稳定去重
+        self.tags = list(dict.fromkeys(t.strip() for t in self.tags if t.strip()))
 
     @property
     def is_deleted(self) -> bool:
@@ -38,11 +44,13 @@ class Project:
         *,
         name: str | Unset = UNSET,
         description: str | None | Unset = UNSET,
+        goal: str | None | Unset = UNSET,
+        tags: list[str] | Unset = UNSET,
         status: ProjectStatus | Unset = UNSET,
     ) -> None:
-        """受控更新：负责 name/description 的 trim 与空白转 None，以及 status 更新。
+        """受控更新：name/description/goal 的 trim+空白转 None，tags 的去重去空，status 更新。
 
-        ``UNSET`` 表示该字段未提供，保持原值；显式 ``None`` 的 description 清空为 None。
+        ``UNSET`` 表示该字段未提供，保持原值；显式 ``None`` 的 description/goal 清空为 None。
         name 不可为空或空白。
         """
         if not isinstance(name, Unset):
@@ -54,5 +62,11 @@ class Project:
             if description is not None:
                 description = description.strip() or None
             self.description = description
+        if not isinstance(goal, Unset):
+            if goal is not None:
+                goal = goal.strip() or None
+            self.goal = goal
+        if not isinstance(tags, Unset):
+            self.tags = list(dict.fromkeys(t.strip() for t in tags if t.strip()))
         if not isinstance(status, Unset):
             self.status = status

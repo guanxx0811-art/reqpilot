@@ -34,6 +34,8 @@ def _pb(**kw):
         "id": kw.get("id", str(_PID)),
         "name": kw.get("name", "demo"),
         "description": kw.get("desc"),
+        "goal": kw.get("goal"),
+        "tags": kw.get("tags", []),
         "status": "active",
         "created_at": "t",
         "updated_at": "t",

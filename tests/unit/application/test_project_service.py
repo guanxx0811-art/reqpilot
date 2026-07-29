@@ -56,6 +56,18 @@ def test_update_project_name_and_description(service: ProjectService) -> None:
     assert updated.description == "new desc"
 
 
+def test_update_project_goal(service: ProjectService) -> None:
+    project = service.create_project(name="demo")
+    updated = service.update_project(project.id, goal="  achieve  ")
+    assert updated.goal == "achieve"
+
+
+def test_update_project_tags(service: ProjectService) -> None:
+    project = service.create_project(name="demo")
+    updated = service.update_project(project.id, tags=["  a  ", "b", "  a "])
+    assert updated.tags == ["a", "b"]
+
+
 def test_update_project_description_null_clears(service: ProjectService) -> None:
     project = service.create_project(name="demo", description="desc")
     updated = service.update_project(project.id, description=None)
@@ -77,10 +89,19 @@ def test_update_project_status(service: ProjectService) -> None:
 
 
 def test_update_project_all_omitted_keeps_values(service: ProjectService) -> None:
-    project = service.create_project(name="demo", description="desc")
-    updated = service.update_project(project.id, name=UNSET, description=UNSET, status=UNSET)
+    project = service.create_project(name="demo", description="desc", goal="g", tags=["a"])
+    updated = service.update_project(
+        project.id,
+        name=UNSET,
+        description=UNSET,
+        goal=UNSET,
+        tags=UNSET,
+        status=UNSET,
+    )
     assert updated.name == "demo"
     assert updated.description == "desc"
+    assert updated.goal == "g"
+    assert updated.tags == ["a"]
     assert updated.status is ProjectStatus.ACTIVE
 
 

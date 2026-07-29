@@ -13,6 +13,8 @@ def test_project_create_minimal() -> None:
     assert p.name == "demo"
     assert p.status is ProjectStatus.ACTIVE
     assert p.description is None
+    assert p.goal is None
+    assert p.tags == []
     assert p.deleted_at is None
 
 
@@ -31,6 +33,16 @@ def test_project_name_empty_rejected() -> None:
 def test_project_description_trimmed_to_none() -> None:
     p = Project(name="demo", description="   ")
     assert p.description is None
+
+
+def test_project_goal_trimmed_to_none() -> None:
+    p = Project(name="demo", goal="   ")
+    assert p.goal is None
+
+
+def test_project_tags_trimmed_and_deduped() -> None:
+    p = Project(name="demo", tags=["  a  ", "b", "  a ", ""])
+    assert p.tags == ["a", "b"]
 
 
 def test_project_update_name() -> None:
@@ -66,15 +78,47 @@ def test_project_update_description_omitted_keeps_value() -> None:
     assert p.description == "desc"
 
 
+def test_project_update_goal() -> None:
+    p = Project(name="demo")
+    p.update(goal="  achieve  ")
+    assert p.goal == "achieve"
+
+
+def test_project_update_goal_null_clears() -> None:
+    p = Project(name="demo", goal="orig")
+    p.update(goal=None)
+    assert p.goal is None
+
+
+def test_project_update_tags() -> None:
+    p = Project(name="demo")
+    p.update(tags=["  x  ", "y", "  x "])
+    assert p.tags == ["x", "y"]
+
+
 def test_project_update_status() -> None:
     p = Project(name="demo")
     p.update(status=ProjectStatus.ARCHIVED)
     assert p.status is ProjectStatus.ARCHIVED
 
 
+def test_project_update_status_planning() -> None:
+    p = Project(name="demo")
+    p.update(status=ProjectStatus.PLANNING)
+    assert p.status is ProjectStatus.PLANNING
+
+
+def test_project_update_status_completed() -> None:
+    p = Project(name="demo")
+    p.update(status=ProjectStatus.COMPLETED)
+    assert p.status is ProjectStatus.COMPLETED
+
+
 def test_project_update_all_omitted_keeps_values() -> None:
-    p = Project(name="demo", description="desc", status=ProjectStatus.ACTIVE)
+    p = Project(name="demo", description="desc", goal="g", tags=["a"], status=ProjectStatus.ACTIVE)
     p.update()
     assert p.name == "demo"
     assert p.description == "desc"
+    assert p.goal == "g"
+    assert p.tags == ["a"]
     assert p.status is ProjectStatus.ACTIVE
