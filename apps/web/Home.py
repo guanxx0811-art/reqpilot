@@ -17,11 +17,6 @@ _PAGES_ROOT = _WEB_ROOT / "pages"
 def render_home() -> None:
     """首页渲染内容——项目总览与快速开始指引。"""
 
-    # ── 侧边栏底部：当前项目上下文 ──
-    with st.sidebar:
-        st.divider()
-        render_project_context()
-
     # ── 首页内容 ──
     st.title("ReqPilot")
     st.caption("基于证据、由人主导决策的 AI 需求分析与评审 Copilot")
@@ -101,6 +96,11 @@ def main() -> None:
 
     navigation = st.navigation(pages)
     navigation.run()
+
+    # 侧边栏底部：当前项目上下文（所有页面共享）
+    with st.sidebar:
+        st.divider()
+        render_project_context()
 
 
 if __name__ == "__main__":

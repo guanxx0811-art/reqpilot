@@ -264,7 +264,16 @@
   - 产品展示模式隐藏 Streamlit 品牌痕迹
   - 统一页头接入 7 个页面
   - 七个页面可打开、无 ModuleNotFoundError / Page not found / traceback
-- 自动验证：待执行。
+- 自动验证：
+  - 导航测试 4 passed（`test_home_navigation.py`）。
+  - 组件测试 19 passed（`test_components.py`）。
+  - Ruff Check 通过（Home.py、layout.py）。
+  - Ruff Format Check 通过。
+  - Streamlit 8502 端口启动 HTTP 200，7 页导入无报错。
+  - 全局项目上下文覆盖全部 7 页（从 main() 底部 sidebar 渲染）。
+  - 首页无重复项目上下文。
+  - `docs/ui_rebuild_spec.md` 已改为完整自包含规范。
+  - 动态 HTML（项目名称、状态）已增加 `html.escape`。
 - 人工验收标准：用户浏览器截图确认视觉风格符合规范，Kimi 视觉审查通过。未经浏览器确认，不得标记 Closed。
 
 ## 当前环境限制
@@ -282,4 +291,4 @@
 | 日期 | 变更内容 | 关联提交 |
 | --- | --- | --- |
 | 2026-07-29 | 初始创建台账，从 `docs/local_uat_findings.md` 迁移 8 条记录 | —（本次提交） |
-| 2026-07-29 | 新增 UAT-F-009（UI 重构需求），启动 Batch 1 | —（Batch 1 进行中） |
+| 2026-07-29 | Batch 1 纠偏：全局项目上下文覆盖全部页面、规范文档补全为自包含、动态 HTML escape | —（本次提交） |

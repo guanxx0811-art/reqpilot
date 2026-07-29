@@ -5,10 +5,11 @@
 
 from __future__ import annotations
 
+import html
+
 import streamlit as st
 
 from apps.web.theme import (
-    BODY_COLOR,
     SECONDARY_TEXT,
     TITLE_COLOR,
     apply_theme,
@@ -40,16 +41,16 @@ def render_project_context() -> None:
     显示：
     - 当前项目名称；无项目时显示"尚未选择项目"
     - 当前项目状态（如果现有数据支持）
-    - 项目切换入口
 
-    不新增项目字段，不复用现有 session_state 的数据。
+    复用现有 session_state（current_project_id、_current_project_info），
+    不新增项目字段。
     """
     project_id = st.session_state.get("current_project_id")
     info = st.session_state.get("_current_project_info", {})
 
     if project_id and info:
-        project_name = info.get("name", str(project_id)[:8] + "…")
-        project_status = info.get("status", "active")
+        project_name = html.escape(info.get("name", str(project_id)[:8] + "…"))
+        project_status = html.escape(info.get("status", "active"))
 
         st.sidebar.markdown(
             f"<p style='color:{SECONDARY_TEXT}; font-size:11px; "
@@ -91,14 +92,6 @@ def render_sidebar_header() -> None:
         unsafe_allow_html=True,
     )
     st.sidebar.caption("AI 需求分析与评审 Copilot")
-
-    project_id = st.session_state.get("current_project_id")
-    if not project_id:
-        st.sidebar.markdown(
-            f"<p style='color:{BODY_COLOR}; font-size:14px; margin-top:12px;'>"
-            f"👈 请前往<a href='/项目中心' style='color:#7F56D9;'>项目中心</a>选择项目</p>",
-            unsafe_allow_html=True,
-        )
 
 
 def render_sidebar_footer() -> None:
