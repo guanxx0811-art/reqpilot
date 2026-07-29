@@ -115,25 +115,24 @@ class TestHomeNavigation:
             assert resolved.name == fname, f"页面文件名不匹配: 期望 {fname}，实际 {resolved.name}"
 
     def test_navigation_sections(self):
-        """验证 st.navigation 接收 dict，包含三个分组且每组页数正确。"""
+        """验证 st.navigation 使用 hidden 模式，自定义侧边栏渲染。"""
         mock_page = MagicMock()
         mock_nav = MagicMock()
+        mock_sidebar = MagicMock()
 
         with (
             patch.object(st, "set_page_config"),
             patch.object(st, "Page", mock_page),
             patch.object(st, "navigation", mock_nav),
+            patch.object(st, "sidebar", mock_sidebar, create=True),
         ):
             from apps.web.Home import main
 
             main()
 
-        # 验证 st.navigation 显式参数
-        assert mock_nav.call_args.kwargs.get("position") == "sidebar", (
-            f"position 应为 'sidebar'，实际 {mock_nav.call_args.kwargs.get('position')}"
-        )
-        assert mock_nav.call_args.kwargs.get("expanded") is True, (
-            f"expanded 应为 True，实际 {mock_nav.call_args.kwargs.get('expanded')}"
+        # Batch 4: 使用 position="hidden"，自定义侧边栏
+        assert mock_nav.call_args.kwargs.get("position") == "hidden", (
+            f"position 应为 'hidden'，实际 {mock_nav.call_args.kwargs.get('position')}"
         )
 
         pages_arg = mock_nav.call_args[0][0]
@@ -141,23 +140,14 @@ class TestHomeNavigation:
         assert list(pages_arg.keys()) == ["工作台", "需求流程", "分析"], (
             f"导航分组应为 ['工作台', '需求流程', '分析']，实际 {list(pages_arg.keys())}"
         )
-
-        # 工作台：首页 + 项目中心
         assert len(pages_arg["工作台"]) == 2
-
-        # 需求流程：文档管理、AI 需求评审、人工审核、需求登记表
         assert len(pages_arg["需求流程"]) == 4
-
-        # 分析：评估看板
         assert len(pages_arg["分析"]) == 1
 
-        # 通过 st.Page call_args 间接验证各组标题
+        # 验证 st.Page 仍被调用 7 次
+        assert mock_page.call_count == 7
         titles = [c.kwargs["title"] for c in mock_page.call_args_list]
-        # 首页
-        assert titles[0] == "首页"
-        # 工作台
-        assert titles[1] == "项目中心"
-        # 需求流程
-        assert titles[2:6] == ["文档管理", "AI 需求评审", "人工审核", "需求登记表"]
-        # 分析
-        assert titles[6] == "评估看板"
+        expected = [
+            "首页", "项目中心", "文档管理", "AI 需求评审", "人工审核", "需求登记表", "评估看板"
+        ]
+        assert titles == expected

@@ -127,58 +127,24 @@ code, pre, .stCodeBlock, .stCode {{
     background-color: {SIDEBAR_BG};
 }}
 
-/* ── 侧边栏品牌区（CSS ::before 置于导航顶部）── */
-/* Streamlit 1.60: 导航根节点为 div[data-testid="stSidebarNav"]，不使用标签限定。 */
-[data-testid="stSidebarNav"]::before {{
-    content: "ReqPilot\\A AI 需求分析与评审 Copilot";
-    display: block;
-    white-space: pre;
-    font-family: {FONT_SANS};
-    font-size: 22px;
-    font-weight: 700;
-    line-height: 1.2;
-    color: {TITLE_COLOR};
-    padding: 10px 8px 14px 8px;
-    border-bottom: 1px solid {NORMAL_BORDER};
-    margin-bottom: 8px;
-}}
-
-/* ── 一级菜单分组标题 ── */
-/* Streamlit 1.60: 分组标题使用 data-testid="stNavSectionHeader" */
-[data-testid="stNavSectionHeader"] {{
-    background-color: {SECONDARY_PURPLE_BG} !important;
-    font-size: 14px !important;
-    font-weight: 600 !important;
-    line-height: 20px !important;
-    color: {TITLE_COLOR} !important;
-    padding: 8px 10px !important;
-    border-radius: 6px !important;
-    margin-top: 10px !important;
-    margin-bottom: 2px !important;
-}}
-[data-testid="stNavSectionHeader"]:first-of-type {{
-    margin-top: 4px !important;
-}}
-
-/* ── 二级页面链接 ── */
-a[data-testid="stSidebarNavLink"] {{
-    font-size: 15px !important;
-    min-height: 40px !important;
-    padding-top: 9px !important;
-    padding-bottom: 9px !important;
-    margin-top: 2px !important;
-    margin-bottom: 2px !important;
-    margin-left: 6px !important;
+/* ── 自定义侧边栏 page_link 样式 ── */
+/* 普通页面链接 */
+section[data-testid="stSidebar"] a {{
+    font-size: 16px !important;
+    min-height: 42px !important;
+    padding: 6px 10px !important;
+    margin: 2px 6px !important;
     border-radius: 8px !important;
+    font-weight: 400 !important;
 }}
-a[data-testid="stSidebarNavLink"]:hover {{
+section[data-testid="stSidebar"] a:hover {{
     background-color: {SECONDARY_PURPLE_BG} !important;
 }}
-a[data-testid="stSidebarNavLink"][aria-current="page"] {{
+/* 当前页面：浅紫背景 + 品牌紫文字 */
+section[data-testid="stSidebar"] a[kind="secondary"] {{
     background-color: {SELECTED_MENU_BG} !important;
     color: {BRAND_PURPLE} !important;
     font-weight: 500 !important;
-    border-radius: 8px !important;
 }}
 
 /* ── Streamlit 产品展示模式：隐藏品牌痕迹 ── */

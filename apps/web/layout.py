@@ -10,6 +10,8 @@ import html
 import streamlit as st
 
 from apps.web.theme import (
+    BODY_COLOR,
+    BRAND_PURPLE,
     SECONDARY_TEXT,
     TITLE_COLOR,
     apply_theme,
@@ -83,21 +85,57 @@ def render_project_context() -> None:
     st.sidebar.divider()
 
 
-def render_sidebar_header() -> None:
-    """渲染侧边栏顶部品牌区域。"""
-    st.sidebar.markdown(
-        f"<div style='padding:8px 0 12px 0;'>"
-        f"<span style='color:{TITLE_COLOR}; font-size:22px; font-weight:700;'>ReqPilot</span>"
-        f"</div>",
+def render_sidebar_brand() -> None:
+    """侧边栏品牌区——使用 Streamlit 原生组件。"""
+    st.markdown(
+        f"<p style='color:{TITLE_COLOR}; font-size:20px; font-weight:700; "
+        f"margin:0 0 2px 0; padding-top:4px;'>ReqPilot</p>",
         unsafe_allow_html=True,
     )
-    st.sidebar.caption("AI 需求分析与评审 Copilot")
+    st.markdown(
+        f"<p style='color:{SECONDARY_TEXT}; font-size:12px; font-weight:400; "
+        f"margin:0 0 12px 0;'>AI 需求分析与评审 Copilot</p>",
+        unsafe_allow_html=True,
+    )
 
 
-def render_sidebar_footer() -> None:
-    """渲染侧边栏底部的项目切换入口。"""
-    st.sidebar.divider()
-    render_project_context()
+def render_custom_sidebar(
+    page_groups: dict[str, list[object]], current_page: object
+) -> None:
+    """使用原生 Streamlit 组件渲染自定义侧边栏。
+
+    page_groups 必须与传给 st.navigation() 的 dict 一致。
+    current_page 为 st.navigation() 的返回值。
+    """
+    render_sidebar_brand()
+
+    current_url = getattr(current_page, "url_path", "")
+
+    for group_name, pages in page_groups.items():
+        # 一级分组标题：左侧紫色短竖线
+        st.markdown(
+            f"<div style='border-left:3px solid {BRAND_PURPLE}; "
+            f"padding:4px 0 4px 10px; margin:14px 0 5px 0;'>"
+            f"<span style='color:{BODY_COLOR}; font-size:15px; font-weight:600;'>"
+            f"{group_name}</span></div>",
+            unsafe_allow_html=True,
+        )
+
+        for page in pages:
+            page_url = getattr(page, "url_path", "")
+            is_current = current_url and page_url and current_url == page_url
+
+            label = getattr(page, "title", "") or ""
+            if is_current:
+                label = f"● {label}"
+
+            st.page_link(
+                page,
+                label=label,
+                use_container_width=True,
+            )
+
+    # 侧边栏底部不需要额外的 divider——调用方负责渲染项目上下文
 
 
 def render_project_header_card() -> None:
