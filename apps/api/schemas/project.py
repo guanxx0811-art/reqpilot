@@ -15,6 +15,7 @@ class ProjectCreate(BaseModel):
     description: str | None = None
     goal: str | None = None
     tags: list[str] | None = None
+    status: str | None = None
 
     @field_validator("name")
     @classmethod
@@ -44,6 +45,15 @@ class ProjectCreate(BaseModel):
         if v is None:
             return []
         return list(dict.fromkeys(t.strip() for t in v if t.strip()))
+
+    @field_validator("status")
+    @classmethod
+    def _validate_create_status(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        if v not in ("planning", "active", "completed"):
+            raise ValueError("创建时 status 必须为 planning / active / completed，不允许 archived")
+        return v
 
 
 class ProjectUpdate(BaseModel):

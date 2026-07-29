@@ -75,6 +75,7 @@ def create_project(
             description=payload.description,
             goal=payload.goal,
             tags=payload.tags,
+            status=payload.status,
         )
     except (ValidationError, ValueError) as e:
         raise HTTPException(status_code=422, detail=str(e)) from e

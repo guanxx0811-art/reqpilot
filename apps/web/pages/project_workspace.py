@@ -181,6 +181,7 @@ def _create_project_dialog(api: ReqPilotApiClient) -> None:
                         description=description.strip() or None,
                         goal=goal.strip() or None,
                         tags=tags,
+                        status=status,
                     )
                 except ConnectionError as e:
                     show_error_safe(e.http_status, e.safe_message)
@@ -191,19 +192,13 @@ def _create_project_dialog(api: ReqPilotApiClient) -> None:
                 except ApiError as e:
                     show_error_safe(e.http_status, e.safe_message)
                     return
-            # 更新 status（create 默认 active，但用户可能选 planning/completed）
-            if status != "active":
-                try:
-                    api.update_project(new_project.id, status=status)
-                except Exception:
-                    pass  # 状态更新失败不阻塞——已创建为 active
             select_project(
                 {
                     "id": str(new_project.id),
                     "name": new_project.name,
                     "description": new_project.description,
                     "goal": new_project.goal,
-                    "status": status,
+                    "status": new_project.status,
                     "tags": list(new_project.tags),
                     "created_at": new_project.created_at,
                     "updated_at": new_project.updated_at,

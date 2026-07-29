@@ -22,13 +22,16 @@ class ProjectService:
         description: str | None = None,
         goal: str | None = None,
         tags: list[str] | None = None,
+        status: str | None = None,
     ) -> Project:
+        project_status = ProjectStatus(status) if status else ProjectStatus.ACTIVE
         project = Project(
             id=uuid4(),
             name=name,
             description=description,
             goal=goal,
             tags=tags or [],
+            status=project_status,
         )
         return self._repo.create(project)
 

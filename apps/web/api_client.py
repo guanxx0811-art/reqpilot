@@ -559,6 +559,7 @@ class ReqPilotApiClient:
         description: str | None = None,
         goal: str | None = None,
         tags: list[str] | None = None,
+        status: str | None = None,
     ) -> ProjectInfo:
         body: dict[str, object] = {"name": name}
         if description:
@@ -567,6 +568,8 @@ class ReqPilotApiClient:
             body["goal"] = goal
         if tags:
             body["tags"] = tags
+        if status:
+            body["status"] = status
         response = self._post("/projects", body)
         data = self._handle_response(response, 201)
         return ProjectInfo.from_response(data)

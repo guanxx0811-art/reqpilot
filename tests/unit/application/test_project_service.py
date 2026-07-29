@@ -49,6 +49,24 @@ def service() -> ProjectService:
     return ProjectService(FakeProjectRepository())
 
 
+def test_create_project_planning_status(service: ProjectService) -> None:
+    """创建时提供 planning → 持久化为 planning。"""
+    project = service.create_project(name="p", status="planning")
+    assert project.status is ProjectStatus.PLANNING
+
+
+def test_create_project_completed_status(service: ProjectService) -> None:
+    """创建时提供 completed → 持久化为 completed。"""
+    project = service.create_project(name="p", status="completed")
+    assert project.status is ProjectStatus.COMPLETED
+
+
+def test_create_project_default_active(service: ProjectService) -> None:
+    """不提供 status → 默认 active。"""
+    project = service.create_project(name="p")
+    assert project.status is ProjectStatus.ACTIVE
+
+
 def test_update_project_name_and_description(service: ProjectService) -> None:
     project = service.create_project(name="demo", description="desc")
     updated = service.update_project(project.id, name="  new  ", description="  new desc  ")

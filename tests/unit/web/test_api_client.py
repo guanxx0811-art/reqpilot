@@ -102,6 +102,30 @@ class TestSuccessAndContract:
         r = _client(h).create_project("new")
         assert r.name == "new"
 
+    def test_create_project_with_status(self):
+        """create_project 传入 status 时，HTTP 请求体包含 status。"""
+        import json
+
+        def h(req):
+            body = json.loads(req.content)
+            assert body["status"] == "planning"
+            return _json(201, _pb(name="p"))
+
+        r = _client(h).create_project("p", status="planning")
+        assert r.name == "p"
+
+    def test_create_project_without_status(self):
+        """create_project 不传 status 时，HTTP 请求体不含 status（向后兼容）。"""
+        import json
+
+        def h(req):
+            body = json.loads(req.content)
+            assert "status" not in body
+            return _json(201, _pb(name="p"))
+
+        r = _client(h).create_project("p")
+        assert r.name == "p"
+
     def test_list_documents_route(self):
         def h(req):
             assert f"/projects/{_PID}/documents" in str(req.url)

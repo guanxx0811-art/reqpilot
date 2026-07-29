@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from apps.api.schemas.document import DocumentUpdate
-from apps.api.schemas.project import ProjectUpdate
+from apps.api.schemas.project import ProjectCreate, ProjectUpdate
 
 
 def test_project_update_omitted_fields_not_in_fields_set() -> None:
@@ -87,6 +87,25 @@ def test_project_update_status_completed_allowed() -> None:
 def test_project_update_status_invalid_rejected() -> None:
     with pytest.raises(ValueError):
         ProjectUpdate.model_validate({"status": "deleted"})
+
+
+def test_project_create_status_valid() -> None:
+    """ProjectCreate 接受 planning / active / completed。"""
+    for s in ("planning", "active", "completed"):
+        payload = ProjectCreate.model_validate({"name": "p", "status": s})
+        assert payload.status == s
+
+
+def test_project_create_status_none_defaults() -> None:
+    """ProjectCreate 未提供 status → None（保持向后兼容）。"""
+    payload = ProjectCreate.model_validate({"name": "p"})
+    assert payload.status is None
+
+
+def test_project_create_status_archived_rejected() -> None:
+    """ProjectCreate 拒绝 archived。"""
+    with pytest.raises(ValueError):
+        ProjectCreate.model_validate({"name": "p", "status": "archived"})
 
 
 def test_document_update_omitted_fields_not_in_fields_set() -> None:
