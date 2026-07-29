@@ -453,26 +453,36 @@ def run(client: ReqPilotApiClient | None = None) -> None:
 
         with col:
             with st.container(border=True):
-                # 名称
-                prefix = "✅ " if is_selected else ""
-                header_html = (
-                    f"<span style='font-weight:600; font-size:15px; color:#101828;'>"
-                    f"{prefix}{name}</span>"
+                # 名称行 + 当前项目标签
+                name_html = (
+                    f"<span style='font-weight:600; font-size:15px; color:#101828;'>{name}</span>"
                 )
-                st.markdown(header_html, unsafe_allow_html=True)
+                if is_selected:
+                    name_html += (
+                        " <span style='display:inline-block;background:#F4EBFF;"
+                        "color:#7F56D9;padding:1px 8px;border-radius:10px;"
+                        "font-size:11px;font-weight:500;margin-left:6px;'>当前项目</span>"
+                    )
+                st.markdown(name_html, unsafe_allow_html=True)
+
                 # 状态
                 render_status_badge(status)
-                # 简介（最多两行）
+
+                # 简介区（始终占两行高度）
                 if desc:
                     truncated = desc[:100] + "…" if len(desc) > 100 else desc
-                    st.markdown(
-                        f"<p style='color:{SECONDARY_TEXT}; font-size:13px; "
-                        f"line-height:1.4; margin:6px 0; "
-                        f"display:-webkit-box; -webkit-line-clamp:2; "
-                        f"-webkit-box-orient:vertical; overflow:hidden;'>{truncated}</p>",
-                        unsafe_allow_html=True,
-                    )
-                # 标签（最多 3 个）
+                    desc_content = truncated
+                else:
+                    desc_content = "&nbsp;"
+                st.markdown(
+                    f"<p style='color:{SECONDARY_TEXT}; font-size:13px; "
+                    f"line-height:1.4; margin:6px 0; min-height:2.8em; "
+                    f"display:-webkit-box; -webkit-line-clamp:2; "
+                    f"-webkit-box-orient:vertical; overflow:hidden;'>{desc_content}</p>",
+                    unsafe_allow_html=True,
+                )
+
+                # 标签区（始终保留一行高度）
                 if tags:
                     shown_tags = tags[:3]
                     tag_parts = []
@@ -488,10 +498,13 @@ def run(client: ReqPilotApiClient | None = None) -> None:
                             f"<span style='color:{SECONDARY_TEXT};font-size:11px;'>"
                             f"+{len(tags) - 3}</span>"
                         )
-                    st.markdown(
-                        f"<div style='margin:4px 0;'>{tag_html}</div>",
-                        unsafe_allow_html=True,
-                    )
+                else:
+                    tag_html = "&nbsp;"
+                st.markdown(
+                    f"<div style='margin:4px 0; min-height:1.4em;'>{tag_html}</div>",
+                    unsafe_allow_html=True,
+                )
+
                 # 统计
                 st.markdown(
                     f"<span style='color:{SECONDARY_TEXT}; font-size:12px;'>"
@@ -500,11 +513,17 @@ def run(client: ReqPilotApiClient | None = None) -> None:
                 )
                 # 更新时间
                 st.caption(f"更新于 {updated}")
-                # 操作按钮
+
+                # 操作按钮：始终两列等高
                 col_enter, col_edit = st.columns(2)
                 with col_enter:
                     if is_selected:
-                        st.success("已选择", icon="✅")
+                        st.button(
+                            "当前项目",
+                            key=f"enter_{proj_id}",
+                            disabled=True,
+                            use_container_width=True,
+                        )
                     else:
                         if st.button("进入", key=f"enter_{proj_id}", use_container_width=True):
                             select_project(
