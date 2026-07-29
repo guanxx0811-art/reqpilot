@@ -247,14 +247,41 @@ input:focus, textarea:focus, select:focus {{
     padding: 16px !important;
 }}
 
-/* ── Dialog 位置调整 ── */
-/* st.dialog 容器：下移离开视口顶部，限制最大高度，内容区可滚动 */
-[data-testid="stDialog"] {{
-    margin-top: 7vh !important;
+/* ── 项目卡片 ── */
+.reqpilot-card {{
+    background: {CARD_BG} !important;
+    border: 1px solid {NORMAL_BORDER} !important;
+    border-radius: {CARD_RADIUS} !important;
+    box-shadow: {CARD_SHADOW} !important;
+    padding: 20px !important;
+    margin-bottom: 12px !important;
+    transition: box-shadow 0.15s ease, border-color 0.15s ease;
 }}
+.reqpilot-card:hover {{
+    border-color: {PURPLE_BORDER} !important;
+    box-shadow: 0 2px 8px rgba(127, 86, 217, 0.10) !important;
+}}
+.reqpilot-card-selected {{
+    background: {SECONDARY_PURPLE_BG} !important;
+    border: 1px solid {BRAND_PURPLE} !important;
+    border-radius: {CARD_RADIUS} !important;
+    box-shadow: 0 4px 12px rgba(127, 86, 217, 0.12) !important;
+    padding: 20px !important;
+    margin-bottom: 12px !important;
+}}
+
+/* ── Dialog 位置调整 ── */
+/* 内部面板下移，遮罩保持全屏覆盖 */
 [data-testid="stDialog"] > div:first-child {{
-    max-height: 82vh !important;
+    margin-top: 6vh !important;
+    max-height: 84vh !important;
     overflow-y: auto !important;
+}}
+@media (max-height: 700px) {{
+    [data-testid="stDialog"] > div:first-child {{
+        margin-top: 2vh !important;
+        max-height: 92vh !important;
+    }}
 }}
 
 /* ── 分割线 ── */
