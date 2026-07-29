@@ -130,6 +130,16 @@ code, pre, .stCodeBlock, .stCode {{
 [data-testid="stSidebar"] > div:first-child {{
     padding-top: 8px !important;
 }}
+/* 压缩 stSidebarHeader：locked 模式下无折叠按钮，仅含占位 spacer。
+   60px 默认高度 + 16px margin-bottom 形成大块空白，缩至 0。 */
+[data-testid="stSidebarHeader"] {{
+    height: auto !important;
+    margin-bottom: 0 !important;
+}}
+[data-testid="stLogoSpacer"] {{
+    height: 0 !important;
+    min-height: 0 !important;
+}}
 
 /* ── 自定义侧边栏 page_link 样式 ── */
 /* 普通页面链接 */
