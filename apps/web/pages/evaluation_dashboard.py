@@ -82,13 +82,12 @@ def _render_model_status(baseline: EvaluationBaselineInfo) -> None:
     """渲染模型使用状态。"""
     if not baseline.real_model_used:
         st.info("⚠️ 当前评估基于离线预测数据，未实时调用模型。指标仅供参考。")
-    if not baseline.token_usage_available:
-        st.caption("🔸 Token 用量统计当前不可用")
+    # Token 不可用时不在普通页面展示，仅放入收起的技术详情
 
 
 def _render_recommendation(recommendation: str | None) -> None:
     if recommendation:
-        st.caption(f"**评估结论**: {recommendation}")
+        st.caption(f"**评估结论**: {_status_label(recommendation)}")
 
 
 def _render_configurations(configs: tuple[EvalConfiguration, ...]) -> None:
@@ -113,6 +112,7 @@ def _render_configurations(configs: tuple[EvalConfiguration, ...]) -> None:
             with st.expander("技术详情", expanded=False):
                 st.caption(f"model_role: {cfg.model_role}")
                 st.caption(f"prompt_version: {cfg.prompt_version}")
+                st.caption("Token 用量: 当前评估未提供该指标")
 
 
 def _render_case_table(cases: tuple[EvalCaseResult, ...]) -> None:
@@ -122,15 +122,17 @@ def _render_case_table(cases: tuple[EvalCaseResult, ...]) -> None:
     for c in cases:
         hm = c.human_decision_match
         hm_str = "✓" if hm is True else ("✗" if hm is False else "N/A")
-        rows.append({
-            "用例 ID": c.case_id,
-            "结构": "✓" if c.schema_valid else "✗",
-            "引用": f"{c.citation_completeness:.0%}",
-            "分类": "✓" if c.category_match else "✗",
-            "字段": f"{c.required_field_completeness:.0%}",
-            "人工": hm_str,
-            "全项": "✓" if c.all_correct else "✗",
-        })
+        rows.append(
+            {
+                "用例 ID": c.case_id,
+                "结构": "✓" if c.schema_valid else "✗",
+                "引用": f"{c.citation_completeness:.0%}",
+                "分类": "✓" if c.category_match else "✗",
+                "字段": f"{c.required_field_completeness:.0%}",
+                "人工": hm_str,
+                "全项": "✓" if c.all_correct else "✗",
+            }
+        )
     st.dataframe(
         rows,
         use_container_width=True,

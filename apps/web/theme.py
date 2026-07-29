@@ -101,7 +101,9 @@ _GLOBAL_CSS = f"""
 }}
 
 /* ── 全局字体 ── */
-html, body, .stApp, .stMarkdown, .stText, p, span, div, button, input, textarea, select {{
+/* 注意：span 不在列表中——Streamlit Material Icons 使用 span.material-symbols-outlined。
+   对 span 强制 !important 会覆盖图标字体，导致 ligature 原始文字（expand_more 等）暴露。 */
+html, body, .stApp, .stMarkdown, .stText, p, div, button, input, textarea, select {{
     font-family: {FONT_SANS} !important;
 }}
 
@@ -253,15 +255,6 @@ div[class*="st-key-spc_"] {{
     background: {SECONDARY_PURPLE_BG} !important;
     border-color: {BRAND_PURPLE} !important;
     box-shadow: 0 4px 12px rgba(127, 86, 217, 0.12) !important;
-}}
-
-/* ── 侧边栏 Material Icon 后备 ── */
-/* 当 CDN 字体不可用时，隐藏导航组标题中暴露的 expand_more 等原始文字 */
-[data-testid="stSidebar"] .stSidebarNavItems button span {{
-    overflow: hidden;
-    text-indent: -99px;
-    display: inline-block;
-    width: 18px;
 }}
 
 /* ── Dialog 位置调整 ── */

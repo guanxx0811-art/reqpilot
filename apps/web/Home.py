@@ -11,7 +11,7 @@ from pathlib import Path
 import streamlit as st
 
 from apps.web.api_client import ReqPilotApiClient
-from apps.web.layout import init_page, render_project_context
+from apps.web.layout import init_page, render_project_context, render_sidebar_header
 from apps.web.theme import SECONDARY_TEXT, TITLE_COLOR
 from apps.web.ui_components import (
     render_empty_state,
@@ -22,6 +22,19 @@ from apps.web.ui_components import (
 _WEB_ROOT = Path(__file__).resolve().parent
 _PAGES_ROOT = _WEB_ROOT / "pages"
 _API_CLIENT_KEY = "_reqpilot_api_client"
+
+
+def _fmt_ts(ts: str) -> str:
+    """将 ISO 时间戳格式化为 YYYY-MM-DD HH:mm，空值返回 '—'。"""
+    if not ts:
+        return "—"
+    try:
+        from datetime import datetime
+
+        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        return dt.strftime("%Y-%m-%d %H:%M")
+    except (ValueError, TypeError):
+        return ts[:16] if len(ts) >= 16 else ts
 
 
 def _get_client() -> ReqPilotApiClient:
@@ -125,42 +138,45 @@ def render_home_project_overview(client: ReqPilotApiClient) -> None:
                 current_overview = o
                 break
 
-    # 项目名称和基本信息
     project_name = info.get("name", str(project_id)[:8] + "…")
     st.title(project_name)
 
-    col_meta, col_status = st.columns([6, 1])
-    with col_meta:
-        desc = info.get("description")
-        goal = info.get("goal")
-        if desc:
-            st.markdown(
-                f"<p style='color:{SECONDARY_TEXT}; font-size:15px;'>{desc}</p>",
-                unsafe_allow_html=True,
-            )
-        if goal:
-            st.markdown(
-                f"<p style='color:{SECONDARY_TEXT}; font-size:14px;'>🎯 {goal}</p>",
-                unsafe_allow_html=True,
-            )
+    # 状态 + 标签
+    col_status, col_tags = st.columns([2, 8])
     with col_status:
         status = info.get("status", "active")
         render_status_badge(status)
+    with col_tags:
+        tags = info.get("tags", [])
+        if tags:
+            tag_html = " ".join(
+                f"<span style='display:inline-block;background:#F9F5FF;color:#7F56D9;"
+                f"padding:2px 8px;border-radius:8px;font-size:12px;margin-right:4px;'>{t}</span>"
+                for t in tags[:10]
+            )
+            st.markdown(tag_html, unsafe_allow_html=True)
 
-    # 标签
-    tags = info.get("tags", [])
-    if tags:
-        tag_html = " ".join(
-            f"<span style='display:inline-block;background:#F9F5FF;color:#7F56D9;"
-            f"padding:2px 8px;border-radius:8px;font-size:12px;margin-right:4px;'>{t}</span>"
-            for t in tags[:10]
+    # 字段信息（始终有标签）
+    desc = info.get("description")
+    goal = info.get("goal")
+    lines: list[str] = []
+    if desc:
+        lines.append(f"项目简介：{desc}")
+    if goal:
+        lines.append(f"项目目标：{goal}")
+    if not lines:
+        lines.append("暂无详细描述")
+    for line in lines:
+        st.markdown(
+            f"<p style='color:{SECONDARY_TEXT}; font-size:14px; margin:4px 0;'>{line}</p>",
+            unsafe_allow_html=True,
         )
-        st.markdown(tag_html, unsafe_allow_html=True)
 
+    created = _fmt_ts(info.get("created_at", ""))
+    updated = _fmt_ts(info.get("updated_at", ""))
     st.markdown(
         f"<p style='color:{SECONDARY_TEXT}; font-size:13px; margin-top:4px;'>"
-        f"创建时间：{info.get('created_at', '—')}　|　"
-        f"最近更新：{info.get('updated_at', '—')}</p>",
+        f"创建时间：{created}　|　最近更新：{updated}</p>",
         unsafe_allow_html=True,
     )
 
@@ -223,6 +239,10 @@ def render_home() -> None:
 def main() -> None:
     # 页面配置与全局主题（必须在第一个 Streamlit 命令处调用）
     init_page()
+
+    # 侧边栏品牌区
+    with st.sidebar:
+        render_sidebar_header()
 
     # 分组导航
     pages = {
