@@ -5,9 +5,10 @@
 ## Git 基线
 
 - 当前分支：`phase-9-5-local-uat`。
-- 当前 HEAD：`021d621`（parent：`b0ff264`）。
+- 当前 HEAD：`6ca0c43`（parent：`198b78b`）。
 - Phase 8 final chain：`7d783b3` → `542897d`。
 - Phase 9 final commit：`021d621`。
+- Phase 9.5 UAT 台账：`docs/uat_issue_register.md`。
 - 未配置 remote，未执行 push。
 
 ## Phase 9.5 状态

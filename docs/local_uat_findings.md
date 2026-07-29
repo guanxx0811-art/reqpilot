@@ -1,10 +1,15 @@
 # ReqPilot 本地 UAT 初始发现
 
+> ⚠️ **本文档为 Phase 9.5 启动阶段历史基线，不再作为实时状态台账维护。**
+>
+> 后续实时问题和需求请查看 **[docs/uat_issue_register.md](uat_issue_register.md)**。
+> 本文档内容保留为原始记录，状态不再更新。
+
 > Phase 9.5：Local UAT & Product Adjustment
 >
 > 核验日期：2026-07-29
 > Branch：phase-9-5-local-uat
-> HEAD：021d621
+> HEAD：021d621（原始基线；实际 HEAD 已前进至 6ca0c43）
 > 本地环境：Windows 11 Home China 10.0.26200，Python 3.12，Docker Desktop
 
 ## 核验基线
