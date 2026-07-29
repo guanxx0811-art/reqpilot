@@ -19,8 +19,8 @@ from reqpilot.application.review.review_workflow_service import (
 from reqpilot.domain.errors import ConflictError, NotFoundError, ValidationError
 from reqpilot.domain.reviews.review_decision import HumanReviewDecision
 from reqpilot.domain.reviews.workflow_execution import WorkflowExecutionStatus
+from apps.api.dependencies import SessionDep
 from reqpilot.infrastructure.database.models.review_run import ReviewRunRecord
-from reqpilot.infrastructure.database.session import SessionDep
 
 # ── ReviewRun 列表（只读）──
 
