@@ -165,10 +165,23 @@ def _create_project_dialog(api: ReqPilotApiClient) -> None:
 
         submitted = st.form_submit_button(
             "创建项目",
-            disabled=(not name.strip() or not description.strip() or not goal.strip()),
             type="primary",
         )
         if submitted:
+            # 提交后校验必填字段
+            name_val = name.strip()
+            desc_val = description.strip() or None
+            goal_val = goal.strip() or None
+            errors: list[str] = []
+            if not name_val:
+                errors.append("项目名称")
+            if not desc_val:
+                errors.append("项目简介")
+            if not goal_val:
+                errors.append("项目目标")
+            if errors:
+                st.error(f"请填写：{'、'.join(errors)}")
+                st.stop()
             tags = (
                 list(dict.fromkeys(t.strip() for t in tags_raw.split(",") if t.strip()))
                 if tags_raw.strip()
@@ -177,9 +190,9 @@ def _create_project_dialog(api: ReqPilotApiClient) -> None:
             with show_loading("创建项目中…"):
                 try:
                     new_project = api.create_project(
-                        name=name.strip(),
-                        description=description.strip() or None,
-                        goal=goal.strip() or None,
+                        name=name_val,
+                        description=desc_val,
+                        goal=goal_val,
                         tags=tags,
                         status=status,
                     )
@@ -250,10 +263,23 @@ def _edit_project_dialog(api: ReqPilotApiClient, project: object) -> None:
 
         submitted = st.form_submit_button(
             "保存修改",
-            disabled=(not name.strip() or not description.strip() or not goal.strip()),
             type="primary",
         )
         if submitted and pid:
+            # 提交后校验必填字段
+            name_val = name.strip()
+            desc_val = description.strip() or None
+            goal_val = goal.strip() or None
+            errors: list[str] = []
+            if not name_val:
+                errors.append("项目名称")
+            if not desc_val:
+                errors.append("项目简介")
+            if not goal_val:
+                errors.append("项目目标")
+            if errors:
+                st.error(f"请填写：{'、'.join(errors)}")
+                st.stop()
             tags = (
                 list(dict.fromkeys(t.strip() for t in tags_raw.split(",") if t.strip()))
                 if tags_raw.strip()
@@ -263,9 +289,9 @@ def _edit_project_dialog(api: ReqPilotApiClient, project: object) -> None:
                 try:
                     updated = api.update_project(
                         UUID(str(pid)),
-                        name=name.strip(),
-                        description=description.strip() or None,
-                        goal=goal.strip() or None,
+                        name=name_val,
+                        description=desc_val,
+                        goal=goal_val,
                         tags=tags,
                         status=status,
                     )
