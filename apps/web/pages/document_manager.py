@@ -19,7 +19,6 @@ from apps.web.components.loading_states import (
     show_empty,
     show_error_safe,
     show_loading,
-    show_no_selection,
     show_unexpected_error,
 )
 from apps.web.layout import render_project_header_card
@@ -134,19 +133,19 @@ def run(client: ReqPilotApiClient | None = None) -> None:
 
     _consume_flash()
 
+    # ── 项目选择器（优先渲染，允许未选择项目时展示卡片）──
+    projects = _load_project_list(api)
+    render_project_header_card(projects=projects)
+
     project_id_str = st.session_state.get(_CURRENT_PROJECT_ID_KEY)
     if not project_id_str:
-        show_no_selection("请先在「项目中心」选择一个项目")
         return
 
     project_id = safe_parse_uuid(project_id_str)
     if project_id is None:
         _clear_invalid_project()
         st.warning("项目 ID 无效，已重置。请重新选择项目。")
-        show_no_selection("请先在「项目中心」选择一个项目")
         return
-
-    render_project_header_card(projects=_load_project_list(api))
 
     with show_loading("加载文档列表…"):
         try:

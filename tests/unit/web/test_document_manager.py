@@ -382,7 +382,15 @@ class TestLoading:
             def __exit__(self, *a: object) -> None:
                 pass
 
-        with patch("apps.web.pages.document_manager.show_loading", _Rec):
+        # 裸模式 run() 会进入 st.expander → st.tabs → 表单函数，产生 form 上下文污染。
+        # 该测试不关心这些路径，patch 掉以避免干扰后续 AppTest 测试。
+        with (
+            patch("apps.web.pages.document_manager.show_loading", _Rec),
+            patch("apps.web.pages.document_manager.render_project_header_card"),
+            patch("apps.web.pages.document_manager._create_document_form"),
+            patch("apps.web.pages.document_manager._upload_form"),
+            patch("apps.web.pages.document_manager._paste_form"),
+        ):
             run(client=mock_api)
         assert "加载文档列表…" in messages
 

@@ -21,7 +21,6 @@ from apps.web.components.loading_states import (
     show_connection_error,
     show_empty,
     show_error_safe,
-    show_no_selection,
     show_unexpected_error,
 )
 from apps.web.layout import render_project_header_card
@@ -164,17 +163,18 @@ def run(client: ReqPilotApiClient | None = None) -> None:
     api = client if client is not None else _get_client()
     render_page_header("需求登记表", "已持久化的需求记录及关联分析数据（只读）")
 
+    # ── 项目选择器（优先渲染，允许未选择项目时展示卡片）──
+    projects = _load_project_list(api)
+    render_project_header_card(projects=projects)
+
     project_id_str = st.session_state.get(_CURRENT_PROJECT_ID_KEY)
     if not project_id_str:
-        show_no_selection("请先在「项目中心」选择一个项目")
         return
     project_id = safe_parse_uuid(project_id_str)
     if project_id is None:
         clear_project_scoped_state()
         st.warning("项目 ID 无效，已重置。请返回项目中心重新选择。")
         return
-
-    render_project_header_card(projects=_load_project_list(api))
 
     # 搜索 + 筛选
     search_text = st.text_input("搜索需求", placeholder="搜索标题或标识…", key="req_search")

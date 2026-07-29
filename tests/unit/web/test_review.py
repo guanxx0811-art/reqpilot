@@ -652,6 +652,7 @@ run()
         st.session_state["current_project_id"] = str(_PID)
         st.session_state.pop("current_requirement_id", None)
         with (
+            patch("apps.web.pages.requirement_registry.render_project_header_card"),
             patch.object(st, "header"),
             patch.object(st, "caption"),
             patch.object(st, "selectbox", return_value="全部"),
@@ -687,6 +688,7 @@ run()
         from apps.web.pages.requirement_registry import run
 
         with (
+            patch("apps.web.pages.requirement_registry.render_project_header_card"),
             patch.object(st, "header"),
             patch.object(st, "caption"),
             patch.object(st, "selectbox", return_value="全部"),
