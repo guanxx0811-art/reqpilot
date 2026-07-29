@@ -274,8 +274,9 @@
   - 首页无重复项目上下文。
   - `docs/ui_rebuild_spec.md` 已改为完整自包含规范。
   - 动态 HTML（项目名称、状态）已增加 `html.escape`。
-  - **浏览器发现阻塞问题**：侧边栏导航完全不可见，根因 `[data-testid="stToolbar"] { display: none }` 隐藏了侧边栏展开/收起按钮。已改为只隐藏 `[data-testid="stToolbarActions"]`，保留 sidebar toggle。
-- 浏览器复验：待用户使用 Ctrl+F5 或无痕窗口重新打开确认侧边栏可见。
+  - **浏览器发现阻塞**：侧边栏导航完全不可见。第一次尝试隐藏 `[data-testid="stToolbarActions"]` 替代 `stToolbar`（`935b2b5`），浏览器复验仍失败。
+  - **最终方案**：放弃 CSS 控制 toolbar，改用 Streamlit 1.60.0 官方 locked sidebar + `st.navigation(position="sidebar", expanded=True)` + `.streamlit/config.toml` `toolbarMode="minimal"`。
+- 浏览器复验：待用户使用 Ctrl+F5 或无痕窗口重新打开确认。
 - 人工验收标准：用户浏览器截图确认视觉风格符合规范，Kimi 视觉审查通过。未经浏览器确认，不得标记 Closed。
 
 ## 当前环境限制
@@ -293,4 +294,4 @@
 | 日期 | 变更内容 | 关联提交 |
 | --- | --- | --- |
 | 2026-07-29 | 初始创建台账，从 `docs/local_uat_findings.md` 迁移 8 条记录 | —（本次提交） |
-| 2026-07-29 | 浏览器发现侧边栏导航不可见，修复 stToolbar CSS 隐藏导致 sidebar toggle 消失 | —（本次提交） |
+| 2026-07-29 | stToolbarActions 方案复验仍失败，改用 locked sidebar + 显式 navigation + toolbarMode minimal | —（本次提交） |

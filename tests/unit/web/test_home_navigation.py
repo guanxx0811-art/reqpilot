@@ -128,6 +128,14 @@ class TestHomeNavigation:
 
             main()
 
+        # 验证 st.navigation 显式参数
+        assert mock_nav.call_args.kwargs.get("position") == "sidebar", (
+            f"position 应为 'sidebar'，实际 {mock_nav.call_args.kwargs.get('position')}"
+        )
+        assert mock_nav.call_args.kwargs.get("expanded") is True, (
+            f"expanded 应为 True，实际 {mock_nav.call_args.kwargs.get('expanded')}"
+        )
+
         pages_arg = mock_nav.call_args[0][0]
         assert isinstance(pages_arg, dict), f"分组导航应传入 dict，实际 {type(pages_arg)}"
         assert list(pages_arg.keys()) == ["工作台", "需求流程", "分析"], (

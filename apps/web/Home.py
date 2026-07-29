@@ -94,7 +94,7 @@ def main() -> None:
         ],
     }
 
-    navigation = st.navigation(pages)
+    navigation = st.navigation(pages, position="sidebar", expanded=True)
     navigation.run()
 
     # 侧边栏底部：当前项目上下文（所有页面共享）

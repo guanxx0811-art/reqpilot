@@ -30,7 +30,7 @@ def init_page(
         page_title=page_title,
         page_icon=page_icon,
         layout=layout,
-        initial_sidebar_state="expanded",
+        initial_sidebar_state="locked",
     )
     apply_theme()
 
