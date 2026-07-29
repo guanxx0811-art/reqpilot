@@ -453,14 +453,22 @@ def run(client: ReqPilotApiClient | None = None) -> None:
 
         with col:
             with st.container(border=True):
+                # 选中卡片顶部紫色细带标记
+                if is_selected:
+                    st.markdown(
+                        "<div style='height:3px;background:#7F56D9;"
+                        "border-radius:2px;margin:-4px -4px 6px -4px;'></div>",
+                        unsafe_allow_html=True,
+                    )
+
                 # 名称行 + 当前项目标签
                 name_html = (
                     f"<span style='font-weight:600; font-size:15px; color:#101828;'>{name}</span>"
                 )
                 if is_selected:
                     name_html += (
-                        " <span style='display:inline-block;background:#F4EBFF;"
-                        "color:#7F56D9;padding:1px 8px;border-radius:10px;"
+                        " <span style='display:inline-block;background:#7F56D9;"
+                        "color:#FFFFFF;padding:1px 8px;border-radius:10px;"
                         "font-size:11px;font-weight:500;margin-left:6px;'>当前项目</span>"
                     )
                 st.markdown(name_html, unsafe_allow_html=True)
@@ -519,7 +527,7 @@ def run(client: ReqPilotApiClient | None = None) -> None:
                 with col_enter:
                     if is_selected:
                         st.button(
-                            "当前项目",
+                            "已进入",
                             key=f"enter_{proj_id}",
                             disabled=True,
                             use_container_width=True,

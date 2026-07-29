@@ -247,6 +247,16 @@ input:focus, textarea:focus, select:focus {{
     padding: 16px !important;
 }}
 
+/* ── Dialog 位置调整 ── */
+/* st.dialog 容器：下移离开视口顶部，限制最大高度，内容区可滚动 */
+[data-testid="stDialog"] {{
+    margin-top: 7vh !important;
+}}
+[data-testid="stDialog"] > div:first-child {{
+    max-height: 82vh !important;
+    overflow-y: auto !important;
+}}
+
 /* ── 分割线 ── */
 hr, .stDivider {{
     border-color: {NORMAL_BORDER} !important;
