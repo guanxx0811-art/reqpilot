@@ -33,6 +33,14 @@ _CURRENT_PROJECT_ID_KEY = "current_project_id"
 _FLASH_KEY = "_flash_message"
 
 
+def _load_project_list(api: ReqPilotApiClient) -> list[object]:
+    """加载项目列表，失败返回 []。"""
+    try:
+        return list(api.list_project_overviews())
+    except (ConnectionError, UnexpectedResponse, ApiError):
+        return []
+
+
 def _get_client() -> ReqPilotApiClient:
     """获取或创建 API Client，对 Streamlit 模块重载做防御。"""
     result = st.session_state.get(_API_CLIENT_KEY)
@@ -138,7 +146,7 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         show_no_selection("请先在「项目中心」选择一个项目")
         return
 
-    render_project_header_card()
+    render_project_header_card(projects=_load_project_list(api))
 
     with show_loading("加载文档列表…"):
         try:

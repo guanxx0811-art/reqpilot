@@ -40,6 +40,13 @@ def _get_client() -> ReqPilotApiClient:
     return result
 
 
+def _load_project_list(api: ReqPilotApiClient) -> list[object]:
+    try:
+        return list(api.list_project_overviews())
+    except Exception:
+        return []
+
+
 def _render_requirement_list(
     items: list[RequirementSummaryInfo],
     on_select: Callable[[RequirementSummaryInfo], None],
@@ -167,7 +174,7 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         st.warning("项目 ID 无效，已重置。请返回项目中心重新选择。")
         return
 
-    render_project_header_card()
+    render_project_header_card(projects=_load_project_list(api))
 
     # 搜索 + 筛选
     search_text = st.text_input("搜索需求", placeholder="搜索标题或标识…", key="req_search")

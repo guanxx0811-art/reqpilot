@@ -32,6 +32,13 @@ _FLASH_KEY = "_flash_message"
 _REVIEW_RUNS_CACHE = "_review_runs_list"
 
 
+def _load_project_list(api: ReqPilotApiClient) -> list[object]:
+    try:
+        return list(api.list_project_overviews())
+    except Exception:
+        return []
+
+
 def _get_client() -> ReqPilotApiClient:
     result = st.session_state.get(_API_CLIENT_KEY)
     if result is None or not hasattr(result, "enqueue_workflow"):
@@ -73,7 +80,7 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         st.warning("项目 ID 无效，已重置。请返回项目中心重新选择。")
         return
 
-    render_project_header_card()
+    render_project_header_card(projects=_load_project_list(api))
 
     # ── ReviewRun 列表 ──
     with show_loading("加载 ReviewRun 列表…"):
