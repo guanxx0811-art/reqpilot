@@ -527,7 +527,12 @@ def run(client: ReqPilotApiClient | None = None) -> None:
                             use_container_width=True,
                         )
                     else:
-                        if st.button("进入", key=f"enter_{proj_id}", use_container_width=True):
+                        if st.button(
+                            "进入",
+                            key=f"enter_{proj_id}",
+                            type="primary",
+                            use_container_width=True,
+                        ):
                             select_project(
                                 {
                                     "id": proj_id,

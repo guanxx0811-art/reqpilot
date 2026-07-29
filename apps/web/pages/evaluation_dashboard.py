@@ -1,10 +1,8 @@
-"""Evaluation Dashboard — 评估看板。
-
-展示 Phase 7 deterministic baseline report（只读，通过 HTTP API）。
-"""
+"""Evaluation Dashboard — 评估看板（只读，通过 HTTP API）。"""
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 import streamlit as st
@@ -39,113 +37,121 @@ def _get_client() -> ReqPilotApiClient:
     return result
 
 
+def _fmt_time(ts: str | None) -> str:
+    """将 ISO 时间戳格式化为 YYYY-MM-DD HH:mm。"""
+    if not ts:
+        return "—"
+    try:
+        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        return dt.strftime("%Y-%m-%d %H:%M")
+    except (ValueError, TypeError):
+        return ts[:16] if len(ts) >= 16 else ts
+
+
+def _status_label(key: str) -> str:
+    """内部状态 key → 中文展示。"""
+    return {
+        "ready_for_demo": "可用于演示",
+        "completed": "已完成",
+        "failed": "执行失败",
+        "not_configured": "未配置",
+        "unavailable": "暂不可用",
+        "succeeded": "成功",
+    }.get(key, key)
+
+
 def _render_metrics(metrics: EvalMetricSet, prefix: str = "") -> None:
-    """渲染六项指标。"""
+    """渲染六项评估指标。"""
+    labels = [
+        ("结构有效性", metrics.schema_valid_rate),
+        ("引用完整度", metrics.avg_citation_completeness),
+        ("字段完整度", metrics.avg_field_completeness),
+        ("分类准确率", metrics.category_match_rate),
+        ("人工判定一致", metrics.human_decision_match_rate),
+        ("全项正确率", metrics.all_correct_rate),
+    ]
     cols = st.columns(3)
-    cols[0].metric(
-        f"{prefix}Schema Valid",
-        f"{metrics.schema_valid_rate:.0%}",
-    )
-    cols[1].metric(
-        f"{prefix}Citation",
-        f"{metrics.avg_citation_completeness:.0%}",
-    )
-    cols[2].metric(
-        f"{prefix}Field Complete",
-        f"{metrics.avg_field_completeness:.0%}",
-    )
+    for i, (label, val) in enumerate(labels[:3]):
+        cols[i].metric(f"{prefix}{label}", f"{val:.0%}")
     cols2 = st.columns(3)
-    cols2[0].metric(
-        f"{prefix}Category Match",
-        f"{metrics.category_match_rate:.0%}",
-    )
-    cols2[1].metric(
-        f"{prefix}HITL Match",
-        f"{metrics.human_decision_match_rate:.0%}",
-    )
-    cols2[2].metric(
-        f"{prefix}All Correct",
-        f"{metrics.all_correct_rate:.0%}",
-    )
+    for i, (label, val) in enumerate(labels[3:]):
+        cols2[i].metric(f"{prefix}{label}", f"{val:.0%}")
 
 
 def _render_model_status(baseline: EvaluationBaselineInfo) -> None:
     """渲染模型使用状态。"""
     if not baseline.real_model_used:
-        st.info(
-            "⚠️ 当前为 **deterministic baseline**，未调用真实模型。"
-            "所有指标基于版本化 predictions 计算，仅供参考评估框架。"
-        )
+        st.info("⚠️ 当前评估基于离线预测数据，未实时调用模型。指标仅供参考。")
     if not baseline.token_usage_available:
-        token_note = baseline.token_usage_note or "Token usage 不可用"
-        st.caption(f"🔸 Token 用量不可用：{token_note}")
+        st.caption("🔸 Token 用量统计当前不可用")
 
 
 def _render_recommendation(recommendation: str | None) -> None:
-    """渲染 recommendation。"""
     if recommendation:
-        st.caption(f"**Recommendation**: {recommendation}")
+        st.caption(f"**评估结论**: {recommendation}")
 
 
 def _render_configurations(configs: tuple[EvalConfiguration, ...]) -> None:
-    """渲染配置列表。"""
-    st.subheader("Evaluation Configurations")
+    """渲染评估配置列表。"""
+    st.subheader("评估配置")
     for i, cfg in enumerate(configs):
+        total = cfg.successful_cases + cfg.failed_cases
         with st.expander(
-            f"Config {i + 1}: {cfg.model_role} / {cfg.prompt_version} "
-            f"({cfg.successful_cases}/{cfg.successful_cases + cfg.failed_cases} cases)",
-            expanded=(i == 0),
+            f"评估配置 {i + 1}（{cfg.successful_cases}/{total} 用例通过）",
+            expanded=False,
         ):
             cols = st.columns(4)
-            cols[0].metric("Model Role", cfg.model_role)
-            cols[1].metric("Prompt", cfg.prompt_version)
-            cols[2].metric("Evidence Items", cfg.evidence_max_items)
-            cols[3].metric("Evidence Chars", cfg.evidence_max_chars)
-            st.caption(f"Latency total: {cfg.latency_total_ms:.0f}ms")
-            _render_metrics(cfg.metrics, prefix="")
+            cols[0].metric("模型角色", _status_label(cfg.model_role))
+            cols[1].metric("提示词版本", cfg.prompt_version)
+            cols[2].metric("证据条目上限", cfg.evidence_max_items)
+            cols[3].metric("证据字符上限", cfg.evidence_max_chars)
+            if cfg.latency_total_ms > 0:
+                st.caption(f"总耗时: {cfg.latency_total_ms:.0f}ms")
+            else:
+                st.caption("总耗时: 未提供")
+            _render_metrics(cfg.metrics)
+            with st.expander("技术详情", expanded=False):
+                st.caption(f"model_role: {cfg.model_role}")
+                st.caption(f"prompt_version: {cfg.prompt_version}")
 
 
 def _render_case_table(cases: tuple[EvalCaseResult, ...]) -> None:
-    """渲染 per-case 结果表。"""
-    st.subheader(f"Per-Case Results（{len(cases)} cases）")
-
+    """渲染逐用例结果表。"""
+    st.subheader(f"逐用例结果（{len(cases)} 例）")
     rows: list[dict[str, Any]] = []
     for c in cases:
         hm = c.human_decision_match
         hm_str = "✓" if hm is True else ("✗" if hm is False else "N/A")
-        rows.append(
-            {
-                "Case ID": c.case_id,
-                "Schema": "✓" if c.schema_valid else "✗",
-                "Citation": f"{c.citation_completeness:.0%}",
-                "Category": "✓" if c.category_match else "✗",
-                "Fields": f"{c.required_field_completeness:.0%}",
-                "HITL": hm_str,
-                "All ✓": "✓" if c.all_correct else "✗",
-            }
-        )
+        rows.append({
+            "用例 ID": c.case_id,
+            "结构": "✓" if c.schema_valid else "✗",
+            "引用": f"{c.citation_completeness:.0%}",
+            "分类": "✓" if c.category_match else "✗",
+            "字段": f"{c.required_field_completeness:.0%}",
+            "人工": hm_str,
+            "全项": "✓" if c.all_correct else "✗",
+        })
     st.dataframe(
         rows,
         use_container_width=True,
         hide_index=True,
         column_config={
-            "Case ID": st.column_config.TextColumn(width="small"),
-            "Schema": st.column_config.TextColumn(width="small"),
-            "Citation": st.column_config.TextColumn(width="small"),
-            "Category": st.column_config.TextColumn(width="small"),
-            "Fields": st.column_config.TextColumn(width="small"),
-            "HITL": st.column_config.TextColumn(width="small"),
-            "All ✓": st.column_config.TextColumn(width="small"),
+            "用例 ID": st.column_config.TextColumn(width="small"),
+            "结构": st.column_config.TextColumn(width="small"),
+            "引用": st.column_config.TextColumn(width="small"),
+            "分类": st.column_config.TextColumn(width="small"),
+            "字段": st.column_config.TextColumn(width="small"),
+            "人工": st.column_config.TextColumn(width="small"),
+            "全项": st.column_config.TextColumn(width="small"),
         },
     )
 
 
 def _render_errors(errors: tuple[EvaluationErrorInfo, ...]) -> None:
-    """渲染错误列表。"""
     if errors:
-        st.subheader("Errors")
+        st.subheader("错误")
         for err in errors:
-            st.error(f"Case `{err.case_id}`: {err.error}")
+            st.error(f"用例 `{err.case_id}`: {err.error}")
 
 
 def run(client: ReqPilotApiClient | None = None) -> None:
@@ -159,9 +165,7 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         return
     except ApiError as e:
         if e.http_status == 503:
-            show_service_unavailable(
-                "Phase 7 baseline report 不可用。请确认已运行 evaluation 生成报告文件。"
-            )
+            show_service_unavailable("评估报告不可用。请确认已运行评估生成报告。")
         else:
             show_error_safe(e.http_status, e.safe_message)
         return
@@ -169,29 +173,29 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         show_unexpected_error()
         return
 
-    # 概要
+    # ── 概要 ──
     st.subheader("概要")
     cols = st.columns(4)
-    cols[0].metric("Dataset Version", baseline.dataset_version)
-    cols[1].metric("Total Cases", baseline.total_cases)
-    cols[2].metric("Executed", baseline.executed_cases)
-    cols[3].metric("Failed", baseline.failed_cases)
-    st.caption(f"Generated: {baseline.generated_at}")
+    cols[0].metric("数据集版本", baseline.dataset_version)
+    cols[1].metric("总用例数", baseline.total_cases)
+    cols[2].metric("已执行", baseline.executed_cases)
+    cols[3].metric("失败数", baseline.failed_cases)
+    st.caption(f"生成时间: {_fmt_time(baseline.generated_at)}")
 
     _render_model_status(baseline)
     _render_recommendation(baseline.recommendation)
 
-    # Aggregate Metrics
-    st.subheader("Aggregate Metrics")
+    # ── 聚合指标 ──
+    st.subheader("聚合指标")
     _render_metrics(baseline.aggregate_metrics)
 
-    # Configurations
+    # ── 评估配置 ──
     _render_configurations(baseline.configurations)
 
-    # Per-Case Results
+    # ── 逐用例结果 ──
     _render_case_table(baseline.per_case_results)
 
-    # Errors
+    # ── 错误 ──
     _render_errors(baseline.errors)
 
 

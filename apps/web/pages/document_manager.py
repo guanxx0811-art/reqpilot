@@ -127,14 +127,14 @@ def run(client: ReqPilotApiClient | None = None) -> None:
 
     project_id_str = st.session_state.get(_CURRENT_PROJECT_ID_KEY)
     if not project_id_str:
-        show_no_selection("请先在「项目工作区」中选择一个项目")
+        show_no_selection("请先在「项目中心」选择一个项目")
         return
 
     project_id = safe_parse_uuid(project_id_str)
     if project_id is None:
         _clear_invalid_project()
         st.warning("项目 ID 无效，已重置。请重新选择项目。")
-        show_no_selection("请先在「项目工作区」中选择一个项目")
+        show_no_selection("请先在「项目中心」选择一个项目")
         return
 
     with show_loading("加载文档列表…"):

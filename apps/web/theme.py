@@ -255,6 +255,15 @@ div[class*="st-key-spc_"] {{
     box-shadow: 0 4px 12px rgba(127, 86, 217, 0.12) !important;
 }}
 
+/* ── 侧边栏 Material Icon 后备 ── */
+/* 当 CDN 字体不可用时，隐藏导航组标题中暴露的 expand_more 等原始文字 */
+[data-testid="stSidebar"] .stSidebarNavItems button span {{
+    overflow: hidden;
+    text-indent: -99px;
+    display: inline-block;
+    width: 18px;
+}}
+
 /* ── Dialog 位置调整 ── */
 /* 内部面板下移，遮罩保持全屏覆盖 */
 [data-testid="stDialog"] > div:first-child {{
