@@ -24,6 +24,7 @@ from apps.web.components.loading_states import (
 )
 from apps.web.components.workflow_status import workflow_status_badge
 from apps.web.pages.project_workspace import clear_project_scoped_state, safe_parse_uuid
+from apps.web.ui_components import render_page_header
 
 _API_CLIENT_KEY = "_reqpilot_api_client"
 _CURRENT_PROJECT_ID_KEY = "current_project_id"
@@ -58,8 +59,7 @@ def _consume_flash() -> None:
 def run(client: ReqPilotApiClient | None = None) -> None:
     api = client if client is not None else _get_client()
 
-    st.header("AI 需求评审")
-    st.caption("对已存在的 ReviewRun 启动 Workflow 并查看状态")
+    render_page_header("AI 需求评审", "对已存在的 ReviewRun 启动 Workflow 并查看状态")
     _consume_flash()
 
     project_id_str = st.session_state.get(_CURRENT_PROJECT_ID_KEY)

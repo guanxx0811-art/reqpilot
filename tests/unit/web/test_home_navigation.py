@@ -1,4 +1,4 @@
-"""Home 导航配置测试——验证 st.navigation + st.Page 显式中文菜单。"""
+"""Home 导航配置测试——验证 st.navigation + st.Page 分组中文菜单。"""
 
 from __future__ import annotations
 
@@ -35,20 +35,20 @@ class TestHomeNavigation:
 
         # 其余 6 页：文件路径 + 中文 title
         expected_files = [
-            "ai_review.py",
-            "document_manager.py",
-            "evaluation_dashboard.py",
-            "human_review.py",
-            "project_workspace.py",
-            "requirement_registry.py",
+            "project_workspace.py",  # 项目中心
+            "document_manager.py",  # 文档管理
+            "ai_review.py",  # AI 需求评审
+            "human_review.py",  # 人工审核
+            "requirement_registry.py",  # 需求登记表
+            "evaluation_dashboard.py",  # 评估看板
         ]
         expected_titles = [
-            "AI 需求评审",
+            "项目中心",
             "文档管理",
-            "评估看板",
+            "AI 需求评审",
             "人工审核",
-            "项目工作区",
             "需求登记表",
+            "评估看板",
         ]
 
         for i, (expected_file, expected_title) in enumerate(
@@ -66,8 +66,6 @@ class TestHomeNavigation:
 
         # st.navigation 被调用一次
         mock_nav.assert_called_once()
-        pages_arg = mock_nav.call_args[0][0]
-        assert len(pages_arg) == 7
 
         # navigation.run() 被调用一次
         mock_nav.return_value.run.assert_called_once()
@@ -89,23 +87,23 @@ class TestHomeNavigation:
         titles = [c.kwargs["title"] for c in mock_page.call_args_list]
         assert titles == [
             "首页",
-            "AI 需求评审",
+            "项目中心",
             "文档管理",
-            "评估看板",
+            "AI 需求评审",
             "人工审核",
-            "项目工作区",
             "需求登记表",
+            "评估看板",
         ], f"菜单顺序不符: {titles}"
 
     def test_page_source_files_exist(self):
         """验证六个页面源文件真实存在且位于 pages/ 目录。"""
         page_files = [
-            "ai_review.py",
-            "document_manager.py",
-            "evaluation_dashboard.py",
-            "human_review.py",
             "project_workspace.py",
+            "document_manager.py",
+            "ai_review.py",
+            "human_review.py",
             "requirement_registry.py",
+            "evaluation_dashboard.py",
         ]
 
         for fname in page_files:
@@ -115,3 +113,43 @@ class TestHomeNavigation:
                 f"页面文件不在 pages/ 目录: {resolved}"
             )
             assert resolved.name == fname, f"页面文件名不匹配: 期望 {fname}，实际 {resolved.name}"
+
+    def test_navigation_sections(self):
+        """验证 st.navigation 接收 dict，包含三个分组且每组页数正确。"""
+        mock_page = MagicMock()
+        mock_nav = MagicMock()
+
+        with (
+            patch.object(st, "set_page_config"),
+            patch.object(st, "Page", mock_page),
+            patch.object(st, "navigation", mock_nav),
+        ):
+            from apps.web.Home import main
+
+            main()
+
+        pages_arg = mock_nav.call_args[0][0]
+        assert isinstance(pages_arg, dict), f"分组导航应传入 dict，实际 {type(pages_arg)}"
+        assert list(pages_arg.keys()) == ["工作台", "需求流程", "分析"], (
+            f"导航分组应为 ['工作台', '需求流程', '分析']，实际 {list(pages_arg.keys())}"
+        )
+
+        # 工作台：首页 + 项目中心
+        assert len(pages_arg["工作台"]) == 2
+
+        # 需求流程：文档管理、AI 需求评审、人工审核、需求登记表
+        assert len(pages_arg["需求流程"]) == 4
+
+        # 分析：评估看板
+        assert len(pages_arg["分析"]) == 1
+
+        # 通过 st.Page call_args 间接验证各组标题
+        titles = [c.kwargs["title"] for c in mock_page.call_args_list]
+        # 首页
+        assert titles[0] == "首页"
+        # 工作台
+        assert titles[1] == "项目中心"
+        # 需求流程
+        assert titles[2:6] == ["文档管理", "AI 需求评审", "人工审核", "需求登记表"]
+        # 分析
+        assert titles[6] == "评估看板"

@@ -43,17 +43,17 @@
 | 统计项 | 数量 |
 | --- | --- |
 | 问题总数 | 4 |
-| 需求总数 | 2 |
+| 需求总数 | 3 |
 | Blocker | 1 |
 | Major | 1 |
 | Minor | 2 |
-| High | 0 |
+| High | 1 |
 | Medium | 1 |
 | Low | 0 |
 | New | 1 |
 | Confirmed | 2 |
 | Approved | 0 |
-| In Progress | 0 |
+| In Progress | 1 |
 | Fixed | 0 |
 | Verified | 2 |
 | Closed | 0 |
@@ -70,6 +70,7 @@
 | UAT-F-006 | 问题 | Home.py 首页仍显示 "Phase 6" 过时文案 | Minor | Confirmed | Claude Code | — | 待确认 |
 | UAT-F-007 | 问题 | 子页面 ModuleNotFoundError: No module named 'apps' | Blocker | Verified | Claude Code | `2dcae78` | 待确认 |
 | UAT-F-008 | 需求 | Streamlit 左侧导航菜单中文化 | Medium | Verified | Claude Code | `e191dc9` `198b78b` `6ca0c43` | 待确认 |
+| UAT-F-009 | 需求 | 基于 Untitled UI 重构 ReqPilot Web 产品界面 | High | In Progress | Claude Code | —（Batch 1 进行中） | 待确认 |
 
 ## 详细记录
 
@@ -227,6 +228,45 @@
   - Ruff Format Check 通过。
 - 人工验收标准：用户浏览器打开 Streamlit，确认七个中文菜单显示正确，逐页点击无报错。
 
+### UAT-F-009：基于 Untitled UI 重构 ReqPilot Web 产品界面
+
+- 类型：需求
+- 状态：In Progress
+- 发现日期：2026-07-29
+- 发现方式：Phase 9.5 规划需求
+- 负责人：Claude Code
+- 相关页面或接口：所有 Streamlit 页面
+- 关联提交：—（Batch 1 进行中）
+- 人工确认：待确认
+- 优先级：High
+- 需求背景：ReqPilot 当前 Streamlit 原型界面需升级为可用于面试展示的现代 B/S SaaS 产品界面。以 Untitled UI 为参考，白色为主色，浅紫色为品牌辅助色。
+- 用户目标：建立企业级 SaaS 信息架构和统一设计语言，替换原型界面。
+- 需求描述：分 4 批次完成 UI 重构。Batch 1 建立 UI 基础层和全局框架（设计 Token、全局 CSS、产品展示模式、分组导航、统一页头、通用组件、当前项目上下文）。
+- 实现范围（Batch 1）：
+  - `apps/web/theme.py`：设计 Token + 全局 CSS
+  - `apps/web/components.py`：page_header、card、badge、empty_state、inline_notice
+  - `apps/web/layout.py`：页面初始化、sidebar 品牌头部、项目上下文
+  - `apps/web/Home.py`：分组导航（工作台/需求流程/分析）、产品展示模式
+  - 6 个页面最小适配：`st.header` → `render_page_header`
+  - `tests/unit/web/test_home_navigation.py`：适配分组导航和项目中心重命名
+  - `docs/ui_rebuild_spec.md`：冻结设计规范副本
+- 不包含范围（Batch 1）：
+  - 不修改数据库、项目字段、Alembic
+  - 不重做业务页面主体内容
+  - 不新增第三方 UI 依赖
+  - 不迁移 React
+  - 不调用真实模型
+  - 不运行全量 pytest
+- 实现方案：按 `docs/ReqPilot_UI_Batch1_ClaudeCode_Prompt.md` 执行。
+- 验收标准（Batch 1）：
+  - 白色 + 浅紫色全局主题生效
+  - 分组导航（3 组 7 页）正确
+  - 产品展示模式隐藏 Streamlit 品牌痕迹
+  - 统一页头接入 7 个页面
+  - 七个页面可打开、无 ModuleNotFoundError / Page not found / traceback
+- 自动验证：待执行。
+- 人工验收标准：用户浏览器截图确认视觉风格符合规范，Kimi 视觉审查通过。未经浏览器确认，不得标记 Closed。
+
 ## 当前环境限制
 
 以下项目为当前环境限制，非产品问题或需求，不计入问题与需求统计。
@@ -242,3 +282,4 @@
 | 日期 | 变更内容 | 关联提交 |
 | --- | --- | --- |
 | 2026-07-29 | 初始创建台账，从 `docs/local_uat_findings.md` 迁移 8 条记录 | —（本次提交） |
+| 2026-07-29 | 新增 UAT-F-009（UI 重构需求），启动 Batch 1 | —（Batch 1 进行中） |

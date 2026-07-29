@@ -25,6 +25,7 @@ from apps.web.components.loading_states import (
     show_unexpected_error,
 )
 from apps.web.pages.project_workspace import clear_project_scoped_state, safe_parse_uuid
+from apps.web.ui_components import render_page_header
 
 _CURRENT_PROJECT_ID_KEY = "current_project_id"
 
@@ -143,8 +144,7 @@ def _render_requirement_detail(detail: RequirementDetailInfo) -> None:
 
 
 def run(client: ReqPilotApiClient | None = None) -> None:
-    st.header("需求登记表")
-    st.caption("已持久化的需求记录及关联分析数据（只读）")
+    render_page_header("需求登记表", "已持久化的需求记录及关联分析数据（只读）")
 
     project_id_str = st.session_state.get(_CURRENT_PROJECT_ID_KEY)
     if not project_id_str:

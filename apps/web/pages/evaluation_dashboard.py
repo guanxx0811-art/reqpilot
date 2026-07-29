@@ -26,6 +26,7 @@ from apps.web.components.loading_states import (
     show_service_unavailable,
     show_unexpected_error,
 )
+from apps.web.ui_components import render_page_header
 
 
 def _render_metrics(metrics: EvalMetricSet, prefix: str = "") -> None:
@@ -138,8 +139,7 @@ def _render_errors(errors: tuple[EvaluationErrorInfo, ...]) -> None:
 
 
 def run(client: ReqPilotApiClient | None = None) -> None:
-    st.header("评估看板")
-    st.caption("Phase 7 Deterministic Baseline — AI 评审质量与效果评估")
+    render_page_header("评估看板", "AI 评审质量与效果评估")
 
     if client is None:
         client = ReqPilotApiClient()

@@ -23,6 +23,7 @@ from apps.web.components.loading_states import (
     show_unexpected_error,
 )
 from apps.web.pages.project_workspace import safe_parse_uuid
+from apps.web.ui_components import render_page_header
 
 _ALLOWED_EXTENSIONS = ("pdf", "docx", "pptx", "xlsx", "txt")
 
@@ -119,8 +120,7 @@ def _build_doc_options(
 def run(client: ReqPilotApiClient | None = None) -> None:
     api = client if client is not None else _get_client()
 
-    st.header("文档管理")
-    st.caption("上传、查看和管理项目文档")
+    render_page_header("文档管理", "上传、查看和管理项目文档")
 
     _consume_flash()
 

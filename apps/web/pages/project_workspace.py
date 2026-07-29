@@ -19,6 +19,7 @@ from apps.web.components.loading_states import (
     show_loading,
     show_unexpected_error,
 )
+from apps.web.ui_components import render_page_header
 
 _API_CLIENT_KEY = "_reqpilot_api_client"
 _CURRENT_PROJECT_ID_KEY = "current_project_id"
@@ -119,8 +120,7 @@ def select_project(project_info: dict[str, object]) -> None:
 def run(client: ReqPilotApiClient | None = None) -> None:
     api = client if client is not None else _get_client()
 
-    st.header("项目工作区")
-    st.caption("管理您的需求分析项目")
+    render_page_header("项目中心", "管理您的需求分析项目")
 
     _consume_flash()
 
