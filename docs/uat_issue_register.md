@@ -70,7 +70,7 @@
 | UAT-F-006 | 问题 | Home.py 首页仍显示 "Phase 6" 过时文案 | Minor | Confirmed | Claude Code | — | 待确认 |
 | UAT-F-007 | 问题 | 子页面 ModuleNotFoundError: No module named 'apps' | Blocker | Verified | Claude Code | `2dcae78` | 待确认 |
 | UAT-F-008 | 需求 | Streamlit 左侧导航菜单中文化 | Medium | Verified | Claude Code | `e191dc9` `198b78b` `6ca0c43` | 待确认 |
-| UAT-F-009 | 需求 | 基于 Untitled UI 重构 ReqPilot Web 产品界面 | High | In Progress | Claude Code | —（Batch 1 进行中） | 待确认 |
+| UAT-F-009 | 需求 | 基于 Untitled UI 重构 ReqPilot Web 产品界面 | High | In Progress | Claude Code | `9eeaa90` `163cccc`（Batch 2） | 待确认 |
 
 ## 详细记录
 
@@ -236,12 +236,71 @@
 - 发现方式：Phase 9.5 规划需求
 - 负责人：Claude Code
 - 相关页面或接口：所有 Streamlit 页面
-- 关联提交：—（Batch 1 进行中）
+- 关联提交：`9eeaa90` `163cccc`（Batch 2 完成）
 - 人工确认：待确认
 - 优先级：High
 - 需求背景：ReqPilot 当前 Streamlit 原型界面需升级为可用于面试展示的现代 B/S SaaS 产品界面。以 Untitled UI 为参考，白色为主色，浅紫色为品牌辅助色。
 - 用户目标：建立企业级 SaaS 信息架构和统一设计语言，替换原型界面。
-- 需求描述：分 4 批次完成 UI 重构。Batch 1 建立 UI 基础层和全局框架（设计 Token、全局 CSS、产品展示模式、分组导航、统一页头、通用组件、当前项目上下文）。
+- 需求描述：分 4 批次完成 UI 重构。Batch 2 覆盖：Project 数据契约、Migration 0007、批量 Overview 接口、项目卡片宫格、新建/编辑项目 dialog、首页双状态、浅紫品牌信息提示。
+- 实现范围（Batch 2）：
+  - Commit 1（`9eeaa90`）数据契约：
+    - `alembic/versions/0007_add_project_goal_tags_extend_status.py`：新增 goal(TEXT NULL), tags(JSONB NOT NULL DEFAULT [])，扩展 status CHECK 为 planning/active/completed/archived
+    - `src/reqpilot/domain/enums.py`：ProjectStatus 新增 PLANNING/COMPLETED，保留 ARCHIVED
+    - `src/reqpilot/domain/projects/entity.py`：新增 goal, tags 字段 + update() 支持
+    - `src/reqpilot/domain/projects/repository.py`：新增 ProjectOverview 协议类 + list_overviews()
+    - `src/reqpilot/infrastructure/database/models/project.py`：ORM 新增 goal, tags Mapped 列，status CHECK 扩展
+    - `src/reqpilot/infrastructure/database/repositories/project_repository.py`：update 支持 goal/tags；list_overviews() 批量聚合查询（correlated scalar subquery）
+    - `src/reqpilot/application/services/project_service.py`：create/update 支持 goal/tags；新增 list_project_overviews()
+    - `apps/api/schemas/project.py`：Create/Update/Read 新增 goal/tags；新增 ProjectOverviewRead
+    - `apps/api/routers/projects.py`：新增 GET /projects/overview；create/update 支持 goal/tags
+    - `apps/web/api_client.py`：新增 ProjectOverviewInfo DTO, list_project_overviews(), update_project(), get_project(), _patch()
+  - Commit 2（`163cccc`）UI 重构：
+    - `apps/web/Home.py`：双状态首页（未选择→引导+新建+最近项目；已选择→项目概览+四项指标+快捷操作）；删除 Phase 9.5/快速开始/功能模块/开发说明
+    - `apps/web/pages/project_workspace.py`：卡片宫格（3列→2列→1列）、搜索+状态筛选（本地）、st.dialog 新建/编辑项目
+    - `apps/web/theme.py`：STATUS_STYLE_MAP 新增 planning/archived
+    - `apps/web/components/loading_states.py`：show_empty/show_no_selection 改用浅紫 render_inline_notice
+- 不包含范围（Batch 2）：
+  - 不实现最近活动（最近文档/Review Run/需求）
+  - 不实现品牌区置顶（Streamlit st.navigation 限制）
+  - 不实现删除/归档/搜索 API/分页
+  - 不重构 Batch 3 业务页面
+  - 不新增第三方依赖
+  - 不调用真实模型
+  - 不运行全量 pytest
+- 实现方案：按 `docs/ReqPilot_UI_Batch2_Implementation_ClaudeCode_Prompt.md` 执行。
+- 验收标准（Batch 2）：
+  - Project goal/tags 字段全链路贯通
+  - Status 四值（planning/active/completed/archived），archived 保持兼容
+  - GET /projects/overview 批量聚合带四项统计
+  - 项目中心卡片宫格，搜索和状态筛选本地完成
+  - 新建/编辑项目 st.dialog
+  - 首页双状态正常工作
+  - 浅紫信息提示替换蓝色 st.info
+  - 无 N+1 统计查询
+- 自动验证：
+  - Commit 1：119 passed（domain + service + schema + api + repository + migration_0007 + api_client）
+  - Commit 2：64 passed, 4 skipped（navigation + workspace + api_client + components）
+  - Ruff Check：通过
+  - Ruff Format Check：通过
+  - Mypy：通过
+  - git diff --check：通过
+- 浏览器复验：Streamlit 未启动（无真实浏览器工具），待用户截图确认：
+  1. 首页未选择项目状态
+  2. 新建项目 dialog
+  3. 项目卡片宫格
+  4. 搜索和状态筛选
+  5. 进入项目
+  6. 首页已选择项目概览
+  7. 编辑项目 dialog
+  8. 侧边栏和首页同步
+  9. 四项统计真实显示
+  10. 浅紫提示
+  11. 无 traceback
+  12. 原有七页导航仍可用
+- Batch 2 已知待定：
+  - 最近活动明确延期，不是缺陷
+  - 品牌区置顶因 Streamlit 稳定性限制暂缓，不是阻塞
+- 人工验收标准：用户浏览器截图确认视觉风格符合规范，Kimi 视觉审查通过。未经浏览器确认，不得标记 Closed。
 - 实现范围（Batch 1）：
   - `apps/web/theme.py`：设计 Token + 全局 CSS
   - `apps/web/components.py`：page_header、card、badge、empty_state、inline_notice
