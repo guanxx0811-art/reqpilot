@@ -147,7 +147,7 @@
 | Blocker | 1 | UAT-F-007（**已修复**） |
 | Major | 1 | UAT-F-003 |
 | Minor | 2 | UAT-F-001, UAT-F-006 |
-| UAT-F-008 | UAT-09-1 | Minor | Streamlit 全局导航使用英文文件名自动生成菜单（Home / ai review / document manager 等），与应用主体中文内容不一致 | 打开 Streamlit 页面，查看左侧导航菜单 | 菜单显示中文名称 | 菜单显示英文文件名转换的名称 | **已修复（Resolved）**。改为 `st.navigation` + `st.Page` 显式中文 title。中文菜单：首页 / AI 需求评审 / 文档管理 / 评估看板 / 人工审核 / 项目工作区 / 需求登记表。英文文件名和代码路径保持不变。未修改页面业务逻辑 |
+| UAT-F-008 | UAT-09-1 | Minor | Streamlit 全局导航使用英文文件名自动生成菜单（Home / ai review / document manager 等），与应用主体中文内容不一致 | 打开 Streamlit 页面，查看左侧导航菜单 | 菜单显示中文名称 | 菜单显示英文文件名转换的名称 | **已修复，待浏览器人工确认**。e191dc9 初始提交使用 `st.navigation` + `st.Page` 中文 title，但页面路径 `apps/web/pages/xxx.py` 相对入口文件 `apps/web/Home.py` 解析为错误的双层路径。本次修正使用 `Path(__file__).resolve().parent / "pages"` 构建绝对路径。六个源文件存在性已验证，AppTest 无异常，Streamlit 日志零错误。中文菜单：首页 / AI 需求评审 / 文档管理 / 评估看板 / 人工审核 / 项目工作区 / 需求登记表。浏览器菜单点击确认保留为人工 UAT 项 |
 
 ## 问题汇总
 

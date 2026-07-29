@@ -4,7 +4,12 @@
 使用显式 st.navigation 配置中文菜单。
 """
 
+from pathlib import Path
+
 import streamlit as st
+
+_WEB_ROOT = Path(__file__).resolve().parent
+_PAGES_ROOT = _WEB_ROOT / "pages"
 
 
 def render_home() -> None:
@@ -76,12 +81,12 @@ def main() -> None:
 
     pages = [
         st.Page(render_home, title="首页", default=True),
-        st.Page("apps/web/pages/ai_review.py", title="AI 需求评审"),
-        st.Page("apps/web/pages/document_manager.py", title="文档管理"),
-        st.Page("apps/web/pages/evaluation_dashboard.py", title="评估看板"),
-        st.Page("apps/web/pages/human_review.py", title="人工审核"),
-        st.Page("apps/web/pages/project_workspace.py", title="项目工作区"),
-        st.Page("apps/web/pages/requirement_registry.py", title="需求登记表"),
+        st.Page(str(_PAGES_ROOT / "ai_review.py"), title="AI 需求评审"),
+        st.Page(str(_PAGES_ROOT / "document_manager.py"), title="文档管理"),
+        st.Page(str(_PAGES_ROOT / "evaluation_dashboard.py"), title="评估看板"),
+        st.Page(str(_PAGES_ROOT / "human_review.py"), title="人工审核"),
+        st.Page(str(_PAGES_ROOT / "project_workspace.py"), title="项目工作区"),
+        st.Page(str(_PAGES_ROOT / "requirement_registry.py"), title="需求登记表"),
     ]
 
     navigation = st.navigation(pages)

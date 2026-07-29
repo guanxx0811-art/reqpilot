@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import streamlit as st
+
+_PAGES_ROOT = Path(__file__).resolve().parents[3] / "apps" / "web" / "pages"
 
 
 class TestHomeNavigation:
@@ -31,19 +34,31 @@ class TestHomeNavigation:
         assert calls[0].kwargs["default"] is True
 
         # 其余 6 页：文件路径 + 中文 title
-        expected = [
-            ("apps/web/pages/ai_review.py", "AI 需求评审"),
-            ("apps/web/pages/document_manager.py", "文档管理"),
-            ("apps/web/pages/evaluation_dashboard.py", "评估看板"),
-            ("apps/web/pages/human_review.py", "人工审核"),
-            ("apps/web/pages/project_workspace.py", "项目工作区"),
-            ("apps/web/pages/requirement_registry.py", "需求登记表"),
+        expected_files = [
+            "ai_review.py",
+            "document_manager.py",
+            "evaluation_dashboard.py",
+            "human_review.py",
+            "project_workspace.py",
+            "requirement_registry.py",
+        ]
+        expected_titles = [
+            "AI 需求评审",
+            "文档管理",
+            "评估看板",
+            "人工审核",
+            "项目工作区",
+            "需求登记表",
         ]
 
-        for i, (expected_path, expected_title) in enumerate(expected):
+        for i, (expected_file, expected_title) in enumerate(
+            zip(expected_files, expected_titles, strict=True)
+        ):
             idx = i + 1
-            assert calls[idx].args[0] == expected_path, (
-                f"Page {idx} 路径应为 {expected_path}，实际 {calls[idx].args[0]}"
+            path_arg = calls[idx].args[0]
+            assert isinstance(path_arg, str), f"Page {idx} 参数应为 str，实际 {type(path_arg)}"
+            assert path_arg.endswith(expected_file), (
+                f"Page {idx} 路径应以 {expected_file} 结尾，实际 {path_arg}"
             )
             assert calls[idx].kwargs["title"] == expected_title, (
                 f"Page {idx} title 应为 {expected_title}，实际 {calls[idx].kwargs['title']}"
@@ -81,3 +96,26 @@ class TestHomeNavigation:
             "项目工作区",
             "需求登记表",
         ], f"菜单顺序不符: {titles}"
+
+    def test_page_source_files_exist(self):
+        """验证六个页面源文件真实存在且位于 pages/ 目录。"""
+        page_files = [
+            "ai_review.py",
+            "document_manager.py",
+            "evaluation_dashboard.py",
+            "human_review.py",
+            "project_workspace.py",
+            "requirement_registry.py",
+        ]
+
+        for fname in page_files:
+            resolved = _PAGES_ROOT / fname
+            assert resolved.is_file(), (
+                f"页面文件不存在: {resolved}"
+            )
+            assert resolved.resolve().parent == _PAGES_ROOT.resolve(), (
+                f"页面文件不在 pages/ 目录: {resolved}"
+            )
+            assert resolved.name == fname, (
+                f"页面文件名不匹配: 期望 {fname}，实际 {resolved.name}"
+            )
