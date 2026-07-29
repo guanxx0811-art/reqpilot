@@ -135,10 +135,39 @@ code, pre, .stCodeBlock, .stCode {{
     background-color: {SIDEBAR_BG};
 }}
 
-/* 侧边栏选中项：浅紫背景 */
-[data-testid="stSidebarNavLink"][aria-current="page"],
-[data-testid="stSidebarNavLink"].st-emotion-cache-1v7f4b5 {{
+/* ── 一级菜单分组标题 ── */
+span[data-testid="stSidebarNavLink"] {{
+    background-color: {SECONDARY_PURPLE_BG} !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    color: {TITLE_COLOR} !important;
+    padding: 8px 10px !important;
+    border-radius: 6px !important;
+    margin-top: 10px !important;
+    margin-bottom: 2px !important;
+    letter-spacing: 0.3px !important;
+}}
+span[data-testid="stSidebarNavLink"]:first-child {{
+    margin-top: 4px !important;
+}}
+
+/* ── 二级页面链接 ── */
+a[data-testid="stSidebarNavLink"] {{
+    font-size: 14px !important;
+    min-height: 38px !important;
+    padding-top: 8px !important;
+    padding-bottom: 8px !important;
+    margin-top: 2px !important;
+    margin-bottom: 2px !important;
+    border-radius: 8px !important;
+}}
+a[data-testid="stSidebarNavLink"]:hover {{
+    background-color: {SECONDARY_PURPLE_BG} !important;
+}}
+a[data-testid="stSidebarNavLink"][aria-current="page"] {{
     background-color: {SELECTED_MENU_BG} !important;
+    color: {BRAND_PURPLE} !important;
+    font-weight: 500 !important;
     border-radius: 8px !important;
 }}
 
