@@ -141,8 +141,13 @@ code, pre, .stCodeBlock, .stCode {{
 }}
 
 /* ── Streamlit 产品展示模式：隐藏品牌痕迹 ── */
-/* Deploy 按钮与三点菜单 */
-[data-testid="stToolbar"] {{
+/* 注意：不隐藏整个 [data-testid="stToolbar"]。
+   Streamlit 1.60.0 的侧边栏展开/收起按钮位于 toolbar 内，
+   隐藏 toolbar 会导致用户无法恢复侧边栏。
+   改为只隐藏可识别且不影响导航控制的子元素。 */
+
+/* Deploy 按钮区域 */
+[data-testid="stToolbarActions"] {{
     display: none !important;
 }}
 
@@ -161,6 +166,7 @@ footer {{
     display: none !important;
 }}
 
+/* 三点菜单 */
 #MainMenu {{
     visibility: hidden !important;
 }}
