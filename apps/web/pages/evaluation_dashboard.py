@@ -28,6 +28,16 @@ from apps.web.components.loading_states import (
 )
 from apps.web.ui_components import render_page_header
 
+_API_CLIENT_KEY = "_reqpilot_api_client"
+
+
+def _get_client() -> ReqPilotApiClient:
+    result = st.session_state.get(_API_CLIENT_KEY)
+    if result is None or not hasattr(result, "get_phase7_baseline"):
+        result = ReqPilotApiClient()
+        st.session_state[_API_CLIENT_KEY] = result
+    return result
+
 
 def _render_metrics(metrics: EvalMetricSet, prefix: str = "") -> None:
     """渲染六项指标。"""
@@ -139,13 +149,11 @@ def _render_errors(errors: tuple[EvaluationErrorInfo, ...]) -> None:
 
 
 def run(client: ReqPilotApiClient | None = None) -> None:
+    api = client if client is not None else _get_client()
     render_page_header("评估看板", "AI 评审质量与效果评估")
 
-    if client is None:
-        client = ReqPilotApiClient()
-
     try:
-        baseline = client.get_phase7_baseline()
+        baseline = api.get_phase7_baseline()
     except ConnectionError:
         show_connection_error()
         return

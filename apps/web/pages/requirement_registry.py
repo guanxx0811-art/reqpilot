@@ -27,7 +27,16 @@ from apps.web.components.loading_states import (
 from apps.web.pages.project_workspace import clear_project_scoped_state, safe_parse_uuid
 from apps.web.ui_components import render_page_header
 
+_API_CLIENT_KEY = "_reqpilot_api_client"
 _CURRENT_PROJECT_ID_KEY = "current_project_id"
+
+
+def _get_client() -> ReqPilotApiClient:
+    result = st.session_state.get(_API_CLIENT_KEY)
+    if result is None or not hasattr(result, "list_requirements"):
+        result = ReqPilotApiClient()
+        st.session_state[_API_CLIENT_KEY] = result
+    return result
 
 
 def _render_requirement_list(
@@ -144,22 +153,21 @@ def _render_requirement_detail(detail: RequirementDetailInfo) -> None:
 
 
 def run(client: ReqPilotApiClient | None = None) -> None:
+    api = client if client is not None else _get_client()
     render_page_header("需求登记表", "已持久化的需求记录及关联分析数据（只读）")
 
     project_id_str = st.session_state.get(_CURRENT_PROJECT_ID_KEY)
     if not project_id_str:
-        show_no_selection("请先在「项目工作区」中选择一个项目")
+        show_no_selection("请先在「项目中心」选择一个项目")
         return
     project_id = safe_parse_uuid(project_id_str)
     if project_id is None:
         clear_project_scoped_state()
-        st.warning("项目 ID 无效，已重置。请返回项目工作区重新选择。")
+        st.warning("项目 ID 无效，已重置。请返回项目中心重新选择。")
         return
 
-    if client is None:
-        client = ReqPilotApiClient()
-
-    # 过滤
+    # 搜索 + 筛选
+    search_text = st.text_input("搜索需求", placeholder="搜索标题或标识…", key="req_search")
     col_f1, col_f2 = st.columns(2)
     with col_f1:
         type_filter = st.selectbox(
@@ -210,7 +218,7 @@ def run(client: ReqPilotApiClient | None = None) -> None:
 
     # 获取数据
     try:
-        items = client.list_requirements(
+        items = api.list_requirements(
             project_id=project_id,
             requirement_type=type_filter if type_filter != "全部" else None,
             status=status_filter if status_filter != "全部" else None,
@@ -225,8 +233,15 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         show_unexpected_error()
         return
 
+    # 本地搜索
+    if search_text.strip():
+        q = search_text.strip().lower()
+        items = [
+            r for r in items if q in (r.title or "").lower() or q in (r.origin_key or "").lower()
+        ]
+
     if not items:
-        show_empty("该项目暂无需求记录。请先通过 AI 评审流程提取需求。")
+        show_empty("暂无匹配的需求记录。请先通过 AI 评审流程提取需求。")
         return
 
     # 选择模式
@@ -245,7 +260,7 @@ def run(client: ReqPilotApiClient | None = None) -> None:
             st.rerun()
 
         try:
-            detail = client.get_requirement(project_id, current_req_id)
+            detail = api.get_requirement(project_id, current_req_id)
         except ConnectionError:
             show_connection_error()
             return

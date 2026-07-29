@@ -11,6 +11,7 @@ from apps.web.api_client import (
     ConnectionError,
     HumanDecisionInfo,
     ReqPilotApiClient,
+    ReviewRunSummaryInfo,
     UnexpectedResponse,
     WorkflowStatusInfo,
 )
@@ -24,7 +25,7 @@ from apps.web.components.loading_states import (
 )
 from apps.web.components.workflow_status import workflow_status_badge
 from apps.web.pages.project_workspace import clear_project_scoped_state, safe_parse_uuid
-from apps.web.ui_components import render_page_header
+from apps.web.ui_components import render_page_header, render_status_badge
 
 _API_CLIENT_KEY = "_reqpilot_api_client"
 _CURRENT_PROJECT_ID_KEY = "current_project_id"
@@ -32,10 +33,10 @@ _FLASH_KEY = "_flash_message"
 
 
 def _get_client() -> ReqPilotApiClient:
-    if _API_CLIENT_KEY not in st.session_state:
-        st.session_state[_API_CLIENT_KEY] = ReqPilotApiClient()
-    result = st.session_state[_API_CLIENT_KEY]
-    assert isinstance(result, ReqPilotApiClient)
+    result = st.session_state.get(_API_CLIENT_KEY)
+    if result is None or not hasattr(result, "submit_decision"):
+        result = ReqPilotApiClient()
+        st.session_state[_API_CLIENT_KEY] = result
     return result
 
 
@@ -64,32 +65,75 @@ def run(client: ReqPilotApiClient | None = None) -> None:
 
     project_id_str = st.session_state.get(_CURRENT_PROJECT_ID_KEY)
     if not project_id_str:
-        show_no_selection("请先在「项目工作区」中选择一个项目")
+        show_no_selection("请先在「项目中心」选择一个项目")
         return
     project_id = safe_parse_uuid(project_id_str)
     if project_id is None:
         clear_project_scoped_state()
-        st.warning("项目 ID 无效，已重置。请返回项目工作区重新选择。")
+        st.warning("项目 ID 无效，已重置。请返回项目中心重新选择。")
         return
 
-    # ── 加载当前状态 ──
-    review_run_id_str = st.session_state.get("current_review_run_id", "")
-    review_run_id = safe_parse_uuid(review_run_id_str)
-    wf_id_str = st.session_state.get("current_workflow_execution_id", "")
-    wf_id = sync_workflow_state(wf_id_str if isinstance(wf_id_str, str) else "")
+    # ── ReviewRun 列表 ──
+    with show_loading("加载 ReviewRun 列表…"):
+        try:
+            review_runs = api.list_review_runs(project_id)
+        except ConnectionError as e:
+            show_error_safe(e.http_status, e.safe_message)
+            return
+        except UnexpectedResponse as e:
+            show_unexpected_error(e.safe_message)
+            return
+        except ApiError as e:
+            show_error_safe(e.http_status, e.safe_message)
+            return
 
-    if not review_run_id or not wf_id:
-        st.info("请先从「AI 需求评审」页面输入 ReviewRun ID 并入队执行。")
+    if not review_runs:
+        show_empty("暂无 ReviewRun。请先在 AI 需求评审页面创建并启动分析。")
         return
 
-    # ── 刷新状态 ──
+    # ── 选择 ReviewRun ──
+    current_rr = st.session_state.get("current_review_run_id")
+    st.subheader(f"ReviewRun 列表（{len(review_runs)}）")
+    for rr in review_runs:
+        rid = str(rr.id)
+        is_selected = current_rr == rid
+        with st.container(border=True):
+            c1, c2, c3 = st.columns([5, 3, 2])
+            with c1:
+                prefix = "▶ " if is_selected else ""
+                goal_text = rr.review_goal or "（无目标描述）"
+                st.markdown(f"**{prefix}{goal_text}**")
+                st.caption(f"ID: {rid[:8]}…")
+            with c2:
+                render_status_badge(rr.status)
+            with c3:
+                if not is_selected:
+                    if st.button("选择", key=f"hr_sel_{rid}"):
+                        st.session_state["current_review_run_id"] = rid
+                        st.session_state.pop("current_workflow_execution_id", None)
+                        st.rerun()
+
+    selected_rr = _sync_selected_review_run(review_runs)
+    if not selected_rr:
+        return
+
+    st.divider()
+
+    # ── Workflow 状态与操作 ──
+    wf_id_str = st.session_state.get("current_workflow_execution_id")
+    wf_id = safe_parse_uuid(wf_id_str) if isinstance(wf_id_str, str) else None
+
+    if not wf_id:
+        st.info("请先从 AI 需求评审页面启动工作流执行。")
+        return
+
     if st.button("刷新状态", key="refresh_hr"):
         st.rerun()
 
     info: WorkflowStatusInfo | None = None
     with show_loading("加载工作流状态…"):
         try:
-            info = api.get_workflow_status(project_id, review_run_id, wf_id)
+            info = api.get_workflow_status(project_id, selected_rr, wf_id)
             workflow_status_badge(info)
         except ConnectionError as e:
             show_error_safe(e.http_status, e.safe_message)
@@ -107,24 +151,27 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         ec = info.safe_error_code
         st.error(f"工作流执行失败（{ec}）" if ec else "工作流执行失败")
 
-    # ── Evidence（在决策表单之前，避免 AppTest form 上下文冲突）──
+    # ── Evidence 检索 ──
     st.divider()
     st.subheader("证据检索")
     query = st.text_input("检索查询", key="hr_query", placeholder="输入关键词检索证据")
-    if st.button("检索", disabled=not query.strip(), key="hr_search"):
-        with show_loading("检索中…"):
-            try:
-                result = api.search_evidence(project_id, query.strip(), limit=5)
-                if result.evidence:
-                    evidence_list(list(result.evidence))
-                else:
-                    show_empty("未找到相关证据")
-            except ConnectionError as e:
-                show_error_safe(e.http_status, e.safe_message)
-            except ApiError as e:
-                show_error_safe(e.http_status, e.safe_message)
+    if st.button("检索", key="hr_search"):
+        if not query.strip():
+            st.warning("请输入检索关键词")
+        else:
+            with show_loading("检索中…"):
+                try:
+                    result = api.search_evidence(project_id, query.strip(), limit=5)
+                    if result.evidence:
+                        evidence_list(list(result.evidence))
+                    else:
+                        show_empty("未找到相关证据")
+                except ConnectionError as e:
+                    show_error_safe(e.http_status, e.safe_message)
+                except ApiError as e:
+                    show_error_safe(e.http_status, e.safe_message)
 
-    # ── 提交审核决定（表单放在最后，避免 st.button 在 st.form 内）──
+    # ── 提交审核决定 ──
     if info.workflow_status == "awaiting_human":
         st.divider()
         st.subheader("提交审核决定")
@@ -137,7 +184,7 @@ def run(client: ReqPilotApiClient | None = None) -> None:
                 _process_decision_submission(
                     api,
                     project_id,
-                    review_run_id,
+                    selected_rr,
                     wf_id,
                     decision,
                     comment.strip() or None,
@@ -145,7 +192,19 @@ def run(client: ReqPilotApiClient | None = None) -> None:
                 )
 
 
-# ── Production handler ──
+def _sync_selected_review_run(
+    review_runs: list[ReviewRunSummaryInfo],
+) -> UUID | None:
+    current = st.session_state.get("current_review_run_id")
+    if not current:
+        return None
+    pid = safe_parse_uuid(current)
+    if pid is None or not any(rr.id == pid for rr in review_runs):
+        st.session_state.pop("current_review_run_id", None)
+        st.session_state.pop("current_workflow_execution_id", None)
+        st.warning("选中的 ReviewRun 已不存在，请重新选择。")
+        return None
+    return pid
 
 
 def _process_decision_submission(
@@ -158,7 +217,6 @@ def _process_decision_submission(
     *,
     rerun: object,
 ) -> bool:
-    """Production decision handler。使用持久化 submission_id 支持重试幂等。"""
     sub_id_key = "decision_submission_id"
     if sub_id_key not in st.session_state:
         st.session_state[sub_id_key] = str(uuid4())
@@ -179,10 +237,10 @@ def _process_decision_submission(
         st.session_state.pop(sub_id_key, None)
         success = True
     except ConnectionError:
-        show_error_safe(0, "无法连接到 API 服务，请确认服务已启动")
+        show_error_safe(0, "无法连接到 API 服务")
     except UnexpectedResponse:
-        show_unexpected_error("API 返回了非预期响应，请稍后重试")
-        # 不确定结果：保留 submission_id 以供重试复用
+        show_unexpected_error("API 返回了非预期响应")
+        # 保留 submission_id 以供重试
     except ApiError as e:
         if e.http_status == 409:
             st.warning("状态冲突：该审核项可能已被处理，请刷新。")
@@ -197,29 +255,6 @@ def _process_decision_submission(
     if success:
         rerun()  # type: ignore[operator]
     return success
-
-
-def sync_workflow_state(raw_value: object) -> UUID | None:
-    """同步 Workflow ID，处理空值、非法、相同、切换。"""
-    current = st.session_state.get("current_workflow_execution_id")
-    value = str(raw_value).strip() if isinstance(raw_value, str) else ""
-    if not value:
-        st.session_state.pop("current_workflow_execution_id", None)
-        st.session_state.pop("decision_submission_id", None)
-        st.session_state.pop("human_review_evidence", None)
-        return None
-    new_id = safe_parse_uuid(value)
-    if new_id is None:
-        st.session_state.pop("current_workflow_execution_id", None)
-        st.session_state.pop("decision_submission_id", None)
-        st.session_state.pop("human_review_evidence", None)
-        return None
-    if current == str(new_id):
-        return new_id
-    st.session_state["current_workflow_execution_id"] = str(new_id)
-    st.session_state.pop("decision_submission_id", None)
-    st.session_state.pop("human_review_evidence", None)
-    return new_id
 
 
 if __name__ == "__main__":
