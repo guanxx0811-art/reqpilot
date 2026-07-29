@@ -1,14 +1,14 @@
 """ReqPilot Streamlit 应用首页。
 
 提供项目总览和页面导航入口。
-所有业务页面通过 Streamlit pages/ 目录自动注册。
+使用显式 st.navigation 配置中文菜单。
 """
 
 import streamlit as st
 
 
-def run() -> None:
-    st.set_page_config(page_title="ReqPilot", page_icon="📋", layout="wide")
+def render_home() -> None:
+    """首页渲染内容——项目总览与快速开始指引。"""
 
     # ── 侧边栏 ──
     with st.sidebar:
@@ -24,7 +24,6 @@ def run() -> None:
             st.info("未选择项目")
 
         st.divider()
-        st.caption("页面导航请使用左侧边栏")
         st.caption("API 地址：`REQPILOT_API_BASE_URL`")
 
     # ── 首页内容 ──
@@ -72,5 +71,22 @@ def run() -> None:
     st.caption("注意：需求登记表和评估看板的 API 尚未实现，页面为预览状态。")
 
 
+def main() -> None:
+    st.set_page_config(page_title="ReqPilot", page_icon="📋", layout="wide")
+
+    pages = [
+        st.Page(render_home, title="首页", default=True),
+        st.Page("apps/web/pages/ai_review.py", title="AI 需求评审"),
+        st.Page("apps/web/pages/document_manager.py", title="文档管理"),
+        st.Page("apps/web/pages/evaluation_dashboard.py", title="评估看板"),
+        st.Page("apps/web/pages/human_review.py", title="人工审核"),
+        st.Page("apps/web/pages/project_workspace.py", title="项目工作区"),
+        st.Page("apps/web/pages/requirement_registry.py", title="需求登记表"),
+    ]
+
+    navigation = st.navigation(pages)
+    navigation.run()
+
+
 if __name__ == "__main__":
-    run()
+    main()

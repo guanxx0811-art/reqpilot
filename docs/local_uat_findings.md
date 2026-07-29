@@ -147,6 +147,15 @@
 | Blocker | 1 | UAT-F-007（**已修复**） |
 | Major | 1 | UAT-F-003 |
 | Minor | 2 | UAT-F-001, UAT-F-006 |
+| UAT-F-008 | UAT-09-1 | Minor | Streamlit 全局导航使用英文文件名自动生成菜单（Home / ai review / document manager 等），与应用主体中文内容不一致 | 打开 Streamlit 页面，查看左侧导航菜单 | 菜单显示中文名称 | 菜单显示英文文件名转换的名称 | **已修复（Resolved）**。改为 `st.navigation` + `st.Page` 显式中文 title。中文菜单：首页 / AI 需求评审 / 文档管理 / 评估看板 / 人工审核 / 项目工作区 / 需求登记表。英文文件名和代码路径保持不变。未修改页面业务逻辑 |
+
+## 问题汇总
+
+| 级别 | 数量 | 列表 |
+| --- | --- | --- |
+| Blocker | 1 | UAT-F-007（**已修复**） |
+| Major | 1 | UAT-F-003 |
+| Minor | 3 | UAT-F-001, UAT-F-006, UAT-F-008（**已修复**） |
 | 已知限制 | 3 | UAT-F-002, UAT-F-004, UAT-F-005 |
 | Enhancement | 0 | — |
 
