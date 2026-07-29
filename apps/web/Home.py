@@ -11,7 +11,7 @@ from pathlib import Path
 import streamlit as st
 
 from apps.web.api_client import ReqPilotApiClient
-from apps.web.layout import init_page, render_project_context, render_sidebar_header
+from apps.web.layout import init_page, render_project_context
 from apps.web.theme import SECONDARY_TEXT, TITLE_COLOR
 from apps.web.ui_components import (
     render_empty_state,
@@ -25,10 +25,16 @@ _API_CLIENT_KEY = "_reqpilot_api_client"
 
 
 def _get_client() -> ReqPilotApiClient:
-    if _API_CLIENT_KEY not in st.session_state:
-        st.session_state[_API_CLIENT_KEY] = ReqPilotApiClient()
-    result = st.session_state[_API_CLIENT_KEY]
-    assert isinstance(result, ReqPilotApiClient)
+    """获取或创建 API Client，对 Streamlit 模块重载导致类标识变化做防御。
+
+    Streamlit 检测到文件修改或页面切换时会重新导入模块，此时
+    isinstance(result, ReqPilotApiClient) 对旧实例返回 False（新旧类
+    是不同 Python 对象）。因此用属性探测代替 isinstance 断言。
+    """
+    result = st.session_state.get(_API_CLIENT_KEY)
+    if result is None or not hasattr(result, "list_project_overviews"):
+        result = ReqPilotApiClient()
+        st.session_state[_API_CLIENT_KEY] = result
     return result
 
 
@@ -217,9 +223,6 @@ def render_home() -> None:
 def main() -> None:
     # 页面配置与全局主题（必须在第一个 Streamlit 命令处调用）
     init_page()
-
-    # 侧边栏品牌头部（渲染在导航菜单上方）
-    render_sidebar_header()
 
     # 分组导航
     pages = {

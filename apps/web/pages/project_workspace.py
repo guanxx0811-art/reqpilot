@@ -62,10 +62,11 @@ _STATUS_VALUE_MAP = {
 
 
 def _get_client() -> ReqPilotApiClient:
-    if _API_CLIENT_KEY not in st.session_state:
-        st.session_state[_API_CLIENT_KEY] = ReqPilotApiClient()
-    result = st.session_state[_API_CLIENT_KEY]
-    assert isinstance(result, ReqPilotApiClient)
+    """获取或创建 API Client，对 Streamlit 模块重载导致类标识变化做防御。"""
+    result = st.session_state.get(_API_CLIENT_KEY)
+    if result is None or not hasattr(result, "list_project_overviews"):
+        result = ReqPilotApiClient()
+        st.session_state[_API_CLIENT_KEY] = result
     return result
 
 
