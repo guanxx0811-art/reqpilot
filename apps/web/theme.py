@@ -128,7 +128,8 @@ code, pre, .stCodeBlock, .stCode {{
 }}
 
 /* ── 侧边栏品牌区（CSS ::before 置于导航顶部）── */
-section[data-testid="stSidebarNav"]::before {{
+/* Streamlit 1.60: 导航根节点为 div[data-testid="stSidebarNav"]，不使用标签限定。 */
+[data-testid="stSidebarNav"]::before {{
     content: "ReqPilot\\A AI 需求分析与评审 Copilot";
     display: block;
     white-space: pre;
@@ -141,13 +142,10 @@ section[data-testid="stSidebarNav"]::before {{
     border-bottom: 1px solid {NORMAL_BORDER};
     margin-bottom: 8px;
 }}
-/* 副标题（第二行）使用较小字重 */
-section[data-testid="stSidebarNav"]::before {{
-    /* 第二行通过父容器继承无法单独控制，使用整体一致的品牌风格 */
-}}
 
 /* ── 一级菜单分组标题 ── */
-section[data-testid="stSidebarNav"] span {{
+/* Streamlit 1.60: 分组标题使用 data-testid="stNavSectionHeader" */
+[data-testid="stNavSectionHeader"] {{
     background-color: {SECONDARY_PURPLE_BG} !important;
     font-size: 14px !important;
     font-weight: 600 !important;
@@ -158,7 +156,7 @@ section[data-testid="stSidebarNav"] span {{
     margin-top: 10px !important;
     margin-bottom: 2px !important;
 }}
-section[data-testid="stSidebarNav"] span:first-of-type {{
+[data-testid="stNavSectionHeader"]:first-of-type {{
     margin-top: 4px !important;
 }}
 
