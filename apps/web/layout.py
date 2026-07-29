@@ -98,3 +98,67 @@ def render_sidebar_footer() -> None:
     """渲染侧边栏底部的项目切换入口。"""
     st.sidebar.divider()
     render_project_context()
+
+
+def render_project_header_card() -> None:
+    """在页面顶部渲染当前项目上下文卡片。
+
+    用于文档管理、AI 需求评审、人工审核、需求登记表。
+    从 session_state 读取当前项目信息，不调用 API。
+
+    未选择项目时不渲染任何内容（由调用方处理空状态提示）。
+    """
+    project_id = st.session_state.get("current_project_id")
+    info = st.session_state.get("_current_project_info", {})
+    if not project_id or not info:
+        return
+
+    project_name = html.escape(info.get("name", str(project_id)[:8] + "…"))
+    project_status = str(info.get("status", "active"))
+    desc = info.get("description")
+    goal = info.get("goal")
+    tags = list(info.get("tags", []) or [])
+
+    with st.container(border=True):
+        col1, col2 = st.columns([8, 2])
+        with col1:
+            st.markdown(
+                f"<span style='font-size:11px;color:{SECONDARY_TEXT};'>当前项目</span>",
+                unsafe_allow_html=True,
+            )
+            name_badge = (
+                f"<span style='font-weight:600;font-size:16px;color:{TITLE_COLOR};'>"
+                f"{project_name}</span> "
+                f"<span style='display:inline-block;background:#F4EBFF;color:#7F56D9;"
+                f"padding:1px 8px;border-radius:10px;font-size:11px;font-weight:500;'>"
+                f"{project_status}</span>"
+            )
+            st.markdown(name_badge, unsafe_allow_html=True)
+        with col2:
+            if st.button("切换项目", key="switch_project_ctx", type="secondary"):
+                st.switch_page("pages/project_workspace.py")
+
+        # 字段信息
+        parts = []
+        if desc:
+            truncated = desc[:120] + "…" if len(str(desc)) > 120 else desc
+            parts.append(f"项目简介：{html.escape(str(truncated))}")
+        if goal:
+            truncated = str(goal)[:120] + "…" if len(str(goal)) > 120 else goal
+            parts.append(f"项目目标：{html.escape(str(truncated))}")
+        if parts:
+            joined = "<br>".join(parts)
+            st.markdown(
+                f"<p style='color:{SECONDARY_TEXT};font-size:13px;margin:4px 0;'>{joined}</p>",
+                unsafe_allow_html=True,
+            )
+        if tags:
+            tag_parts = []
+            for t in tags[:8]:
+                tag_parts.append(
+                    f"<span style='display:inline-block;background:#F9F5FF;"
+                    f"color:#7F56D9;padding:1px 6px;border-radius:6px;"
+                    f"font-size:11px;margin-right:3px;'>{html.escape(str(t))}</span>"
+                )
+            tag_html = " ".join(tag_parts)
+            st.markdown(tag_html, unsafe_allow_html=True)

@@ -11,7 +11,7 @@ from pathlib import Path
 import streamlit as st
 
 from apps.web.api_client import ReqPilotApiClient
-from apps.web.layout import init_page, render_project_context, render_sidebar_header
+from apps.web.layout import init_page, render_project_context
 from apps.web.theme import SECONDARY_TEXT, TITLE_COLOR
 from apps.web.ui_components import (
     render_empty_state,
@@ -240,11 +240,7 @@ def main() -> None:
     # 页面配置与全局主题（必须在第一个 Streamlit 命令处调用）
     init_page()
 
-    # 侧边栏品牌区
-    with st.sidebar:
-        render_sidebar_header()
-
-    # 分组导航
+    # 分组导航（品牌区通过 CSS ::before 渲染在导航上方）
     pages = {
         "工作台": [
             st.Page(render_home, title="首页", default=True),

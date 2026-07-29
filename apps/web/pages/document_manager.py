@@ -22,6 +22,7 @@ from apps.web.components.loading_states import (
     show_no_selection,
     show_unexpected_error,
 )
+from apps.web.layout import render_project_header_card
 from apps.web.pages.project_workspace import safe_parse_uuid
 from apps.web.ui_components import render_page_header
 
@@ -136,6 +137,8 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         st.warning("项目 ID 无效，已重置。请重新选择项目。")
         show_no_selection("请先在「项目中心」选择一个项目")
         return
+
+    render_project_header_card()
 
     with show_loading("加载文档列表…"):
         try:

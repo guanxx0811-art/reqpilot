@@ -24,6 +24,7 @@ from apps.web.components.loading_states import (
     show_no_selection,
     show_unexpected_error,
 )
+from apps.web.layout import render_project_header_card
 from apps.web.pages.project_workspace import clear_project_scoped_state, safe_parse_uuid
 from apps.web.ui_components import render_page_header
 
@@ -165,6 +166,8 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         clear_project_scoped_state()
         st.warning("项目 ID 无效，已重置。请返回项目中心重新选择。")
         return
+
+    render_project_header_card()
 
     # 搜索 + 筛选
     search_text = st.text_input("搜索需求", placeholder="搜索标题或标识…", key="req_search")

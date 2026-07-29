@@ -127,38 +127,50 @@ code, pre, .stCodeBlock, .stCode {{
     background-color: {SIDEBAR_BG};
 }}
 
-[data-testid="stSidebar"] .st-emotion-cache-1cypcdb {{
-    background-color: {SIDEBAR_BG};
+/* ── 侧边栏品牌区（CSS ::before 置于导航顶部）── */
+section[data-testid="stSidebarNav"]::before {{
+    content: "ReqPilot\\A AI 需求分析与评审 Copilot";
+    display: block;
+    white-space: pre;
+    font-family: {FONT_SANS};
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: {TITLE_COLOR};
+    padding: 10px 8px 14px 8px;
+    border-bottom: 1px solid {NORMAL_BORDER};
+    margin-bottom: 8px;
 }}
-
-[data-testid="stSidebar"] .st-emotion-cache-6qob1r {{
-    background-color: {SIDEBAR_BG};
+/* 副标题（第二行）使用较小字重 */
+section[data-testid="stSidebarNav"]::before {{
+    /* 第二行通过父容器继承无法单独控制，使用整体一致的品牌风格 */
 }}
 
 /* ── 一级菜单分组标题 ── */
-span[data-testid="stSidebarNavLink"] {{
+section[data-testid="stSidebarNav"] span {{
     background-color: {SECONDARY_PURPLE_BG} !important;
-    font-size: 13px !important;
+    font-size: 14px !important;
     font-weight: 600 !important;
+    line-height: 20px !important;
     color: {TITLE_COLOR} !important;
     padding: 8px 10px !important;
     border-radius: 6px !important;
     margin-top: 10px !important;
     margin-bottom: 2px !important;
-    letter-spacing: 0.3px !important;
 }}
-span[data-testid="stSidebarNavLink"]:first-child {{
+section[data-testid="stSidebarNav"] span:first-of-type {{
     margin-top: 4px !important;
 }}
 
 /* ── 二级页面链接 ── */
 a[data-testid="stSidebarNavLink"] {{
-    font-size: 14px !important;
-    min-height: 38px !important;
-    padding-top: 8px !important;
-    padding-bottom: 8px !important;
+    font-size: 15px !important;
+    min-height: 40px !important;
+    padding-top: 9px !important;
+    padding-bottom: 9px !important;
     margin-top: 2px !important;
     margin-bottom: 2px !important;
+    margin-left: 6px !important;
     border-radius: 8px !important;
 }}
 a[data-testid="stSidebarNavLink"]:hover {{
