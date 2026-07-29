@@ -1,73 +1,217 @@
 """ReqPilot Streamlit 应用首页。
 
-提供项目总览和页面导航入口。
-使用显式 st.navigation 配置中文分组菜单。
+提供双状态首页：未选择项目时显示引导和项目中心入口，
+已选择项目时显示项目概览与快捷操作。
 """
+
+from __future__ import annotations
 
 from pathlib import Path
 
 import streamlit as st
 
+from apps.web.api_client import ReqPilotApiClient
 from apps.web.layout import init_page, render_project_context, render_sidebar_header
+from apps.web.theme import SECONDARY_TEXT, TITLE_COLOR
+from apps.web.ui_components import (
+    render_empty_state,
+    render_inline_notice,
+    render_status_badge,
+)
 
 _WEB_ROOT = Path(__file__).resolve().parent
 _PAGES_ROOT = _WEB_ROOT / "pages"
+_API_CLIENT_KEY = "_reqpilot_api_client"
 
 
-def render_home() -> None:
-    """首页渲染内容——项目总览与快速开始指引。"""
+def _get_client() -> ReqPilotApiClient:
+    if _API_CLIENT_KEY not in st.session_state:
+        st.session_state[_API_CLIENT_KEY] = ReqPilotApiClient()
+    result = st.session_state[_API_CLIENT_KEY]
+    assert isinstance(result, ReqPilotApiClient)
+    return result
 
-    # ── 首页内容 ──
+
+def _load_overview(client: ReqPilotApiClient) -> list[object] | None:
+    """加载项目概览列表，失败返回 None。"""
+    try:
+        return list(client.list_project_overviews())
+    except Exception:
+        return None
+
+
+def render_home_no_project(client: ReqPilotApiClient) -> None:
+    """未选择项目：展示产品简介和项目入口。"""
     st.title("ReqPilot")
     st.caption("基于证据、由人主导决策的 AI 需求分析与评审 Copilot")
     st.divider()
 
+    overviews = _load_overview(client)
+    if overviews is None:
+        render_inline_notice("无法连接到 API 服务，请确认服务已启动", kind="warning")
+        return
+
+    if not overviews:
+        render_empty_state(
+            title="暂无项目",
+            description="创建您的第一个项目，开始需求分析与评审。",
+        )
+        if st.button("＋ 新建项目", type="primary"):
+            st.switch_page("pages/project_workspace.py")
+        return
+
+    # 有项目：展示引导和最近更新的 3 个项目
+    render_inline_notice("选择一个项目开始使用，或前往「项目中心」创建新项目。", kind="info")
+
+    col_btn, _ = st.columns([2, 8])
+    with col_btn:
+        if st.button("＋ 新建项目", type="primary"):
+            st.switch_page("pages/project_workspace.py")
+
+    st.markdown(
+        f"<p style='color:{SECONDARY_TEXT}; font-size:14px; margin-top:16px;'>最近更新的项目</p>",
+        unsafe_allow_html=True,
+    )
+
+    shown = overviews[:3]
+    cols = st.columns(len(shown))
+    for idx, o in enumerate(shown):
+        with cols[idx]:
+            # Use safe attribute access for the DTO
+            name = getattr(o, "name", "")
+            status = getattr(o, "status", "active")
+            desc = getattr(o, "description", None)
+            with st.container(border=True):
+                st.markdown(
+                    f"<span style='font-weight:600; color:{TITLE_COLOR};'>{name}</span>",
+                    unsafe_allow_html=True,
+                )
+                render_status_badge(status)
+                if desc:
+                    st.caption(desc[:80] + "…" if len(desc) > 80 else desc)
+                if st.button("选择", key=f"home_select_{idx}"):
+                    from apps.web.pages.project_workspace import select_project
+
+                    pid = getattr(o, "id", None)
+                    select_project(
+                        {
+                            "id": str(pid) if pid else "",
+                            "name": name,
+                            "description": desc,
+                            "goal": getattr(o, "goal", None),
+                            "status": status,
+                            "tags": list(getattr(o, "tags", [])),
+                        }
+                    )
+                    st.rerun()
+
+
+def render_home_project_overview(client: ReqPilotApiClient) -> None:
+    """已选择项目：显示项目概览与指标。"""
     project_id = st.session_state.get("current_project_id")
-    if project_id:
-        info = st.session_state.get("_current_project_info", {})
-        project_name = info.get("name", str(project_id)[:8] + "…")
-        st.success(f"当前项目：{project_name}")
-    else:
-        st.info("尚未选择项目。请前往「项目中心」创建或选择一个项目开始使用。")
+    info = st.session_state.get("_current_project_info", {})
 
-    col1, col2 = st.columns(2)
-    with col1:
-        st.subheader("快速开始")
-        st.markdown(
-            """
-            1. 前往 **项目中心** 创建或选择一个项目
-            2. 在 **文档管理** 中上传需求文档
-            3. 文档解析索引完成后即可发起 AI 评审
-            """
-        )
-    with col2:
-        st.subheader("当前阶段")
-        st.markdown(
-            """
-            **Phase 9.5**：Local UAT & UI 重构
+    overviews = _load_overview(client)
+    current_overview = None
+    if overviews:
+        for o in overviews:
+            if str(getattr(o, "id", "")) == str(project_id):
+                current_overview = o
+                break
 
-            - ✅ 项目中心
-            - ✅ 文档管理
-            - ✅ AI 需求评审
-            - ✅ 人工审核
-            - ✅ 需求登记表
-            - ✅ 评估看板
-            """
+    # 项目名称和基本信息
+    project_name = info.get("name", str(project_id)[:8] + "…")
+    st.title(project_name)
+
+    col_meta, col_status = st.columns([6, 1])
+    with col_meta:
+        desc = info.get("description")
+        goal = info.get("goal")
+        if desc:
+            st.markdown(
+                f"<p style='color:{SECONDARY_TEXT}; font-size:15px;'>{desc}</p>",
+                unsafe_allow_html=True,
+            )
+        if goal:
+            st.markdown(
+                f"<p style='color:{SECONDARY_TEXT}; font-size:14px;'>🎯 {goal}</p>",
+                unsafe_allow_html=True,
+            )
+    with col_status:
+        status = info.get("status", "active")
+        render_status_badge(status)
+
+    # 标签
+    tags = info.get("tags", [])
+    if tags:
+        tag_html = " ".join(
+            f"<span style='display:inline-block;background:#F9F5FF;color:#7F56D9;"
+            f"padding:2px 8px;border-radius:8px;font-size:12px;margin-right:4px;'>{t}</span>"
+            for t in tags[:10]
         )
+        st.markdown(tag_html, unsafe_allow_html=True)
+
+    st.markdown(
+        f"<p style='color:{SECONDARY_TEXT}; font-size:13px; margin-top:4px;'>"
+        f"创建时间：{info.get('created_at', '—')}　|　"
+        f"最近更新：{info.get('updated_at', '—')}</p>",
+        unsafe_allow_html=True,
+    )
 
     st.divider()
-    st.subheader("功能模块")
+
+    # 四项指标
+    if current_overview:
+        doc_count = getattr(current_overview, "document_count", 0)
+        req_count = getattr(current_overview, "requirement_count", 0)
+        pending = getattr(current_overview, "pending_review_count", 0)
+        confirmed = getattr(current_overview, "confirmed_requirement_count", 0)
+
+        col1, col2, col3, col4 = st.columns(4)
+        with col1:
+            st.metric("📄 文档数量", doc_count)
+        with col2:
+            st.metric("📋 需求数量", req_count)
+        with col3:
+            st.metric("⏳ 待人工审核", pending)
+        with col4:
+            st.metric("✅ 已确认需求", confirmed)
+    else:
+        render_inline_notice("无法获取项目统计数据，请确认 API 服务已启动", kind="warning")
+
+    st.divider()
+
+    # 快捷操作
     st.markdown(
-        """
-        - **项目中心** — 管理项目和选择工作上下文
-        - **文档管理** — 上传、查看和管理需求文档
-        - **AI 需求评审** — 发起 AI 评审并查看证据
-        - **人工审核** — 对 AI 结果进行人工复核
-        - **需求登记表** — 查看已确认的需求
-        - **评估看板** — AI 评审质量评估
-        """
+        f"<p style='color:{SECONDARY_TEXT}; font-size:14px; font-weight:500;'>快捷操作</p>",
+        unsafe_allow_html=True,
     )
-    st.caption("注意：需求登记表和评估看板的 API 尚未实现，页面为预览状态。")
+    col_a, col_b, col_c = st.columns(3)
+    with col_a:
+        if st.button("📄 前往文档管理", use_container_width=True):
+            st.switch_page("pages/document_manager.py")
+    with col_b:
+        if st.button("🤖 前往 AI 需求评审", use_container_width=True):
+            st.switch_page("pages/ai_review.py")
+    with col_c:
+        if st.button("📋 前往需求登记表", use_container_width=True):
+            st.switch_page("pages/requirement_registry.py")
+
+    # 编辑项目
+    st.divider()
+    if st.button("✏️ 编辑项目信息", type="secondary"):
+        st.switch_page("pages/project_workspace.py")
+
+
+def render_home() -> None:
+    """首页渲染入口：根据项目选择状态渲染不同内容。"""
+    api = _get_client()
+    project_id = st.session_state.get("current_project_id")
+
+    if project_id:
+        render_home_project_overview(api)
+    else:
+        render_home_no_project(api)
 
 
 def main() -> None:

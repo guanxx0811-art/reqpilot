@@ -279,7 +279,9 @@ def apply_theme() -> None:
 # ── 状态 Badge 映射 ──
 
 STATUS_STYLE_MAP: dict[str, dict[str, str]] = {
+    "planning": {"bg": "#F0F2F5", "color": SECONDARY_TEXT, "label": "规划中"},
     "completed": {"bg": "#ECFDF3", "color": STATUS_SUCCESS, "label": "已完成"},
+    "archived": {"bg": "#F9FAFB", "color": HINT_TEXT, "label": "已归档"},
     "active": {"bg": "#F4EBFF", "color": BRAND_PURPLE, "label": "进行中"},
     "running": {"bg": "#F4EBFF", "color": BRAND_PURPLE, "label": "运行中"},
     "pending": {"bg": "#FFFAEB", "color": STATUS_PENDING, "label": "待处理"},

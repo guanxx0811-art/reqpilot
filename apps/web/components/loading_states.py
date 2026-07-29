@@ -2,6 +2,7 @@
 
 提供 loading、empty、no selection、各类 error 的最小一致展示。
 信息清楚但不泄露内部实现，不显示 traceback 或内部 detail。
+Batch 2：show_empty / show_no_selection 改为浅紫品牌提示。
 """
 
 from __future__ import annotations
@@ -10,6 +11,8 @@ from collections.abc import Generator
 from contextlib import contextmanager
 
 import streamlit as st
+
+from apps.web.ui_components import render_inline_notice
 
 
 @contextmanager
@@ -20,13 +23,13 @@ def show_loading(message: str = "加载中…") -> Generator[None, None, None]:
 
 
 def show_empty(message: str = "暂无数据") -> None:
-    """显示空状态。"""
-    st.info(message)
+    """显示空状态——浅紫品牌提示。"""
+    render_inline_notice(message, kind="info")
 
 
 def show_no_selection(message: str = "请先选择一个项目") -> None:
-    """显示未选择状态，并给出明确操作引导。"""
-    st.info(f"👈 {message}")
+    """显示未选择状态——浅紫品牌提示，并给出明确操作引导。"""
+    render_inline_notice(message, kind="info")
 
 
 def show_not_found(message: str = "未找到请求的资源") -> None:
