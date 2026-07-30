@@ -2,6 +2,7 @@
 
 from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy.orm import Session
 
 from reqpilot.application.services.work_order_service import WorkOrderService
@@ -14,7 +15,6 @@ from reqpilot.infrastructure.database.repositories.project_repository import (
 from reqpilot.infrastructure.database.repositories.work_order_repository import (
     SqlAlchemyWorkOrderRepository,
 )
-import pytest
 
 
 def _make_service(s: Session) -> WorkOrderService:

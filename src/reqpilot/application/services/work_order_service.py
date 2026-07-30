@@ -213,7 +213,7 @@ class WorkOrderService:
     # ── 作废 ──
 
     def void_work_order(
-        self, project_id: UUID, work_order_id: UUID, reason: str = "", request_id: UUID | None = None
+        self, project_id: UUID, work_order_id: UUID, reason: str = "",
     ) -> WorkOrder:
         """安全作废未完成 WorkOrder。
 
@@ -230,7 +230,7 @@ class WorkOrderService:
             raise NotFoundError(f"WorkOrder {work_order_id} 不存在")
 
         if wo.status.is_terminal:
-            raise ConflictError(f"已完成或已作废的 WorkOrder 不能再次作废")
+            raise ConflictError("已完成或已作废的 WorkOrder 不能再次作废")
 
         # RUNNING → CANCELLING（需要 worker 安全停止）
         if wo.status is WorkOrderStatus.AI_REVIEW_RUNNING:

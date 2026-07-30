@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy.orm import Session
 
 from reqpilot.application.services.work_order_service import WorkOrderService
@@ -16,7 +17,6 @@ from reqpilot.infrastructure.database.repositories.project_repository import (
 from reqpilot.infrastructure.database.repositories.work_order_repository import (
     SqlAlchemyWorkOrderRepository,
 )
-import pytest
 
 
 def _ensure_project(s: Session) -> UUID:
@@ -82,7 +82,8 @@ class TestReReview:
         assert rr.workflow_version == 2
 
         # Second re-review should fail (unfinished V2 exists)
-        with pytest.raises(Exception):  # IntegrityError → wrapped
+        with pytest.raises(Exception):  # noqa: B017
+            # DB partial unique index prevents second unfinished version
             svc.re_review(pid, wo.id)
 
     def test_version_monotonic(self, db_session: Session):
