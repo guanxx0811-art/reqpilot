@@ -265,10 +265,31 @@ function HumanReviewPhase({ projectId, workOrderId, aiDetail, onRefresh }: { pro
     } catch { message.error('完成审核失败'); }
   };
 
+  // Compute which cards start expanded (derived state, safe before hooks)
+  const firstUndecidedId = candidates.find(c => !isDecisionComplete(decisions[c.requirement_id]))?.requirement_id;
+
+  // Manage which candidate cards are expanded (HOOK — before any early return)
+  const [expandedCards, setExpandedCards] = useState<Set<string>>(() => {
+    const initial = new Set<string>();
+    for (const c of candidates) {
+      const d = decisions[c.requirement_id];
+      if (!d || (!isDecisionComplete(d) && c.requirement_id === firstUndecidedId)) {
+        initial.add(c.requirement_id);
+      }
+    }
+    return initial;
+  });
+
+  const toggleExpanded = useCallback((reqId: string) => {
+    setExpandedCards(prev => {
+      const next = new Set(prev);
+      if (next.has(reqId)) next.delete(reqId); else next.add(reqId);
+      return next;
+    });
+  }, []);
+
   if (rdLoading) return <LoadingState tip="加载审核详情…" />;
   if (!reviewDetail) return <EmptyState title="无法加载审核详情" />;
-
-  const firstUndecidedId = candidates.find(c => !isDecisionComplete(decisions[c.requirement_id]))?.requirement_id;
 
   return (
     <div>
@@ -280,32 +301,49 @@ function HumanReviewPhase({ projectId, workOrderId, aiDetail, onRefresh }: { pro
       {candidates.map((candidate, idx) => {
         const d = getDecision(candidate.requirement_id);
         const complete = isDecisionComplete(d);
-        const isFirstUndecided = candidate.requirement_id === firstUndecidedId;
-        const defaultOpen = !d || (!complete && isFirstUndecided);
+        const expanded = expandedCards.has(candidate.requirement_id);
 
         return (
-          <div key={candidate.requirement_id} id={`candidate-${candidate.requirement_id}`} style={{ marginBottom: 16 }}>
-            <Collapse ghost size="small" defaultActiveKey={defaultOpen ? [candidate.requirement_id] : []}
-              items={[{ key: candidate.requirement_id,
-                label: (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', padding: '4px 0' }}>
-                    <span style={{ color: 'var(--rp-hint)', fontSize: 12, width: 28, flexShrink: 0 }}>#{idx + 1}</span>
-                    <Tag style={{ flexShrink: 0 }}>{label.requirementType(candidate.requirement_type)}</Tag>
-                    <span style={{ fontWeight: 600, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 14, color: 'var(--rp-title)' }}>{candidate.title}</span>
-                    {d?.decision && <Tag color={d.decision === 'rejected' ? 'error' : d.decision === 'clarification_required' ? 'warning' : 'processing'}>{label.reviewDecision(d.decision)}</Tag>}
-                    {complete ? <Tag color="success" style={{ fontSize: 11 }}>已完成</Tag> : d?.decision ? <Tag style={{ fontSize: 11, color: 'var(--rp-pending)' }}>未完成</Tag> : <Tag style={{ fontSize: 11, color: 'var(--rp-hint)' }}>待审核</Tag>}
-                  </div>
-                ),
-                children: <CandidateReviewContent candidate={candidate} decision={d} onDecisionChange={(patch) => setDecision(candidate.requirement_id, patch)} projectId={projectId} workOrderId={workOrderId} />,
-              }]}
-              style={{
-                border: '1.5px solid var(--rp-normal-border)',
-                borderRadius: 12,
-                backgroundColor: complete ? '#FAFAFC' : '#FFFFFF',
-                boxShadow: '0 1px 3px rgba(16, 24, 40, 0.04)',
-              }}
-              expandIcon={({ isActive }) => <CaretRightOutlined rotate={isActive ? 90 : 0} style={{ color: 'var(--rp-brand)', fontSize: 12 }} />}
-            />
+          <div key={candidate.requirement_id} id={`candidate-${candidate.requirement_id}`} style={{ marginBottom: 20 }}>
+            <div style={{
+              border: '1.5px solid var(--rp-normal-border)',
+              borderRadius: 12,
+              boxShadow: '0 1px 3px rgba(16, 24, 40, 0.04)',
+              overflow: 'hidden',
+              backgroundColor: '#FFFFFF',
+            }}>
+              {/* ═══ Header ═══ */}
+              <div
+                onClick={() => toggleExpanded(candidate.requirement_id)}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 12, width: '100%',
+                  padding: '14px 18px',
+                  backgroundColor: '#F8F6FF',
+                  cursor: 'pointer',
+                  borderBottom: expanded ? '1px solid #ECEBF3' : 'none',
+                  userSelect: 'none',
+                  borderLeft: '3px solid var(--rp-brand)',
+                }}
+              >
+                <CaretRightOutlined rotate={expanded ? 90 : 0} style={{ color: 'var(--rp-brand)', fontSize: 12, flexShrink: 0, transition: 'transform 0.2s' }} />
+                <span style={{ color: 'var(--rp-hint)', fontSize: 12, width: 26, flexShrink: 0 }}>#{idx + 1}</span>
+                <Tag style={{ flexShrink: 0 }}>{label.requirementType(candidate.requirement_type)}</Tag>
+                <span style={{ fontWeight: 600, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 14, color: 'var(--rp-title)' }}>{candidate.title}</span>
+                {d?.decision && <Tag color={d.decision === 'rejected' ? 'error' : d.decision === 'clarification_required' ? 'warning' : 'processing'}>{label.reviewDecision(d.decision)}</Tag>}
+                {complete
+                  ? <Tag color="success" style={{ fontSize: 11 }}>已完成</Tag>
+                  : d?.decision
+                    ? <Tag style={{ fontSize: 11, color: 'var(--rp-pending)', borderColor: 'var(--rp-pending)' }}>未完成</Tag>
+                    : <Tag style={{ fontSize: 11, color: 'var(--rp-hint)' }}>待审核</Tag>}
+              </div>
+
+              {/* ═══ Body — white background ═══ */}
+              {expanded && (
+                <div style={{ backgroundColor: '#FFFFFF' }}>
+                  <CandidateReviewContent candidate={candidate} decision={d} onDecisionChange={(patch) => setDecision(candidate.requirement_id, patch)} projectId={projectId} workOrderId={workOrderId} />
+                </div>
+              )}
+            </div>
           </div>
         );
       })}
