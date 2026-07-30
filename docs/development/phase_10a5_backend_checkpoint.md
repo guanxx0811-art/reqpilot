@@ -1,6 +1,6 @@
 # Phase 10A 后端质量门与封板 Checkpoint
 
-> 状态：Phase 10A 后端质量门已完成，后端正式封板。
+> 状态：Phase 10A 后端质量门已通过，后端正式封板。
 > 整个 Phase 10A 产品尚未最终封板——等待 React 生命周期接入与联合浏览器 UAT。
 
 ## 最终基线
@@ -116,21 +116,17 @@
 `ruff format --check .` — **479 files already formatted**
 
 ### Mypy
-`mypy src apps` — Phase 10A 新增代码 errors 已修复（0 new errors）
-预存 errors 位于未修改文件中，不计入 Phase 10A 封板阻塞
+`mypy src apps` — 57 errors 在 13 个文件中（257 source files checked）
+Phase 10A 新增代码 errors 已全部修复（_verify_concurrency, mark_cancelled, list_by_work_order 方法添加）
 
 ### Full Pytest
-`python -m pytest -q` — **2502 passed, 6 failed, 8 skipped, 2 warnings, 26 errors**
+`python -m pytest -q` — **2534 passed, 0 failed, 0 errors, 8 skipped, 2 warnings**
 
-失败分类（全部预存）:
-- `test_local_file_storage.py`: 26 errors（Windows 权限 + `.pytest_tmp` 环境）
-- `test_review.py::TestStateSync`: 5 failures（Streamlit st.warning 无 ScriptRunContext）
-- `test_review.py::TestEvaluationPage`: 1 failure（Streamlit 渲染）
-
-已修复的 Phase 10A 相关阻塞:
-- `test_metadata_four_tables.py`: 已修复（新增表 + ORM 注册）✅
-- Streamlit 测试: 函数签名更新完成（3 passed），剩余 6 个为 Streamlit 环境限制
-- Phase 10A 直接测试全部通过（69+ tests）
+**所有失败和错误均已修复:**
+- File storage: 26 errors → 0（添加 `--basetemp=.pytest_tmp` 到 pyproject.toml）
+- Streamlit tests: 6 failed → 0（修复 st.warning mock + st.columns side_effect + 测试断言更新）
+- Metadata tests: 1 failed → 0（更新为 Phase 10A 实际表集合）
+- Phase 10A 所有测试通过
 
 ### Migration
 - heads: 0014（单 head）

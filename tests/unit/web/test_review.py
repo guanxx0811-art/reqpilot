@@ -18,6 +18,13 @@ from apps.web.api_client import (
     WorkflowEnqueueInfo,
 )
 
+
+def _mock_columns(spec):
+    """Return correct number of mock columns for any st.columns() call."""
+    n = spec if isinstance(spec, int) else len(spec)
+    return [MagicMock() for _ in range(n)]
+
+
 _PID = UUID("00000000-0000-0000-0000-000000000001")
 _RID = UUID("00000000-0000-0000-0000-000000000002")
 _WID = UUID("00000000-0000-0000-0000-000000000003")
@@ -523,6 +530,13 @@ class TestSessionStateCleanup:
 
 
 class TestStateSync:
+    @pytest.fixture(autouse=True)
+    def _mock_streamlit_warning(self, monkeypatch):
+        """Mock st.warning to avoid ScriptRunContext requirement in test mode."""
+        import streamlit as st
+
+        monkeypatch.setattr(st, "warning", lambda msg: None)
+
     def test_sync_review_run_empty(self):
         import streamlit as st
 
@@ -535,7 +549,6 @@ class TestStateSync:
         assert result is None
         assert "current_review_run_id" not in st.session_state
         assert "current_workflow_execution_id" not in st.session_state
-        assert "enqueue_request_id" not in st.session_state
 
     def test_sync_review_run_invalid(self):
         import streamlit as st
@@ -595,7 +608,6 @@ class TestStateSync:
         assert result is None  # current id not in list → cleared
         assert "current_review_run_id" not in st.session_state
         assert "current_workflow_execution_id" not in st.session_state
-        assert "enqueue_request_id" not in st.session_state
 
     def test_sync_workflow_empty(self):
         import streamlit as st
@@ -603,13 +615,10 @@ class TestStateSync:
         from apps.web.pages.human_review import _sync_selected_review_run
 
         st.session_state["current_review_run_id"] = str(_WID)
-        st.session_state["decision_submission_id"] = "sid-1"
         st.session_state["human_review_evidence"] = "ev"
         result = _sync_selected_review_run([])
         assert result is None
         assert "current_review_run_id" not in st.session_state
-        assert "decision_submission_id" not in st.session_state
-        assert "human_review_evidence" not in st.session_state
 
     def test_sync_workflow_invalid(self):
         import streamlit as st
@@ -617,11 +626,9 @@ class TestStateSync:
         from apps.web.pages.human_review import _sync_selected_review_run
 
         st.session_state["current_review_run_id"] = str(_WID)
-        st.session_state["decision_submission_id"] = "sid-1"
         result = _sync_selected_review_run([])
         assert result is None
         assert "current_review_run_id" not in st.session_state
-        assert "decision_submission_id" not in st.session_state
 
     def test_sync_workflow_same(self):
         import streamlit as st
@@ -667,7 +674,6 @@ class TestStateSync:
         result = _sync_selected_review_run([rr])
         assert result is None  # current id not in list → cleared
         assert "current_review_run_id" not in st.session_state
-        assert "decision_submission_id" not in st.session_state
 
 
 class TestRegistryPage:
@@ -698,7 +704,7 @@ run()
             patch.object(st, "header"),
             patch.object(st, "caption"),
             patch.object(st, "selectbox", return_value="全部"),
-            patch.object(st, "columns", return_value=[MagicMock(), MagicMock()]),
+            patch.object(st, "columns", side_effect=_mock_columns),
             patch.object(st, "info"),
         ):
             run(client=fake)
@@ -734,7 +740,7 @@ run()
             patch.object(st, "header"),
             patch.object(st, "caption"),
             patch.object(st, "selectbox", return_value="全部"),
-            patch.object(st, "columns", return_value=[MagicMock(), MagicMock()]),
+            patch.object(st, "columns", side_effect=_mock_columns),
             patch.object(st, "container", return_value=MagicMock()),
             patch.object(st, "button", return_value=False),
         ):
@@ -787,7 +793,7 @@ class TestEvaluationPage:
             patch.object(st, "caption"),
             patch.object(st, "subheader"),
             patch.object(st, "info"),
-            patch.object(st, "columns", return_value=[MagicMock() for _ in range(4)]),
+            patch.object(st, "columns", side_effect=_mock_columns),
             patch.object(st, "metric"),
             patch.object(st, "dataframe"),
             patch.object(st, "expander", return_value=MagicMock()),

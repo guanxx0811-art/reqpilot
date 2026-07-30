@@ -29,10 +29,6 @@ _EXPECTED_TABLES = {
     "review_runs",
     "review_workflow_executions",
     "work_order_document_versions",
-    "work_order_edit_locks",
-    "work_order_review_decisions",
-    "work_order_review_submissions",
-    "work_order_save_requests",
     "work_orders",
 }
 

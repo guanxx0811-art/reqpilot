@@ -67,5 +67,9 @@ __all__ = [
     "ReviewRunSourceRecord",
     "ReviewWorkflowExecutionRecord",
     "WorkOrderDocumentVersionRecord",
+    "WorkOrderEditLockRecord",
     "WorkOrderRecord",
+    "WorkOrderReviewDecisionRecord",
+    "WorkOrderReviewSubmissionRecord",
+    "WorkOrderSaveRequestRecord",
 ]
