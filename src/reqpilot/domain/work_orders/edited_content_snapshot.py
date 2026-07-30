@@ -32,8 +32,8 @@ class EditedContentSnapshot(BaseModel):
     user_role: str | None = None
     scenario: str | None = None
     expected_behavior: str | None = None
-    business_rules: list[str] | None = None
-    acceptance_criteria: list[str] | None = None
+    business_rules: list[str] = []
+    acceptance_criteria: list[str] = []
     risk_level: str | None = None  # RiskLevel value
     confidence: float | None = None
     # Internal: stored for round-trip fidelity
@@ -58,8 +58,8 @@ class EditedContentSnapshot(BaseModel):
             user_role=rv.user_role,
             scenario=rv.scenario,
             expected_behavior=rv.expected_behavior,
-            business_rules=list(rv.business_rules) if rv.business_rules else None,
-            acceptance_criteria=list(rv.acceptance_criteria) if rv.acceptance_criteria else None,
+            business_rules=list(rv.business_rules) if rv.business_rules else [],
+            acceptance_criteria=list(rv.acceptance_criteria) if rv.acceptance_criteria else [],
             risk_level=rv.risk_level.value,
             confidence=rv.confidence,
             review_run_id=str(rv.review_run_id) if rv.review_run_id else None,
