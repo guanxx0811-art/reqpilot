@@ -32,8 +32,8 @@ export function AppShell() {
         {/* Top project context bar */}
         <Header
           style={{
-            height: 48,
-            lineHeight: '48px',
+            height: 60,
+            lineHeight: '60px',
             padding: 0,
             backgroundColor: '#FFFFFF',
             borderBottom: '1px solid var(--rp-normal-border)',
@@ -48,7 +48,7 @@ export function AppShell() {
             padding: 24,
             overflowY: 'auto',
             overflowX: 'hidden',
-            height: 'calc(100vh - 48px)',
+            height: 'calc(100vh - 60px)',
             backgroundColor: 'var(--rp-page-bg)',
           }}
         >

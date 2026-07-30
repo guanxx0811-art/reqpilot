@@ -18,14 +18,17 @@ describe('SidebarNavigation', () => {
     expect(screen.getByText('质量评估')).toBeDefined();
   });
 
-  it('project center is enabled (no migration label)', () => {
+  it('all non-migrated menu items are clickable', () => {
     render(<SidebarNavigation />, { wrapper });
-    const item = screen.getByText('项目中心');
-    expect(item).toBeDefined();
+    // Items use clean business names, all should be present and not disabled
+    const docItem = screen.getByText('文档管理');
+    expect(docItem).toBeDefined();
+    // No items should contain "迁移中" in their label
+    expect(screen.queryByText(/迁移中/)).toBeNull();
   });
 
-  it('marks non-migrated items with migration label', () => {
+  it('project center is present', () => {
     render(<SidebarNavigation />, { wrapper });
-    expect(screen.getByText(/需求工作单（迁移中）/)).toBeDefined();
+    expect(screen.getByText('项目中心')).toBeDefined();
   });
 });

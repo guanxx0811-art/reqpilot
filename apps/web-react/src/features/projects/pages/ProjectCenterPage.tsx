@@ -9,6 +9,7 @@ import { EmptyState } from '@/components/EmptyState';
 import { ErrorState } from '@/components/ErrorState';
 import { ProjectCard } from '../components/ProjectCard';
 import { CreateProjectDialog } from '../components/CreateProjectDialog';
+import { EditProjectDialog } from '../components/EditProjectDialog';
 import type { ProjectOverview } from '../schemas';
 
 const STATUS_FILTER_OPTIONS = [
@@ -130,7 +131,7 @@ export function ProjectCenterPage() {
   const hasFilters = searchText.trim() || statusFilter;
 
   return (
-    <>
+    <div style={{ maxWidth: 1720, margin: '0 auto', width: '100%' }}>
       <PageHeader
         title="项目中心"
         description="管理您的需求分析项目"
@@ -150,7 +151,7 @@ export function ProjectCenterPage() {
         style={{
           display: 'flex',
           gap: 12,
-          marginBottom: 16,
+          marginBottom: 20,
           alignItems: 'center',
         }}
       >
@@ -159,24 +160,21 @@ export function ProjectCenterPage() {
           value={searchText}
           onChange={(e) => setSearchText(e.target.value)}
           allowClear
-          style={{ flex: 1, maxWidth: 420 }}
+          style={{ width: 320, flexShrink: 0 }}
         />
         <Select
           value={statusFilter}
           onChange={setStatusFilter}
           options={STATUS_FILTER_OPTIONS}
-          style={{ width: 140 }}
+          style={{ width: 130, flexShrink: 0 }}
         />
         {hasFilters && (
-          <Button
-            icon={<ClearOutlined />}
-            onClick={handleClearFilters}
-          >
+          <Button icon={<ClearOutlined />} onClick={handleClearFilters} style={{ flexShrink: 0 }}>
             清除
           </Button>
         )}
         <div style={{ flex: 1 }} />
-        <span style={{ color: 'var(--rp-secondary)', fontSize: 13, whiteSpace: 'nowrap' }}>
+        <span style={{ color: 'var(--rp-secondary)', fontSize: 13, whiteSpace: 'nowrap', flexShrink: 0 }}>
           共 {filtered.length} 个项目
         </span>
       </div>
@@ -191,10 +189,10 @@ export function ProjectCenterPage() {
         />
       )}
 
-      {/* Project cards grid */}
+      {/* Project cards grid — responsive: 4 cols max, 3 on lg, 2 on md, 1 on sm */}
       <Row gutter={[16, 16]}>
         {filtered.map((project) => (
-          <Col key={project.id} xs={24} sm={12} lg={8} xl={6}>
+          <Col key={project.id} xs={24} sm={12} md={12} lg={8} xl={6} xxl={6}>
             <ProjectCard
               project={project}
               isSelected={currentProject?.id === project.id}
@@ -205,19 +203,15 @@ export function ProjectCenterPage() {
         ))}
       </Row>
 
-      {/* Create dialog */}
-      <CreateProjectDialog
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-      />
+      <CreateProjectDialog open={createOpen} onClose={() => setCreateOpen(false)} />
 
-      {/* Edit dialog placeholder */}
       {editTarget && (
-        <div>
-          Edit: {editTarget.name}
-          <Button onClick={() => setEditTarget(null)}>Close</Button>
-        </div>
+        <EditProjectDialog
+          project={editTarget}
+          open={!!editTarget}
+          onClose={() => setEditTarget(null)}
+        />
       )}
-    </>
+    </div>
   );
 }

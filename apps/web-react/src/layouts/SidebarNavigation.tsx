@@ -14,30 +14,14 @@ import type { MenuProps } from 'antd';
 
 type MenuItem = Required<MenuProps>['items'][number];
 
-const migratedKeys = new Set(['/projects']);
-
-function tagMigrating(label: string, key: string): string {
-  return migratedKeys.has(key) ? label : `${label}（迁移中）`;
-}
-
 const menuItems: MenuItem[] = [
   {
     key: 'workspace',
     label: '工作台',
     type: 'group',
     children: [
-      {
-        key: '/ai-assistant',
-        label: tagMigrating('AI 需求助手', '/ai-assistant'),
-        icon: <RobotOutlined />,
-        disabled: !migratedKeys.has('/ai-assistant'),
-      },
-      {
-        key: '/projects',
-        label: tagMigrating('项目中心', '/projects'),
-        icon: <AppstoreOutlined />,
-        disabled: !migratedKeys.has('/projects'),
-      },
+      { key: '/ai-assistant', label: 'AI 需求助手', icon: <RobotOutlined /> },
+      { key: '/projects', label: '项目中心', icon: <AppstoreOutlined /> },
     ],
   },
   {
@@ -45,36 +29,11 @@ const menuItems: MenuItem[] = [
     label: '需求处理',
     type: 'group',
     children: [
-      {
-        key: '/work-orders',
-        label: tagMigrating('需求工作单', '/work-orders'),
-        icon: <FileSearchOutlined />,
-        disabled: !migratedKeys.has('/work-orders'),
-      },
-      {
-        key: '/documents',
-        label: tagMigrating('文档管理', '/documents'),
-        icon: <FileTextOutlined />,
-        disabled: !migratedKeys.has('/documents'),
-      },
-      {
-        key: '/ai-reviews',
-        label: tagMigrating('AI 评审记录', '/ai-reviews'),
-        icon: <AuditOutlined />,
-        disabled: !migratedKeys.has('/ai-reviews'),
-      },
-      {
-        key: '/human-reviews',
-        label: tagMigrating('人工审核任务', '/human-reviews'),
-        icon: <UserSwitchOutlined />,
-        disabled: !migratedKeys.has('/human-reviews'),
-      },
-      {
-        key: '/requirements',
-        label: tagMigrating('需求登记表', '/requirements'),
-        icon: <UnorderedListOutlined />,
-        disabled: !migratedKeys.has('/requirements'),
-      },
+      { key: '/work-orders', label: '需求工作单', icon: <FileSearchOutlined /> },
+      { key: '/documents', label: '文档管理', icon: <FileTextOutlined /> },
+      { key: '/ai-reviews', label: 'AI 评审记录', icon: <AuditOutlined /> },
+      { key: '/human-reviews', label: '人工审核任务', icon: <UserSwitchOutlined /> },
+      { key: '/requirements', label: '需求登记表', icon: <UnorderedListOutlined /> },
     ],
   },
   {
@@ -82,12 +41,7 @@ const menuItems: MenuItem[] = [
     label: '质量评估',
     type: 'group',
     children: [
-      {
-        key: '/evaluation',
-        label: tagMigrating('评估看板', '/evaluation'),
-        icon: <DashboardOutlined />,
-        disabled: !migratedKeys.has('/evaluation'),
-      },
+      { key: '/evaluation', label: '评估看板', icon: <DashboardOutlined /> },
     ],
   },
 ];

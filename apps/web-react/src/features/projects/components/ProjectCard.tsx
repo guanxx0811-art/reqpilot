@@ -1,9 +1,5 @@
-import { Card, Button, Tag, Space, Dropdown, App } from 'antd';
-import {
-  RightOutlined,
-  EditOutlined,
-  MoreOutlined,
-} from '@ant-design/icons';
+import { Card, Button, Tag, Space, Dropdown } from 'antd';
+import { RightOutlined, EditOutlined, MoreOutlined } from '@ant-design/icons';
 import { StatusTag } from '@/components/StatusTag';
 import type { ProjectOverview } from '../schemas';
 
@@ -15,15 +11,6 @@ interface ProjectCardProps {
 }
 
 export function ProjectCard({ project, isSelected, onEnter, onEdit }: ProjectCardProps) {
-  const { message } = App.useApp();
-
-  const handleEnter = () => {
-    if (!isSelected) {
-      onEnter(project);
-      message.success(`已进入「${project.name}」`);
-    }
-  };
-
   const handleEdit = () => {
     onEdit(project);
   };
@@ -33,9 +20,7 @@ export function ProjectCard({ project, isSelected, onEnter, onEdit }: ProjectCar
   const tags = project.tags ?? [];
   const visibleTags = tags.slice(0, 3);
   const extraCount = tags.length - 3;
-  const updatedDate = project.updated_at
-    ? project.updated_at.slice(0, 10)
-    : '';
+  const updatedDate = project.updated_at ? project.updated_at.slice(0, 10) : '';
 
   return (
     <Card
@@ -43,15 +28,16 @@ export function ProjectCard({ project, isSelected, onEnter, onEdit }: ProjectCar
       size="small"
       style={{
         height: '100%',
+        minHeight: 260,
         borderColor: isSelected ? 'var(--rp-brand)' : 'var(--rp-normal-border)',
         backgroundColor: isSelected ? 'var(--rp-secondary-purple-bg)' : '#FFFFFF',
         boxShadow: isSelected
           ? '0 4px 12px rgba(127, 86, 217, 0.12)'
           : 'var(--rp-shadow-card)',
       }}
-      styles={{ body: { padding: '16px', display: 'flex', flexDirection: 'column', gap: 10 } }}
+      styles={{ body: { padding: '16px', display: 'flex', flexDirection: 'column', gap: 10, height: '100%' } }}
     >
-      {/* Header: name + status + more */}
+      {/* Header: name + status + dropdown */}
       <div
         style={{
           display: 'flex',
@@ -67,6 +53,11 @@ export function ProjectCard({ project, isSelected, onEnter, onEdit }: ProjectCar
                 fontWeight: 600,
                 fontSize: 15,
                 color: 'var(--rp-title)',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                maxWidth: 160,
+                display: 'inline-block',
               }}
             >
               {project.name}
@@ -104,12 +95,7 @@ export function ProjectCard({ project, isSelected, onEnter, onEdit }: ProjectCar
           }}
           trigger={['click']}
         >
-          <Button
-            type="text"
-            size="small"
-            icon={<MoreOutlined />}
-            style={{ flexShrink: 0 }}
-          />
+          <Button type="text" size="small" icon={<MoreOutlined />} style={{ flexShrink: 0 }} />
         </Dropdown>
       </div>
 
@@ -149,15 +135,16 @@ export function ProjectCard({ project, isSelected, onEnter, onEdit }: ProjectCar
               </Tag>
             ))}
             {extraCount > 0 && (
-              <span style={{ color: 'var(--rp-secondary)', fontSize: 11 }}>
-                +{extraCount}
-              </span>
+              <span style={{ color: 'var(--rp-secondary)', fontSize: 11 }}>+{extraCount}</span>
             )}
           </Space>
         ) : (
           <span style={{ color: 'transparent' }}>&nbsp;</span>
         )}
       </div>
+
+      {/* Spacer to push footer down */}
+      <div style={{ flex: 1 }} />
 
       {/* Stats + updated */}
       <div
@@ -177,23 +164,23 @@ export function ProjectCard({ project, isSelected, onEnter, onEdit }: ProjectCar
         <span>更新于 {updatedDate}</span>
       </div>
 
-      {/* Actions */}
-      <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+      {/* Footer: enter button only */}
+      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
         {isSelected ? (
-          <Button disabled block>
-            已进入
+          <Button size="small" disabled style={{ width: 80, height: 30 }}>
+            当前项目
           </Button>
         ) : (
           <Button
             type="primary"
+            size="small"
             icon={<RightOutlined />}
-            onClick={handleEnter}
-            block
+            onClick={() => onEnter(project)}
+            style={{ width: 80, height: 30 }}
           >
             进入
           </Button>
         )}
-        <Button onClick={handleEdit}>编辑</Button>
       </div>
     </Card>
   );
