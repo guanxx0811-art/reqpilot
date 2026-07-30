@@ -12,6 +12,7 @@
 | `2af9c70` | feat: complete work order edit lock and concurrency |
 | `30d57a8` | docs: seal phase 10A-4 backend contracts |
 | `c99ea49` | fix: complete work order lifecycle concurrency and recovery |
+| `fad9996` | fix: close phase 10A-4 lifecycle verification gaps |
 
 ## Migrations
 
