@@ -45,6 +45,9 @@ from reqpilot.infrastructure.database.repositories.review_run_repository import 
 from reqpilot.infrastructure.database.repositories.work_order_repository import (
     SqlAlchemyWorkOrderRepository,
 )
+from reqpilot.infrastructure.database.repositories.work_order_review_decision_repository import (
+    SqlAlchemyWorkOrderReviewDecisionRepository,
+)
 from reqpilot.infrastructure.database.repositories.workflow_execution_repository import (
     SqlAlchemyWorkflowExecutionRepository,
 )
@@ -70,6 +73,7 @@ class SqlAlchemyUnitOfWork:
         self._action_items: SqlAlchemyActionItemRepository | None = None
         self._work_orders: SqlAlchemyWorkOrderRepository | None = None
         self._model_calls: SqlAlchemyModelCallRepository | None = None
+        self._work_order_review_decisions: SqlAlchemyWorkOrderReviewDecisionRepository | None = None
 
     def __enter__(self) -> SqlAlchemyUnitOfWork:
         self._session = self._session_factory()
@@ -88,6 +92,9 @@ class SqlAlchemyUnitOfWork:
         self._analysis_decisions = SqlAlchemyAnalysisDecisionRepository(self._session)
         self._action_items = SqlAlchemyActionItemRepository(self._session)
         self._model_calls = SqlAlchemyModelCallRepository(self._session)
+        self._work_order_review_decisions = SqlAlchemyWorkOrderReviewDecisionRepository(
+            self._session
+        )
         return self
 
     def __exit__(
@@ -115,6 +122,7 @@ class SqlAlchemyUnitOfWork:
             self._action_items = None
             self._work_orders = None
             self._model_calls = None
+            self._work_order_review_decisions = None
 
     @property
     def work_orders(self) -> SqlAlchemyWorkOrderRepository:
@@ -185,6 +193,11 @@ class SqlAlchemyUnitOfWork:
     def model_calls(self) -> SqlAlchemyModelCallRepository:
         assert self._model_calls is not None
         return self._model_calls
+
+    @property
+    def work_order_review_decisions(self) -> SqlAlchemyWorkOrderReviewDecisionRepository:
+        assert self._work_order_review_decisions is not None
+        return self._work_order_review_decisions
 
     def commit(self) -> None:
         assert self._session is not None

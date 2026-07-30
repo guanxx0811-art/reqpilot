@@ -7,7 +7,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from apps.api.dependencies import get_work_order_ai_service, get_work_order_service
+from apps.api.dependencies import (
+    get_work_order_ai_service,
+    get_work_order_registration_service,
+    get_work_order_review_service,
+    get_work_order_service,
+)
 from apps.api.schemas.work_order import (
     WorkOrderCreate,
     WorkOrderFamilyGroupRead,
@@ -24,8 +29,22 @@ from apps.api.schemas.work_order_ai import (
     StartAIReviewResponse,
     UpdateAIResultsRequest,
 )
+from apps.api.schemas.work_order_review import (
+    RegistrationResultResponse,
+    RegistrationSummaryResponse,
+    ReviewDetailResponse,
+    SubmitDecisionsRequest,
+    SubmitDecisionsResponse,
+)
 from reqpilot.application.services.work_order_ai_service import (
     SaveDocumentPreparationInput,
+)
+from reqpilot.application.services.work_order_registration_service import (
+    WorkOrderRegistrationService,
+)
+from reqpilot.application.services.work_order_review_service import (
+    ReviewDecisionInput,
+    WorkOrderReviewService,
 )
 from reqpilot.application.services.work_order_service import WorkOrderService
 from reqpilot.domain.errors import ConflictError, NotFoundError, ValidationError
@@ -432,3 +451,201 @@ def submit_for_human_review(
         raise HTTPException(status_code=409, detail=str(e)) from e
     except ValidationError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+# ═══════════════════════════════════════════════════════════
+# Phase 10A-3 端点：人工审核决定
+# ═══════════════════════════════════════════════════════════
+
+
+@router.get(
+    "/{work_order_id}/review-detail",
+    response_model=ReviewDetailResponse,
+    responses=_ERROR_RESPONSES,
+)
+def get_review_detail(
+    project_id: UUID,
+    work_order_id: UUID,
+    review_service: Annotated[WorkOrderReviewService, Depends(get_work_order_review_service)],
+) -> ReviewDetailResponse:
+    """获取人工审核详情：当前候选 + 已保存决定。"""
+    try:
+        detail = review_service.get_review_detail(project_id, work_order_id)
+        return ReviewDetailResponse(
+            phase=str(detail["phase"]),
+            status=str(detail["status"]),
+            current_review_run_id=str(detail["current_review_run_id"])
+            if detail.get("current_review_run_id")
+            else None,
+            ai_candidates=[  # type: ignore[misc]
+                {
+                    "requirement_id": c["requirement_id"],
+                    "origin_key": c["origin_key"],
+                    "status": c["status"],
+                    "title": c["title"],
+                    "description": c.get("description"),
+                    "requirement_type": c["requirement_type"],
+                }
+                for c in detail.get("ai_candidates", [])
+            ],
+            saved_decisions=[  # type: ignore[misc]
+                {
+                    "requirement_id": d["requirement_id"],
+                    "decision": d["decision"],
+                    "registry_action": d.get("registry_action"),
+                    "target_requirement_id": d.get("target_requirement_id"),
+                    "clarification_note": d.get("clarification_note"),
+                    "rejection_reason": d.get("rejection_reason"),
+                    "comment": d.get("comment"),
+                    "decided_at": d.get("decided_at"),
+                }
+                for d in detail.get("saved_decisions", [])
+            ],
+        )
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+@router.post(
+    "/{work_order_id}/review-decisions",
+    response_model=SubmitDecisionsResponse,
+    status_code=201,
+    responses=_ERROR_RESPONSES,
+)
+def save_review_decisions(
+    project_id: UUID,
+    work_order_id: UUID,
+    body: SubmitDecisionsRequest,
+    review_service: Annotated[WorkOrderReviewService, Depends(get_work_order_review_service)],
+) -> SubmitDecisionsResponse:
+    """保存人工审核决定——支持部分保存，不推进阶段。"""
+    try:
+        inputs = [
+            ReviewDecisionInput(
+                requirement_id=e.requirement_id,
+                decision=e.decision,
+                edited_content=e.edited_content,
+                clarification_note=e.clarification_note,
+                rejection_reason=e.rejection_reason,
+                registry_action=e.registry_action,
+                target_requirement_id=e.target_requirement_id,
+                comment=e.comment,
+            )
+            for e in body.decisions
+        ]
+        result = review_service.save_decisions(
+            project_id=project_id,
+            work_order_id=work_order_id,
+            decisions_input=inputs,
+            submission_id=body.submission_id,
+            actor_id=body.actor_id,
+        )
+        return SubmitDecisionsResponse(
+            accepted_count=result.accepted_count,
+            idempotent=result.idempotent,
+            work_order_status=result.work_order_status,
+            work_order_phase=result.work_order_phase,
+        )
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@router.post(
+    "/{work_order_id}/complete-review",
+    response_model=RegistrationResultResponse,
+    responses=_ERROR_RESPONSES,
+)
+def complete_review_and_register(
+    project_id: UUID,
+    work_order_id: UUID,
+    registration_service: Annotated[
+        WorkOrderRegistrationService, Depends(get_work_order_registration_service)
+    ],
+) -> RegistrationResultResponse:
+    """完成审核并提交——校验全部决定，自动记入需求登记表。"""
+    try:
+        result = registration_service.submit_and_register(project_id, work_order_id)
+        return RegistrationResultResponse(
+            confirmed_count=result.confirmed_count,
+            confirmed_after_edit_count=result.confirmed_after_edit_count,
+            clarification_required_count=result.clarification_required_count,
+            rejected_count=result.rejected_count,
+            create_new_count=result.create_new_count,
+            update_existing_count=result.update_existing_count,
+            no_longer_applicable_count=result.no_longer_applicable_count,
+            failed_entries=result.failed_entries,
+            work_order_status=result.work_order_status,
+            work_order_phase=result.work_order_phase,
+        )
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@router.post(
+    "/{work_order_id}/retry-registration",
+    response_model=RegistrationResultResponse,
+    responses=_ERROR_RESPONSES,
+)
+def retry_registration(
+    project_id: UUID,
+    work_order_id: UUID,
+    registration_service: Annotated[
+        WorkOrderRegistrationService, Depends(get_work_order_registration_service)
+    ],
+) -> RegistrationResultResponse:
+    """重新记入需求登记表——仅 REGISTRATION_FAILED 状态允许。"""
+    try:
+        result = registration_service.retry_registration(project_id, work_order_id)
+        return RegistrationResultResponse(
+            confirmed_count=result.confirmed_count,
+            confirmed_after_edit_count=result.confirmed_after_edit_count,
+            clarification_required_count=result.clarification_required_count,
+            rejected_count=result.rejected_count,
+            create_new_count=result.create_new_count,
+            update_existing_count=result.update_existing_count,
+            no_longer_applicable_count=result.no_longer_applicable_count,
+            failed_entries=result.failed_entries,
+            work_order_status=result.work_order_status,
+            work_order_phase=result.work_order_phase,
+        )
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@router.get(
+    "/{work_order_id}/registration-result",
+    response_model=RegistrationSummaryResponse,
+    responses=_ERROR_RESPONSES,
+)
+def get_registration_result(
+    project_id: UUID,
+    work_order_id: UUID,
+    registration_service: Annotated[
+        WorkOrderRegistrationService, Depends(get_work_order_registration_service)
+    ],
+) -> RegistrationSummaryResponse:
+    """查看登记结果摘要。"""
+    try:
+        result = registration_service.get_registration_result(project_id, work_order_id)
+        return RegistrationSummaryResponse(
+            phase=str(result["phase"]),
+            status=str(result["status"]),
+            current_review_run_id=str(result["current_review_run_id"])
+            if result.get("current_review_run_id")
+            else None,
+            counts=result.get("counts", {}),  # type: ignore[arg-type]
+        )
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e

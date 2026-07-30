@@ -181,6 +181,13 @@ class SqlAlchemyRequirementRepository:
         records = self._session.execute(stmt).scalars().all()
         return [_version_to_entity(r) for r in records]
 
+    def update(self, requirement: Requirement) -> Requirement:
+        req_record = self._get_requirement_for_update(requirement.project_id, requirement.id)
+        req_record.status = requirement.status.value
+        req_record.current_version = requirement.current_version
+        self._session.flush()
+        return _requirement_to_entity(req_record)
+
     def _get_requirement_for_update(
         self, project_id: UUID, requirement_id: UUID
     ) -> RequirementRecord:

@@ -479,3 +479,21 @@ def get_work_order_ai_service(
         uow_factory=get_uow_factory(),
         version_repo=SqlAlchemyDocumentVersionRepository(session),
     )
+
+
+def get_work_order_review_service() -> Any:
+    """构造 WorkOrderReviewService——Phase 10A-3 人工审核编排。"""
+    from reqpilot.application.services.work_order_review_service import (
+        WorkOrderReviewService,
+    )
+
+    return WorkOrderReviewService(uow_factory=get_uow_factory())
+
+
+def get_work_order_registration_service() -> Any:
+    """构造 WorkOrderRegistrationService——Phase 10A-3 需求登记编排。"""
+    from reqpilot.application.services.work_order_registration_service import (
+        WorkOrderRegistrationService,
+    )
+
+    return WorkOrderRegistrationService(uow_factory=get_uow_factory())

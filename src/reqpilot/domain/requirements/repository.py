@@ -65,3 +65,7 @@ class RequirementRepository(Protocol):
     def list_versions(self, project_id: UUID, requirement_id: UUID) -> list[RequirementVersion]:
         """按 version_number DESC。"""
         ...
+
+    def update(self, requirement: Requirement) -> Requirement:
+        """更新 Requirement 的可变字段（status 等）。"""
+        ...
