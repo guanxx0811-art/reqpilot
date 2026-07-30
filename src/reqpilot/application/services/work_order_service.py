@@ -147,8 +147,7 @@ class WorkOrderService:
 
         # 检查是否为当前有效版本
         all_in_family = [
-            w for w in self._repo.list_by_project(project_id)
-            if w.family_id == source.family_id
+            w for w in self._repo.list_by_project(project_id) if w.family_id == source.family_id
         ]
         completed = [w for w in all_in_family if w.status is WorkOrderStatus.COMPLETED]
         if not completed:
@@ -185,9 +184,12 @@ class WorkOrderService:
         return family_versions
 
     def get_previous_version_reference(
-        self, project_id: UUID, work_order_id: UUID
+        self,
+        project_id: UUID,
+        work_order_id: UUID,
+        uow_factory: object = None,
     ) -> dict[str, object]:
-        """获取上版参考快照——只读。"""
+        """获取上版参考快照——只读。含 AI 结果、审核决定、登记结果。"""
         wo = self._repo.get_by_id(project_id, work_order_id)
         if wo is None:
             raise NotFoundError(f"WorkOrder {work_order_id} 不存在")
@@ -198,22 +200,77 @@ class WorkOrderService:
         if source is None:
             raise NotFoundError(f"来源 WorkOrder {wo.source_work_order_id} 不存在")
 
-        return {
+        ref: dict = {
             "source_work_order_id": str(source.id),
             "source_workflow_version": source.workflow_version,
-            "source_name": source.name,
             "source_user_business_version": source.user_business_version,
+            "source_name": source.name,
             "source_phase": source.phase.value,
             "source_status": source.status.value,
-            "source_original_requirement": source.original_requirement,
-            "source_background": source.background,
-            "source_ai_review_goal": source.ai_review_goal,
+            "source_completed_at": (source.updated_at.isoformat() if source.updated_at else None),
+            "document_preparation": {
+                "original_requirement": source.original_requirement,
+                "background": source.background,
+                "review_goal": source.ai_review_goal,
+            },
+            "ai_results": [],
+            "human_review_decisions": [],
+            "registration_results": [],
         }
+
+        # Gather AI results and decisions if uow_factory provided
+        if uow_factory and source.current_review_run_id:
+
+            uow = uow_factory()
+            uow.__enter__()
+            try:
+                # AI candidates for the source review run
+                reqs = uow.requirements.list_by_project(project_id, limit=500)
+                for r in reqs:
+                    if r.created_by_review_run_id != source.current_review_run_id:
+                        continue
+                    current_v = uow.requirements.get_current_version(project_id, r.id)
+                    if current_v:
+                        ref["ai_results"].append(
+                            {
+                                "requirement_id": str(r.id),
+                                "title": current_v.title,
+                                "description": current_v.description,
+                                "requirement_type": current_v.requirement_type.value,
+                                "risk_level": current_v.risk_level.value,
+                            }
+                        )
+                # Decisions
+                decisions = uow.work_order_review_decisions.list_by_review_run(
+                    project_id, source.current_review_run_id
+                )
+                for d in decisions:
+                    ref["human_review_decisions"].append(
+                        {
+                            "requirement_id": str(d.requirement_id),
+                            "decision": d.decision.value,
+                            "registry_action": d.registry_action.value
+                            if d.registry_action
+                            else None,
+                            "target_requirement_id": (
+                                str(d.target_requirement_id) if d.target_requirement_id else None
+                            ),
+                            "comment": d.comment,
+                        }
+                    )
+                uow.commit()
+            finally:
+                uow.__exit__(None, None, None)
+
+        return ref
 
     # ── 作废 ──
 
     def void_work_order(
-        self, project_id: UUID, work_order_id: UUID, reason: str = "",
+        self,
+        project_id: UUID,
+        work_order_id: UUID,
+        reason: str = "",
     ) -> WorkOrder:
         """安全作废未完成 WorkOrder。
 
@@ -241,9 +298,7 @@ class WorkOrderService:
 
         return self._repo.update(wo)
 
-    def get_cancellation_status(
-        self, project_id: UUID, work_order_id: UUID
-    ) -> dict[str, object]:
+    def get_cancellation_status(self, project_id: UUID, work_order_id: UUID) -> dict[str, object]:
         """查询作废/取消状态。"""
         wo = self._repo.get_by_id(project_id, work_order_id)
         if wo is None:

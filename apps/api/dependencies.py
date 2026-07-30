@@ -501,3 +501,14 @@ def get_work_order_registration_service(
     )
 
     return WorkOrderRegistrationService(uow_factory=uow_factory)
+
+
+def get_work_order_edit_lock_service(
+    uow_factory: Annotated[Callable[[], UnitOfWork], Depends(get_uow_factory)],
+) -> Any:
+    """构造 WorkOrderEditLockService——Phase 10A-4 编辑锁。"""
+    from reqpilot.application.services.work_order_edit_lock_service import (
+        WorkOrderEditLockService,
+    )
+
+    return WorkOrderEditLockService(uow_factory=uow_factory)

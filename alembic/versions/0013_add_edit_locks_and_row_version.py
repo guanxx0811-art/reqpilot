@@ -25,9 +25,7 @@ def upgrade() -> None:
         "work_orders",
         sa.Column("row_version", sa.Integer, nullable=False, server_default="1"),
     )
-    op.create_check_constraint(
-        "wo_row_version_check", "work_orders", "row_version >= 1"
-    )
+    op.create_check_constraint("wo_row_version_check", "work_orders", "row_version >= 1")
 
     # 2. Create edit locks table
     op.create_table(
@@ -37,20 +35,32 @@ def upgrade() -> None:
         sa.Column("work_order_id", sa.Uuid, nullable=False),
         sa.Column("client_session_id", sa.String(128), nullable=False),
         sa.Column("lock_token", sa.Uuid, nullable=False),
-        sa.Column("acquired_at", sa.DateTime(timezone=True), nullable=False,
-                   server_default=sa.func.current_timestamp()),
-        sa.Column("heartbeat_at", sa.DateTime(timezone=True), nullable=False,
-                   server_default=sa.func.current_timestamp()),
+        sa.Column(
+            "acquired_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.func.current_timestamp(),
+        ),
+        sa.Column(
+            "heartbeat_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.func.current_timestamp(),
+        ),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("released_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False,
-                   server_default=sa.func.current_timestamp()),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.func.current_timestamp(),
+        ),
         # Constraints
-        sa.CheckConstraint("char_length(client_session_id) BETWEEN 1 AND 128",
-                           name="woel_session_id_length_check"),
+        sa.CheckConstraint(
+            "char_length(client_session_id) BETWEEN 1 AND 128", name="woel_session_id_length_check"
+        ),
         sa.ForeignKeyConstraint(["project_id"], ["projects.id"], name="woel_project_id_fkey"),
-        sa.ForeignKeyConstraint(["work_order_id"], ["work_orders.id"],
-                               name="woel_work_order_fkey"),
+        sa.ForeignKeyConstraint(["work_order_id"], ["work_orders.id"], name="woel_work_order_fkey"),
         # Indexes
         sa.Index("woel_work_order_idx", "work_order_id"),
         sa.Index("woel_lock_token_idx", "lock_token"),

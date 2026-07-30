@@ -76,6 +76,7 @@ class WorkOrderRead(BaseModel):
     ai_review_goal: str | None
     source_work_order_id: UUID | None
     current_review_run_id: UUID | None
+    row_version: int = 1
     created_at: datetime
     updated_at: datetime
 

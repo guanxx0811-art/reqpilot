@@ -42,6 +42,9 @@ from reqpilot.infrastructure.database.repositories.review_decision_repository im
 from reqpilot.infrastructure.database.repositories.review_run_repository import (
     SqlAlchemyReviewRunRepository,
 )
+from reqpilot.infrastructure.database.repositories.work_order_edit_lock_repository import (
+    SqlAlchemyWorkOrderEditLockRepository,
+)
 from reqpilot.infrastructure.database.repositories.work_order_repository import (
     SqlAlchemyWorkOrderRepository,
 )
@@ -80,6 +83,7 @@ class SqlAlchemyUnitOfWork:
         self._work_order_review_submissions: (
             SqlAlchemyWorkOrderReviewSubmissionRepository | None
         ) = None
+        self._work_order_edit_locks: SqlAlchemyWorkOrderEditLockRepository | None = None
 
     def __enter__(self) -> SqlAlchemyUnitOfWork:
         self._session = self._session_factory()
@@ -104,6 +108,7 @@ class SqlAlchemyUnitOfWork:
         self._work_order_review_submissions = SqlAlchemyWorkOrderReviewSubmissionRepository(
             self._session
         )
+        self._work_order_edit_locks = SqlAlchemyWorkOrderEditLockRepository(self._session)
         return self
 
     def __exit__(
@@ -133,6 +138,7 @@ class SqlAlchemyUnitOfWork:
             self._model_calls = None
             self._work_order_review_decisions = None
             self._work_order_review_submissions = None
+            self._work_order_edit_locks = None
 
     @property
     def work_orders(self) -> SqlAlchemyWorkOrderRepository:
@@ -213,6 +219,11 @@ class SqlAlchemyUnitOfWork:
     def work_order_review_submissions(self) -> SqlAlchemyWorkOrderReviewSubmissionRepository:
         assert self._work_order_review_submissions is not None
         return self._work_order_review_submissions
+
+    @property
+    def work_order_edit_locks(self) -> SqlAlchemyWorkOrderEditLockRepository:
+        assert self._work_order_edit_locks is not None
+        return self._work_order_edit_locks
 
     def commit(self) -> None:
         assert self._session is not None

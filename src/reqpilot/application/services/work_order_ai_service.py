@@ -464,6 +464,15 @@ class WorkOrderAIService:
 
             wo_id = review_run.work_order_id
 
+            # 10A-4: Cancellation checkpoint 1 — check before claim
+            wo = uow.work_orders.get_by_id(pid, wo_id)
+            if wo is not None and wo.status is WorkOrderStatus.CANCELLING:
+                uow.workflow_executions.mark_cancelled(pid, wid)
+                object.__setattr__(wo, "status", WorkOrderStatus.CANCELLED)
+                uow.work_orders.update(wo)
+                uow.commit()
+                return None
+
             # Claim ReviewRun PENDING → RUNNING
             token = uuid4()
             stale_before = datetime.now(UTC) - td(minutes=5)
@@ -478,8 +487,17 @@ class WorkOrderAIService:
                 started_at=datetime.now(UTC),
             )
 
-            # 写入 fake 需求（基于工作单输入）
+            # 10A-4: Cancellation checkpoint 2 — before writing candidates
             wo = uow.work_orders.get_by_id(pid, wo_id)
+            if wo is not None and wo.status is WorkOrderStatus.CANCELLING:
+                uow.workflow_executions.mark_cancelled(pid, wid)
+                uow.review_runs.mark_cancelled(pid, rid)
+                object.__setattr__(wo, "status", WorkOrderStatus.CANCELLED)
+                uow.work_orders.update(wo)
+                uow.commit()
+                return None
+
+            # 写入 fake 需求（基于工作单输入）
             req_count = self._write_fake_requirements(uow, pid, rid, wo)
 
             # Complete ReviewRun RUNNING → COMPLETED

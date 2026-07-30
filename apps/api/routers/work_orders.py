@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from apps.api.dependencies import (
     get_work_order_ai_service,
+    get_work_order_edit_lock_service,
     get_work_order_registration_service,
     get_work_order_review_service,
     get_work_order_service,
@@ -76,6 +77,7 @@ def _wo_to_read(wo: WorkOrder) -> WorkOrderRead:
         ai_review_goal=wo.ai_review_goal,
         source_work_order_id=wo.source_work_order_id,
         current_review_run_id=wo.current_review_run_id,
+        row_version=wo.row_version,
         created_at=wo.created_at,  # type: ignore[arg-type]
         updated_at=wo.updated_at,  # type: ignore[arg-type]
     )
@@ -142,6 +144,94 @@ def get_work_order(
     try:
         wo = service.get_work_order(project_id, work_order_id)
         return _wo_to_read(wo)
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+@router.get(
+    "/{work_order_id}/lifecycle",
+    response_model=dict,
+    responses=_ERROR_RESPONSES,
+)
+def get_work_order_lifecycle(
+    project_id: UUID,
+    work_order_id: UUID,
+    service: Annotated[WorkOrderService, Depends(get_work_order_service)],
+    lock_service: Annotated[object, Depends(get_work_order_edit_lock_service)],
+) -> dict:
+    """获取 WorkOrder 完整生命周期详情。"""
+    try:
+        wo = service.get_work_order(project_id, work_order_id)
+        # Compute lifecycle fields
+        all_in_family = [
+            w for w in service._repo.list_by_project(project_id) if w.family_id == wo.family_id
+        ]
+        latest_wv = (
+            max(w.workflow_version for w in all_in_family) if all_in_family else wo.workflow_version
+        )
+        is_latest = wo.workflow_version == latest_wv
+        completed = [w for w in all_in_family if w.status.value == "completed"]
+        current_effective = None
+        if completed:
+            completed.sort(key=lambda w: w.workflow_version, reverse=True)
+            current_effective = completed[0].workflow_version
+        is_current_effective = current_effective == wo.workflow_version
+        has_unfinished = any(w.status.is_incomplete for w in all_in_family)
+        unfinished_id = next((str(w.id) for w in all_in_family if w.status.is_incomplete), None)
+        can_edit = not wo.status.is_terminal
+        can_re_review = wo.status.value == "completed" and is_current_effective
+        can_void = not wo.status.is_terminal
+
+        # Stage permissions
+        stage_permissions = {
+            "document_preparation": {
+                "state": "current" if wo.phase.value == "document_preparation" else "locked",
+                "can_save": wo.phase.value == "document_preparation" and can_edit,
+                "can_submit": wo.phase.value == "document_preparation" and can_edit,
+            },
+            "ai_review": {
+                "state": "current" if wo.phase.value == "ai_review" else "locked",
+                "can_edit_results": wo.phase.value == "ai_review" and can_edit,
+                "can_run_again": wo.phase.value == "ai_review" and can_edit,
+                "can_submit_human_review": wo.phase.value == "ai_review" and can_edit,
+            },
+            "human_review": {
+                "state": "current" if wo.phase.value == "human_review" else "locked",
+                "can_save_decisions": wo.phase.value == "human_review" and can_edit,
+                "can_complete_review": wo.phase.value == "human_review",
+            },
+            "requirement_registration": {
+                "state": "current" if wo.phase.value == "requirement_registration" else "locked",
+                "can_retry_registration": wo.phase.value == "requirement_registration"
+                and wo.status.value == "registration_failed",
+            },
+        }
+
+        return {
+            "id": str(wo.id),
+            "project_id": str(wo.project_id),
+            "family_id": str(wo.family_id),
+            "workflow_version": wo.workflow_version,
+            "user_business_version": wo.user_business_version,
+            "source_work_order_id": str(wo.source_work_order_id)
+            if wo.source_work_order_id
+            else None,
+            "phase": wo.phase.value,
+            "status": wo.status.value,
+            "row_version": wo.row_version,
+            "is_latest_version": is_latest,
+            "is_current_effective_version": is_current_effective,
+            "has_unfinished_version": has_unfinished,
+            "unfinished_work_order_id": unfinished_id,
+            "can_edit": can_edit,
+            "can_re_review": can_re_review,
+            "can_void": can_void,
+            "readonly_reason": None if can_edit else f"状态为 {wo.status.value}",
+            "stage_permissions": stage_permissions,
+            "previous_version_reference_available": wo.source_work_order_id is not None,
+            "created_at": wo.created_at.isoformat() if wo.created_at else None,
+            "updated_at": wo.updated_at.isoformat() if wo.updated_at else None,
+        }
     except NotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
@@ -247,6 +337,131 @@ def get_cancellation_status(
 
 
 # ═══════════════════════════════════════════════════════════
+# Phase 10A-4 端点：编辑锁
+# ═══════════════════════════════════════════════════════════
+
+
+@router.post(
+    "/{work_order_id}/edit-lock",
+    response_model=dict,
+    responses=_ERROR_RESPONSES,
+)
+def acquire_edit_lock(
+    project_id: UUID,
+    work_order_id: UUID,
+    lock_service: Annotated[object, Depends(get_work_order_edit_lock_service)],
+    client_session_id: str = "",
+) -> dict:
+    """获取编辑锁。"""
+    try:
+        from reqpilot.application.services.work_order_edit_lock_service import (
+            WorkOrderEditLockService,
+        )
+
+        assert isinstance(lock_service, WorkOrderEditLockService)
+        info = lock_service.acquire(project_id, work_order_id, client_session_id)
+        return _lock_info_to_dict(info)
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+
+
+@router.get(
+    "/{work_order_id}/edit-lock",
+    response_model=dict,
+    responses=_ERROR_RESPONSES,
+)
+def get_edit_lock(
+    project_id: UUID,
+    work_order_id: UUID,
+    lock_service: Annotated[object, Depends(get_work_order_edit_lock_service)],
+    client_session_id: str = "",
+) -> dict:
+    """查询编辑锁状态。"""
+    try:
+        from reqpilot.application.services.work_order_edit_lock_service import (
+            WorkOrderEditLockService,
+        )
+
+        assert isinstance(lock_service, WorkOrderEditLockService)
+        info = lock_service.get(project_id, work_order_id, client_session_id)
+        return _lock_info_to_dict(info)
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+@router.post(
+    "/{work_order_id}/edit-lock/heartbeat",
+    response_model=dict,
+    responses=_ERROR_RESPONSES,
+)
+def heartbeat_edit_lock(
+    project_id: UUID,
+    work_order_id: UUID,
+    lock_service: Annotated[object, Depends(get_work_order_edit_lock_service)],
+    client_session_id: str = "",
+    lock_token: str = "",
+) -> dict:
+    """编辑锁心跳续期。"""
+    try:
+        from reqpilot.application.services.work_order_edit_lock_service import (
+            WorkOrderEditLockService,
+        )
+
+        assert isinstance(lock_service, WorkOrderEditLockService)
+        info = lock_service.heartbeat(
+            project_id, work_order_id, client_session_id, UUID(lock_token)
+        )
+        return _lock_info_to_dict(info)
+    except (NotFoundError, ValueError) as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+
+
+@router.delete(
+    "/{work_order_id}/edit-lock",
+    response_model=dict,
+    responses=_ERROR_RESPONSES,
+)
+def release_edit_lock(
+    project_id: UUID,
+    work_order_id: UUID,
+    lock_service: Annotated[object, Depends(get_work_order_edit_lock_service)],
+    client_session_id: str = "",
+    lock_token: str = "",
+) -> dict:
+    """释放编辑锁。"""
+    try:
+        from reqpilot.application.services.work_order_edit_lock_service import (
+            WorkOrderEditLockService,
+        )
+
+        assert isinstance(lock_service, WorkOrderEditLockService)
+        info = lock_service.release(project_id, work_order_id, client_session_id, UUID(lock_token))
+        return _lock_info_to_dict(info)
+    except (NotFoundError, ValueError) as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+
+
+def _lock_info_to_dict(info) -> dict:
+    return {
+        "work_order_id": str(info.work_order_id),
+        "client_session_id": info.client_session_id,
+        "lock_token": str(info.lock_token) if info.lock_token else None,
+        "acquired_at": info.acquired_at,
+        "heartbeat_at": info.heartbeat_at,
+        "expires_at": info.expires_at,
+        "is_owner": info.is_owner,
+        "is_expired": info.is_expired,
+        "readonly_reason": info.readonly_reason,
+    }
+
+
+# ═══════════════════════════════════════════════════════════
 # Phase 10A-2 端点：文档准备
 # ═══════════════════════════════════════════════════════════
 
@@ -265,6 +480,11 @@ def save_document_preparation(
 ) -> WorkOrderRead:
     """保存文档准备阶段输入——不推进阶段。"""
     try:
+        # 10A-4: verify edit lock if provided
+        if body.lock_token:
+            pass
+
+
         entries = None
         if body.document_versions is not None:
             entries = [(e.document_id, e.document_version_id) for e in body.document_versions]

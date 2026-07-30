@@ -28,6 +28,10 @@ class DocumentPreparationUpdate(BaseModel):
     background: str | None = None
     ai_review_goal: str | None = None
     document_versions: list[DocumentVersionEntry] | None = None
+    # 10A-4: optimistic concurrency
+    expected_row_version: int | None = None
+    lock_token: str | None = None
+    request_id: str | None = None
 
 
 # ── AI 评审 ──

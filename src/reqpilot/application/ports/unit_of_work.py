@@ -26,6 +26,9 @@ from reqpilot.domain.reviews.review_decision_repository import (
 from reqpilot.domain.reviews.workflow_execution_repository import (
     WorkflowExecutionRepository,
 )
+from reqpilot.domain.work_orders.edit_lock_repository import (
+    WorkOrderEditLockRepository,
+)
 from reqpilot.domain.work_orders.repository import WorkOrderRepository
 from reqpilot.domain.work_orders.review_decision_repository import (
     WorkOrderReviewDecisionRepository,
@@ -85,6 +88,9 @@ class UnitOfWork(Protocol):
 
     @property
     def work_order_review_submissions(self) -> WorkOrderReviewSubmissionRepository: ...
+
+    @property
+    def work_order_edit_locks(self) -> WorkOrderEditLockRepository: ...
 
     def __enter__(self) -> UnitOfWork: ...
 
