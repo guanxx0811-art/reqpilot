@@ -331,7 +331,7 @@ def _edit_project_dialog(api: ReqPilotApiClient, project: object) -> None:
 def run(client: ReqPilotApiClient | None = None) -> None:
     api = client if client is not None else _get_client()
 
-    render_page_header("项目中心", "管理您的需求分析项目")
+    render_page_header("项目中心", "管理您的需求分析项目", show_divider=False)
 
     _consume_flash()
 

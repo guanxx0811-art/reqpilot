@@ -99,9 +99,7 @@ def render_sidebar_brand() -> None:
     )
 
 
-def render_custom_sidebar(
-    page_groups: dict[str, list[object]], current_page: object
-) -> None:
+def render_custom_sidebar(page_groups: dict[str, list[object]], current_page: object) -> None:
     """使用原生 Streamlit 组件渲染自定义侧边栏。
 
     page_groups 必须与传给 st.navigation() 的 dict 一致。
@@ -160,14 +158,6 @@ def render_project_header_card(
         return
 
     # ═══ 未选择项目：精简卡片选择区 ═══
-    st.subheader("请选择要处理的项目")
-    st.caption("选择项目后，将在当前页面继续操作。")
-
-    col_btn, _ = st.columns([2, 8])
-    with col_btn:
-        if st.button("管理项目", key="manage_projects_btn", type="secondary"):
-            st.switch_page("pages/project_workspace.py")
-
     if not project_list:
         st.info("暂无项目，请先创建项目。")
         return
@@ -190,6 +180,7 @@ def render_project_header_card(
                 )
                 # 状态 badge
                 from apps.web.ui_components import render_status_badge
+
                 render_status_badge(status)
                 # 简介或目标（一行）
                 line = desc or goal or ""
@@ -219,16 +210,18 @@ def render_project_header_card(
                     type="primary",
                     use_container_width=True,
                 ):
-                    select_project({
-                        "id": pid,
-                        "name": name,
-                        "description": desc,
-                        "goal": goal,
-                        "status": status,
-                        "tags": tags,
-                        "created_at": str(getattr(p, "created_at", "")),
-                        "updated_at": str(getattr(p, "updated_at", "")),
-                    })
+                    select_project(
+                        {
+                            "id": pid,
+                            "name": name,
+                            "description": desc,
+                            "goal": goal,
+                            "status": status,
+                            "tags": tags,
+                            "created_at": str(getattr(p, "created_at", "")),
+                            "updated_at": str(getattr(p, "updated_at", "")),
+                        }
+                    )
                     st.rerun()
 
 
@@ -275,16 +268,18 @@ def _render_selected_project_bar(
                 if new_pid != selected_pid:
                     for p in project_list:
                         if str(getattr(p, "id", "")) == new_pid:
-                            select_project({
-                                "id": new_pid,
-                                "name": getattr(p, "name", ""),
-                                "description": getattr(p, "description", None),
-                                "goal": getattr(p, "goal", None),
-                                "status": getattr(p, "status", "active"),
-                                "tags": list(getattr(p, "tags", []) or []),
-                                "created_at": str(getattr(p, "created_at", "")),
-                                "updated_at": str(getattr(p, "updated_at", "")),
-                            })
+                            select_project(
+                                {
+                                    "id": new_pid,
+                                    "name": getattr(p, "name", ""),
+                                    "description": getattr(p, "description", None),
+                                    "goal": getattr(p, "goal", None),
+                                    "status": getattr(p, "status", "active"),
+                                    "tags": list(getattr(p, "tags", []) or []),
+                                    "created_at": str(getattr(p, "created_at", "")),
+                                    "updated_at": str(getattr(p, "updated_at", "")),
+                                }
+                            )
                             st.rerun()
         with col3:
             if st.button("管理项目", key="to_project_center", type="secondary"):

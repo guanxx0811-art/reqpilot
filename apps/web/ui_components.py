@@ -37,6 +37,8 @@ def render_page_header(
     description: str,
     breadcrumb: str | None = None,
     status: str | None = None,
+    *,
+    show_divider: bool = True,
 ) -> None:
     """渲染统一页面头部。
 
@@ -45,6 +47,7 @@ def render_page_header(
         description: 简短说明（一行）。
         breadcrumb: 可选面包屑文本。
         status: 可选项目状态 key，用于渲染状态 Badge。
+        show_divider: 是否在简介下方渲染分割线，默认 True。
     """
     if breadcrumb:
         st.caption(f"← {breadcrumb}")
@@ -62,9 +65,15 @@ def render_page_header(
 
     st.markdown(
         f"<p style='color:{SECONDARY_TEXT}; font-size:14px; "
-        f"margin-top:0; margin-bottom:16px;'>{description}</p>",
+        f"margin-top:0; margin-bottom:20px;'>{description}</p>",
         unsafe_allow_html=True,
     )
+    if show_divider:
+        st.divider()
+        st.markdown(
+            "<p style='margin:0;'>&nbsp;</p>",
+            unsafe_allow_html=True,
+        )
 
 
 # ── Status Badge ───────────────────────────────────────────

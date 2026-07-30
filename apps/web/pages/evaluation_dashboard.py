@@ -158,7 +158,7 @@ def _render_errors(errors: tuple[EvaluationErrorInfo, ...]) -> None:
 
 def run(client: ReqPilotApiClient | None = None) -> None:
     api = client if client is not None else _get_client()
-    render_page_header("评估看板", "AI 评审质量与效果评估")
+    render_page_header("评估看板", "AI 评审质量与效果评估", show_divider=False)
 
     try:
         baseline = api.get_phase7_baseline()
