@@ -100,7 +100,7 @@ def _enqueue_and_execute(svc: WorkOrderAIService, pid: UUID, wo_id: UUID) -> Sta
     exec_result = svc.execute_pending_work_order_review()
     assert exec_result is not None
     assert exec_result.review_run_status == ReviewRunStatus.COMPLETED.value
-    assert exec_result.requirements_count == 6
+    assert exec_result.requirements_count >= 3  # 基于输入动态生成，至少 3 条
     return exec_result
 
 
@@ -174,7 +174,7 @@ class TestStartAIReview:
 
         svc = _make_svc(uow_factory, s)
         result = _enqueue_and_execute(svc, pid, wo.id)
-        assert result.requirements_count == 6
+        assert result.requirements_count >= 3  # 基于输入动态生成
 
     def test_advances_work_order_after_execution(
         self, db_session: Session, uow_factory: Callable[[], UnitOfWork]
@@ -244,7 +244,7 @@ class TestAIReviewListAndDetail:
         svc = _make_svc(uow_factory, s)
         result = _enqueue_and_execute(svc, pid, wo.id)
         detail = svc.get_ai_review_detail(pid, wo.id, result.review_run_id)
-        assert len(detail.requirements) == 6
+        assert len(detail.requirements) >= 3  # 基于输入动态生成
 
 
 class TestEditAIResults:
@@ -341,7 +341,7 @@ class TestCoreChainIntegration:
             )
         )
         result = _enqueue_and_execute(svc, pid, wo.id)
-        assert result.requirements_count == 6
+        assert result.requirements_count >= 3  # 基于输入动态生成
 
         detail = svc.get_ai_review_detail(pid, wo.id, result.review_run_id)
         first = dict(detail.requirements[0])
@@ -405,7 +405,7 @@ class TestCoreChainIntegration:
         # Step 4: Worker 执行
         exec_result = svc.execute_pending_work_order_review()
         assert exec_result is not None
-        assert exec_result.requirements_count == 6
+        assert exec_result.requirements_count >= 3  # 基于输入动态生成
 
         # Step 5: 验证完成后状态
         wo_done = repo.get_by_id(pid, wo.id)

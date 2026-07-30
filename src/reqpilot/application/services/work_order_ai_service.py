@@ -39,90 +39,184 @@ from reqpilot.domain.reviews.workflow_execution import (
 )
 from reqpilot.domain.work_orders.entity import WorkOrder
 
-# ── Fake AI 结果 ──
+# ── Fake AI 结果生成 ──
 
-_FAKE_REQUIREMENTS = [
-    {
-        "title": "用户登录功能",
-        "description": "系统应提供用户名和密码登录方式，支持记住登录状态。",
-        "requirement_type": RequirementType.FUNCTIONAL,
-        "user_role": "普通用户",
-        "scenario": "用户打开系统登录页面，输入用户名和密码后点击登录按钮。",
-        "expected_behavior": "系统验证凭据后跳转至主页；验证失败时显示明确错误提示。",
-        "business_rules": ("密码长度不少于 8 位", "连续 5 次登录失败后锁定账号 15 分钟"),
-        "acceptance_criteria": ("输入正确凭据可成功登录", "输入错误密码显示'用户名或密码错误'"),
-        "risk_level": RiskLevel.LOW,
-        "confidence": 0.95,
-    },
-    {
-        "title": "数据导出功能",
-        "description": "支持将查询结果导出为 Excel 或 CSV 格式。",
-        "requirement_type": RequirementType.FUNCTIONAL,
-        "user_role": "数据分析师",
-        "scenario": "用户在数据列表页面选择导出格式后点击导出按钮。",
-        "expected_behavior": "系统生成对应格式文件并触发下载；大数据量时显示进度提示。",
-        "business_rules": ("单次导出上限 10 万行", "导出文件名包含导出时间戳"),
-        "acceptance_criteria": ("可导出 Excel 格式", "可导出 CSV 格式", "超限时提示上限"),
-        "risk_level": RiskLevel.LOW,
-        "confidence": 0.90,
-    },
-    {
-        "title": "权限分级管理",
-        "description": "系统应支持按角色分配功能访问权限，管理员可管理角色和权限。",
-        "requirement_type": RequirementType.PERMISSION,
-        "user_role": "系统管理员",
-        "scenario": "管理员在权限管理页面为角色分配可访问的功能模块。",
-        "expected_behavior": "权限变更即时生效，被撤销权限的用户刷新页面后无法访问对应功能。",
-        "business_rules": ("默认角色不可删除", "权限变更需记录审计日志"),
-        "acceptance_criteria": ("可创建和编辑角色", "可分配功能权限", "权限变更后用户权限即时刷新"),
-        "risk_level": RiskLevel.MEDIUM,
-        "confidence": 0.85,
-    },
-    {
-        "title": "操作审计日志",
-        "description": "所有关键业务操作需记录审计日志，包含操作人、时间、操作类型和结果。",
-        "requirement_type": RequirementType.NON_FUNCTIONAL,
-        "scenario": "用户执行关键操作（如创建、修改、删除）时系统自动记录审计日志。",
-        "expected_behavior": "审计日志不可删除、不可修改，支持按时间和操作类型筛选查询。",
-        "business_rules": ("审计日志保留至少 1 年", "敏感数据在日志中脱敏处理"),
-        "acceptance_criteria": ("关键操作均可追溯", "日志不可删除", "支持按条件筛选"),
-        "risk_level": RiskLevel.MEDIUM,
-        "confidence": 0.88,
-    },
-    {
-        "title": "并发数据一致性",
-        "description": "多用户同时编辑同一数据时需通过乐观锁或悲观锁确保一致性，避免数据覆盖。",
-        "requirement_type": RequirementType.NON_FUNCTIONAL,
-        "user_role": "所有用户",
-        "scenario": "用户 A 和用户 B 同时编辑同一条记录并提交。",
-        "expected_behavior": "后提交的用户收到版本冲突提示，可选择覆盖或刷新后重新编辑。",
-        "business_rules": ("使用版本号实现乐观锁", "冲突时保留两个版本供对比"),
-        "acceptance_criteria": ("同时编辑时后提交者收到冲突提示", "不会出现数据静默覆盖"),
-        "risk_level": RiskLevel.HIGH,
-        "confidence": 0.75,
-    },
-    {
-        "title": "外部系统接口对接",
-        "description": "需求文档提到需与 CRM 系统对接，但未明确对接方式和数据字段映射。",
-        "requirement_type": RequirementType.INTEGRATION,
-        "user_role": "系统集成工程师",
-        "scenario": "待澄清——文档仅提及'与 CRM 对接'，未说明具体接口规范。",
-        "expected_behavior": "待澄清——需确认对接方式（API/文件/MQ）和数据范围。",
-        "business_rules": (),
-        "acceptance_criteria": ("需澄清对接方式", "需确认数据字段映射", "需明确错误处理策略"),
-        "risk_level": RiskLevel.HIGH,
-        "confidence": 0.50,
-    },
-]
 
-_FAKE_EVIDENCE_TEXTS = [
-    "需求文档第 2.1 节：'用户需通过用户名和密码登录系统，支持记住登录状态。'",
-    "需求文档第 3.3 节：'系统应支持导出查询结果为 Excel 或 CSV 格式。'",
-    "需求文档第 4.1 节：'系统应支持基于角色的访问控制（RBAC）。'",
-    "需求文档第 5.2 节：'所有关键操作需记录审计日志，保留期不少于 1 年。'",
-    "需求文档第 6.1 节：'系统应支持多用户并发操作，采用乐观锁避免数据冲突。'",
-    "需求文档第 7.4 节：'系统需与现有 CRM 系统对接。'——未说明具体对接方式或数据范围。",
-]
+def _generate_fake_requirements(
+    wo_original_requirement: str,
+    wo_background: str | None,
+    wo_ai_review_goal: str | None,
+    wo_user_business_version: str | None,
+) -> list[dict[str, object]]:
+    """根据工作单输入生成确定性 fake AI 结果。
+
+    3 类候选：
+    A. 核心需求候选——标题和描述直接来源于 original_requirement
+    B. 验收标准建议——针对原始需求生成模板化验收条件
+    C. 待澄清项——根据缺失信息生成澄清问题
+    """
+    req_text = wo_original_requirement.strip()
+    bg_text = (wo_background or "").strip()
+    goal_text = (wo_ai_review_goal or "").strip()
+
+    # 从原始需求中提取关键词用于生成标题
+    # 取前 80 个字作为需求摘要
+    summary = req_text[:80] + ("…" if len(req_text) > 80 else "")
+
+    results: list[dict[str, object]] = []
+
+    # ── A. 核心需求候选（2-3 条，直接来源于原始需求）──
+    core_title = _extract_core_title(req_text)
+    results.append(
+        {
+            "title": core_title,
+            "description": summary,
+            "requirement_type": RequirementType.FUNCTIONAL,
+            "user_role": "产品经理",
+            "scenario": f"用户基于以下原始需求发起评审：{summary}",
+            "expected_behavior": f"系统应满足原始需求中描述的核心功能：{summary}",
+            "business_rules": (
+                "需求中明确的业务约束需逐一验证",
+                "涉及数据变更的操作需记录日志",
+            ),
+            "acceptance_criteria": (
+                f"功能满足「{core_title}」描述的核心场景",
+                "关键路径可通过手工测试验证",
+                "异常输入有明确的错误提示",
+            ),
+            "risk_level": RiskLevel.MEDIUM,
+            "confidence": 0.85,
+        }
+    )
+
+    # 如果背景描述充分，生成第二条核心候选
+    if bg_text and len(bg_text) > 20:
+        bg_summary = bg_text[:60] + ("…" if len(bg_text) > 60 else "")
+        results.append(
+            {
+                "title": f"业务背景相关需求：{bg_summary}",
+                "description": f"基于需求背景：{bg_summary}",
+                "requirement_type": RequirementType.BUSINESS_RULE,
+                "user_role": "业务方",
+                "scenario": f"根据需求背景「{bg_summary}」推导的业务场景",
+                "expected_behavior": "业务规则应在所有相关功能中一致执行",
+                "business_rules": (
+                    "业务规则需与现有系统逻辑兼容",
+                    "边界情况需明确处理策略",
+                ),
+                "acceptance_criteria": (
+                    "业务规则可通过测试用例验证",
+                    "与现有系统不产生冲突",
+                ),
+                "risk_level": RiskLevel.MEDIUM,
+                "confidence": 0.78,
+            }
+        )
+
+    # ── B. 验收标准建议（1-2 条）──
+    results.append(
+        {
+            "title": f"验收标准建议：{core_title}",
+            "description": f"针对「{core_title}」的可验证验收条件建议",
+            "requirement_type": RequirementType.FUNCTIONAL,
+            "user_role": "测试工程师",
+            "scenario": "QA 根据 AI 生成的验收标准建议验证需求实现",
+            "expected_behavior": "所有验收标准均可通过自动化或手工测试验证",
+            "business_rules": (),
+            "acceptance_criteria": (
+                "正向场景：输入合法数据，功能正常执行",
+                "边界场景：输入边界值，系统行为符合预期",
+                "异常场景：输入非法数据，系统给出明确错误提示",
+                "如有性能要求，需在验收标准中明确指标",
+            ),
+            "risk_level": RiskLevel.LOW,
+            "confidence": 0.80,
+        }
+    )
+
+    # 如果有 AI 评审目标，生成针对性验收建议
+    if goal_text:
+        goal_summary = goal_text[:60] + ("…" if len(goal_text) > 60 else "")
+        results.append(
+            {
+                "title": f"评审重点验收：{goal_summary}",
+                "description": f"基于 AI 评审目标「{goal_summary}」的专项验收建议",
+                "requirement_type": RequirementType.NON_FUNCTIONAL,
+                "user_role": "技术负责人",
+                "scenario": f"针对评审目标「{goal_summary}」进行专项检查",
+                "expected_behavior": "评审目标中列出的关注点需逐一验证",
+                "business_rules": (),
+                "acceptance_criteria": (
+                    f"满足「{goal_summary}」中提出的评审关注点",
+                    "相关风险已有应对策略或接受决策",
+                ),
+                "risk_level": RiskLevel.MEDIUM,
+                "confidence": 0.72,
+            }
+        )
+
+    # ── C. 待澄清项（1-2 条）──
+    clarification_items: list[str] = []
+    if "用户" not in req_text and "角色" not in req_text:
+        clarification_items.append("原始需求未明确用户角色和使用者范围")
+    if "权限" not in req_text and "访问" not in req_text:
+        clarification_items.append("未说明权限控制要求")
+    if "异常" not in req_text and "错误" not in req_text and "失败" not in req_text:
+        clarification_items.append("未描述异常情况和错误处理策略")
+    if "数据" not in req_text and "存储" not in req_text:
+        clarification_items.append("未明确数据来源、数据格式或存储要求")
+
+    # 如果确实没有需要澄清的项，生成通用澄清
+    if not clarification_items:
+        clarification_items.append("需求描述较完整，建议确认非功能性需求（性能、安全、可用性）")
+
+    for item in clarification_items[:2]:
+        results.append(
+            {
+                "title": f"待澄清：{item}",
+                "description": f"AI 评审发现以下信息缺失：{item}。建议与需求方确认后补充。",
+                "requirement_type": RequirementType.FUNCTIONAL,
+                "user_role": "待确认",
+                "scenario": "待需求方补充信息后明确",
+                "expected_behavior": "待澄清——需确认后方可定义预期行为",
+                "business_rules": (),
+                "acceptance_criteria": (
+                    f"已与需求方确认「{item}」",
+                    "确认结果已记录到工作单",
+                ),
+                "risk_level": RiskLevel.HIGH,
+                "confidence": 0.45,
+            }
+        )
+
+    return results
+
+
+def _extract_core_title(req_text: str) -> str:
+    """从原始需求中提取核心标题。"""
+    # 取第一行或前 40 字作为标题基础
+    first_line = req_text.split("\n")[0].strip()
+    if len(first_line) > 40:
+        first_line = first_line[:40] + "…"
+    if first_line:
+        return f"核心需求：{first_line}"
+    return "核心需求（原始输入）"
+
+
+def _generate_fake_evidence_text(
+    index: int,
+    req_title: str,
+    source_names: list[str],
+) -> str:
+    """生成真实的 fake evidence 文本。
+
+    如果有文档：使用文档名称和版本。
+    如果无文档：引用工作单原始需求。
+    """
+    if source_names:
+        doc_ref = source_names[index % len(source_names)]
+        return f"来源文档：{doc_ref}，暂无定位片段"
+    return "来源：工作单原始需求"
 
 
 # ── DTO ──
@@ -384,8 +478,9 @@ class WorkOrderAIService:
                 started_at=datetime.now(UTC),
             )
 
-            # 写入 fake 需求
-            req_count = self._write_fake_requirements(uow, pid, rid)
+            # 写入 fake 需求（基于工作单输入）
+            wo = uow.work_orders.get_by_id(pid, wo_id)
+            req_count = self._write_fake_requirements(uow, pid, rid, wo)
 
             # Complete ReviewRun RUNNING → COMPLETED
             uow.review_runs.complete(pid, rid, token)
@@ -399,7 +494,6 @@ class WorkOrderAIService:
             )
 
             # 更新 WorkOrder 状态
-            wo = uow.work_orders.get_by_id(pid, wo_id)
             if wo is not None:
                 object.__setattr__(wo, "status", WorkOrderStatus.AI_REVIEW_PENDING_CONFIRMATION)
                 uow.work_orders.update(wo)
@@ -558,7 +652,7 @@ class WorkOrderAIService:
         work_order_id: UUID,
         review_run_id: UUID,
         requirements: list[dict[str, object]],
-    ) -> None:  # type: ignore[arg-type]  # dynamic edit payload
+    ) -> None:
         """保存人工编辑后的 AI 结果。更新 Requirement 的 title 和 RequirementVersion 的内容。"""
         uow = self._uow_factory()
         with uow:
@@ -721,20 +815,53 @@ class WorkOrderAIService:
     # ── 内部 fake 需求写入 ──
 
     def _write_fake_requirements(
-        self, uow: UnitOfWork, project_id: UUID, review_run_id: UUID
+        self,
+        uow: UnitOfWork,
+        project_id: UUID,
+        review_run_id: UUID,
+        wo: WorkOrder | None,
     ) -> int:
         """写入 fake 需求数据到数据库，含 Evidence。
 
-        如果有关联文档版本：为每条需求创建 Evidence 记录并链接。
-        如果没有关联文档：不创建 Evidence，API 侧显示\"无文档来源\"。
+        需求内容基于 work order 的实际输入生成（非固定模板）。
+        如果有文档版本：创建 Evidence 并链接真实文档信息。
+        如果无文档：不创建 Evidence，前端显示\"来源：工作单原始需求\"。
         """
+        if wo is None:
+            return 0
+
+        # 基于工作单输入生成 fake 需求
+        fake_data = _generate_fake_requirements(
+            wo_original_requirement=wo.original_requirement,
+            wo_background=wo.background,
+            wo_ai_review_goal=wo.ai_review_goal,
+            wo_user_business_version=wo.user_business_version,
+        )
+
         # 获取关联的文档版本
         sources = uow.review_runs.list_sources(project_id, review_run_id)
         has_documents = len(sources) > 0
 
+        # 构建文档名称列表（用于 evidence text）
+        source_names: list[str] = []
+        if has_documents:
+            for src in sources:
+                try:
+                    version = self._version_repo.get_by_id(
+                        project_id, src.document_id, src.document_version_id
+                    )
+                    if version:
+                        source_names.append(
+                            f"{version.filename or '未命名文档'} / v{version.version_number}"
+                        )
+                    else:
+                        source_names.append(f"Doc {str(src.document_id)[:8]}... / v?")
+                except Exception:
+                    source_names.append(f"Doc {str(src.document_id)[:8]}... / v?")
+
         version_ids: list[UUID] = []
 
-        for i, data in enumerate(_FAKE_REQUIREMENTS):
+        for i, data in enumerate(fake_data):
             req_id = uuid4()
             origin_key = f"WO_FAKE_R{i + 1:03d}"
             requirement = Requirement(
@@ -744,31 +871,37 @@ class WorkOrderAIService:
                 created_by_review_run_id=review_run_id,
             )
             version_id = uuid4()
-            version = RequirementVersion(
+            req_version = RequirementVersion(
                 project_id=project_id,
                 requirement_id=req_id,
                 version_number=1,
-                title=data["title"],
-                requirement_type=data["requirement_type"],
+                title=str(data["title"]),
+                requirement_type=data["requirement_type"],  # type: ignore[arg-type]
                 id=version_id,
                 review_run_id=review_run_id,
-                description=data["description"],
-                user_role=data.get("user_role"),
-                scenario=data.get("scenario"),
-                expected_behavior=data["expected_behavior"],
-                business_rules=data.get("business_rules", ()),
-                acceptance_criteria=data.get("acceptance_criteria", ()),
-                risk_level=data.get("risk_level", RiskLevel.MEDIUM),
-                confidence=data.get("confidence"),
+                description=str(data["description"]),
+                user_role=str(data.get("user_role")) if data.get("user_role") else None,
+                scenario=str(data.get("scenario")) if data.get("scenario") else None,
+                expected_behavior=(
+                    str(data["expected_behavior"]) if data.get("expected_behavior") else None
+                ),
+                business_rules=tuple(data.get("business_rules", ())),  # type: ignore[arg-type]
+                acceptance_criteria=tuple(data.get("acceptance_criteria", ())),  # type: ignore[arg-type]
+                risk_level=data.get("risk_level", RiskLevel.MEDIUM),  # type: ignore[arg-type]
+                confidence=float(data["confidence"])  # type: ignore[arg-type]
+                if data.get("confidence") is not None
+                else None,
             )
-            uow.requirements.create_with_initial_version(requirement, version)
+            uow.requirements.create_with_initial_version(requirement, req_version)
             version_ids.append(version_id)
 
         # 如果有文档，为每条需求创建 Evidence
-        if has_documents:
-            self._write_fake_evidence(uow, project_id, review_run_id, sources, version_ids)
+        if has_documents and source_names:
+            self._write_fake_evidence(
+                uow, project_id, review_run_id, sources, version_ids, source_names, fake_data
+            )
 
-        return len(_FAKE_REQUIREMENTS)
+        return len(fake_data)
 
     @staticmethod
     def _write_fake_evidence(
@@ -777,16 +910,21 @@ class WorkOrderAIService:
         review_run_id: UUID,
         sources: list[ReviewRunSource],
         version_ids: list[UUID],
+        source_names: list[str],
+        fake_data: list[dict[str, object]],
     ) -> None:
-        """为每条 fake 需求创建 Evidence 并链接。"""
+        """为每条 fake 需求创建 Evidence 并链接。
+
+        Evidence 文本使用真实文档名称和版本，不伪造章节号或内容。
+        """
         from reqpilot.domain.enums import EvidenceRelation
         from reqpilot.domain.evidence.entity import Evidence, RequirementVersionEvidence
 
         evidence_records: list[Evidence] = []
         for i in range(len(version_ids)):
-            version_id = version_ids[i]
-            # 轮转使用关联文档版本
+            req_title = str(fake_data[i].get("title", ""))
             src = sources[i % len(sources)]
+            ev_text = _generate_fake_evidence_text(i, req_title, source_names)
             ev = Evidence(
                 project_id=project_id,
                 review_run_id=review_run_id,
@@ -794,8 +932,8 @@ class WorkOrderAIService:
                 document_version_id=src.document_version_id,
                 chunk_id=uuid4(),
                 chunk_index=i,
-                text_snapshot=_FAKE_EVIDENCE_TEXTS[i % len(_FAKE_EVIDENCE_TEXTS)],
-                reference_snapshot=f"E{i + 1}",
+                text_snapshot=ev_text,
+                reference_snapshot=source_names[i % len(source_names)],
                 source_type="fake_work_order",
             )
             evidence_records.append(ev)
