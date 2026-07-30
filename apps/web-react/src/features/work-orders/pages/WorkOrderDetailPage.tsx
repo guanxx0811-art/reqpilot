@@ -313,19 +313,33 @@ function HumanReviewPhase({ projectId, workOrderId, aiDetail, onRefresh }: { pro
               backgroundColor: '#FFFFFF',
             }}>
               {/* ═══ Header ═══ */}
-              <div
+              <button
+                type="button"
+                id={`candidate-header-${candidate.requirement_id}`}
                 onClick={() => toggleExpanded(candidate.requirement_id)}
+                aria-expanded={expanded}
+                aria-controls={`candidate-body-${candidate.requirement_id}`}
                 style={{
                   display: 'flex', alignItems: 'center', gap: 12, width: '100%',
                   padding: '14px 18px',
                   backgroundColor: '#F8F6FF',
                   cursor: 'pointer',
-                  borderBottom: expanded ? '1px solid #ECEBF3' : 'none',
-                  userSelect: 'none',
+                  border: 0,
                   borderLeft: '3px solid var(--rp-brand)',
+                  borderBottom: expanded ? '1px solid #ECEBF3' : '1px solid transparent',
+                  userSelect: 'none',
+                  margin: 0,
+                  appearance: 'none',
+                  font: 'inherit',
+                  color: 'inherit',
+                  textAlign: 'left',
+                  outline: '2px solid transparent',
+                  outlineOffset: -2,
                 }}
+                onFocus={e => { (e.currentTarget as HTMLButtonElement).style.outlineColor = 'var(--rp-brand)'; }}
+                onBlur={e => { (e.currentTarget as HTMLButtonElement).style.outlineColor = 'transparent'; }}
               >
-                <CaretRightOutlined rotate={expanded ? 90 : 0} style={{ color: 'var(--rp-brand)', fontSize: 12, flexShrink: 0, transition: 'transform 0.2s' }} />
+                <CaretRightOutlined rotate={expanded ? 90 : 0} style={{ color: 'var(--rp-brand)', fontSize: 12, flexShrink: 0, transition: 'transform 0.2s' }} aria-hidden="true" />
                 <span style={{ color: 'var(--rp-hint)', fontSize: 12, width: 26, flexShrink: 0 }}>#{idx + 1}</span>
                 <Tag style={{ flexShrink: 0 }}>{label.requirementType(candidate.requirement_type)}</Tag>
                 <span style={{ fontWeight: 600, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 14, color: 'var(--rp-title)' }}>{candidate.title}</span>
@@ -335,11 +349,16 @@ function HumanReviewPhase({ projectId, workOrderId, aiDetail, onRefresh }: { pro
                   : d?.decision
                     ? <Tag style={{ fontSize: 11, color: 'var(--rp-pending)', borderColor: 'var(--rp-pending)' }}>未完成</Tag>
                     : <Tag style={{ fontSize: 11, color: 'var(--rp-hint)' }}>待审核</Tag>}
-              </div>
+              </button>
 
               {/* ═══ Body — white background ═══ */}
               {expanded && (
-                <div style={{ backgroundColor: '#FFFFFF' }}>
+                <div
+                  id={`candidate-body-${candidate.requirement_id}`}
+                  role="region"
+                  aria-labelledby={`candidate-header-${candidate.requirement_id}`}
+                  style={{ backgroundColor: '#FFFFFF' }}
+                >
                   <CandidateReviewContent candidate={candidate} decision={d} onDecisionChange={(patch) => setDecision(candidate.requirement_id, patch)} projectId={projectId} workOrderId={workOrderId} />
                 </div>
               )}
