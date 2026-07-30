@@ -30,6 +30,9 @@ from reqpilot.domain.work_orders.repository import WorkOrderRepository
 from reqpilot.domain.work_orders.review_decision_repository import (
     WorkOrderReviewDecisionRepository,
 )
+from reqpilot.domain.work_orders.review_submission_repository import (
+    WorkOrderReviewSubmissionRepository,
+)
 
 
 class UnitOfWork(Protocol):
@@ -79,6 +82,9 @@ class UnitOfWork(Protocol):
 
     @property
     def work_order_review_decisions(self) -> WorkOrderReviewDecisionRepository: ...
+
+    @property
+    def work_order_review_submissions(self) -> WorkOrderReviewSubmissionRepository: ...
 
     def __enter__(self) -> UnitOfWork: ...
 

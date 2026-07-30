@@ -48,6 +48,9 @@ from reqpilot.infrastructure.database.repositories.work_order_repository import 
 from reqpilot.infrastructure.database.repositories.work_order_review_decision_repository import (
     SqlAlchemyWorkOrderReviewDecisionRepository,
 )
+from reqpilot.infrastructure.database.repositories.work_order_review_submission_repository import (
+    SqlAlchemyWorkOrderReviewSubmissionRepository,
+)
 from reqpilot.infrastructure.database.repositories.workflow_execution_repository import (
     SqlAlchemyWorkflowExecutionRepository,
 )
@@ -74,6 +77,9 @@ class SqlAlchemyUnitOfWork:
         self._work_orders: SqlAlchemyWorkOrderRepository | None = None
         self._model_calls: SqlAlchemyModelCallRepository | None = None
         self._work_order_review_decisions: SqlAlchemyWorkOrderReviewDecisionRepository | None = None
+        self._work_order_review_submissions: (
+            SqlAlchemyWorkOrderReviewSubmissionRepository | None
+        ) = None
 
     def __enter__(self) -> SqlAlchemyUnitOfWork:
         self._session = self._session_factory()
@@ -93,6 +99,9 @@ class SqlAlchemyUnitOfWork:
         self._action_items = SqlAlchemyActionItemRepository(self._session)
         self._model_calls = SqlAlchemyModelCallRepository(self._session)
         self._work_order_review_decisions = SqlAlchemyWorkOrderReviewDecisionRepository(
+            self._session
+        )
+        self._work_order_review_submissions = SqlAlchemyWorkOrderReviewSubmissionRepository(
             self._session
         )
         return self
@@ -123,6 +132,7 @@ class SqlAlchemyUnitOfWork:
             self._work_orders = None
             self._model_calls = None
             self._work_order_review_decisions = None
+            self._work_order_review_submissions = None
 
     @property
     def work_orders(self) -> SqlAlchemyWorkOrderRepository:
@@ -198,6 +208,11 @@ class SqlAlchemyUnitOfWork:
     def work_order_review_decisions(self) -> SqlAlchemyWorkOrderReviewDecisionRepository:
         assert self._work_order_review_decisions is not None
         return self._work_order_review_decisions
+
+    @property
+    def work_order_review_submissions(self) -> SqlAlchemyWorkOrderReviewSubmissionRepository:
+        assert self._work_order_review_submissions is not None
+        return self._work_order_review_submissions
 
     def commit(self) -> None:
         assert self._session is not None

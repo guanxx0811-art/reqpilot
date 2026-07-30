@@ -91,10 +91,10 @@ class WorkOrderReviewService:
     ) -> SubmitDecisionsResult:
         """保存人工审核决定——支持部分保存，不推进阶段。
 
-        submission_id 幂等：
-        - 相同 submission_id + 相同 payload → 返回已有结果
+        批次幂等：通过 work_order_review_submissions header 保证。
+        - 相同 submission_id + 相同 payload → 幂等返回
         - 相同 submission_id + 不同 payload → 409 Conflict
-        - 并发保护：DB UNIQUE 约束 + payload_fingerprint 比较
+        - 并发安全：DB UNIQUE(project_id, work_order_id, review_run_id, submission_id)
         """
         # ── 计算规范化指纹 ──
         canonical = _canonicalize_inputs(decisions_input)
@@ -106,11 +106,9 @@ class WorkOrderReviewService:
             if wo is None:
                 raise NotFoundError(f"WorkOrder {work_order_id} 不存在")
 
-            # ── 校验阶段 ──
             if wo.phase is not WorkOrderPhase.HUMAN_REVIEW:
                 raise ConflictError(f"当前阶段为 {wo.phase.value}，无法保存人工审核决定")
 
-            # ── 校验当前有效 ReviewRun ──
             current_run_id = wo.current_review_run_id
             if current_run_id is None:
                 raise ValidationError("没有当前有效的 ReviewRun")
@@ -121,22 +119,43 @@ class WorkOrderReviewService:
             if rev.status is not ReviewRunStatus.COMPLETED:
                 raise ConflictError("当前 ReviewRun 尚未完成")
 
-            # ── 幂等检查（快速路径）──
-            existing = uow.work_order_review_decisions.get_by_submission_id(
-                project_id, work_order_id, submission_id
+            # ── 批次幂等：预查询 submission header ──
+            from reqpilot.domain.work_orders.review_submission import (
+                SubmissionType,
+                WorkOrderReviewSubmission,
             )
-            if existing:
-                # 验证指纹一致
-                if existing[0].payload_fingerprint != fingerprint:
+
+            existing_header = uow.work_order_review_submissions.get_by_submission_id(
+                project_id, work_order_id, current_run_id, submission_id
+            )
+            if existing_header is not None:
+                if existing_header.payload_fingerprint != fingerprint:
                     raise ConflictError(f"submission_id {submission_id} 已存在但 payload 不同")
+                # 指纹相同 → 幂等返回
+                existing_decisions = uow.work_order_review_decisions.get_by_submission_id(
+                    project_id, work_order_id, submission_id
+                )
                 return SubmitDecisionsResult(
-                    accepted_count=len(existing),
+                    accepted_count=len(existing_decisions),
                     idempotent=True,
                     work_order_status=wo.status.value,
                     work_order_phase=wo.phase.value,
                 )
 
-            # ── 校验每条输入 + 构建决定 ──
+            # ── 创建 submission header + decisions（同一事务）──
+            submission_header = WorkOrderReviewSubmission(
+                project_id=project_id,
+                work_order_id=work_order_id,
+                review_run_id=current_run_id,
+                submission_id=submission_id,
+                submission_type=SubmissionType.SAVE_DECISIONS,
+                payload_fingerprint=fingerprint,
+                decisions_count=len(decisions_input),
+                actor_id=actor_id,
+            )
+            uow.work_order_review_submissions.create(submission_header)
+
+            # ── 校验每条输入 + 构建决定（同一事务内）──
             decided_at = datetime.now(UTC)
             decisions: list[WorkOrderReviewDecision] = []
             for inp in decisions_input:
@@ -152,25 +171,7 @@ class WorkOrderReviewService:
                 )
                 decisions.append(dec)
 
-            # ── 批量写入（DB UNIQUE 约束保证并发安全）──
-            try:
-                uow.work_order_review_decisions.create_batch(decisions)
-            except ConflictError:
-                # 并发冲突：重新检查是否指纹相同
-                existing_concurrent = uow.work_order_review_decisions.get_by_submission_id(
-                    project_id, work_order_id, submission_id
-                )
-                if existing_concurrent:
-                    if existing_concurrent[0].payload_fingerprint == fingerprint:
-                        return SubmitDecisionsResult(
-                            accepted_count=len(existing_concurrent),
-                            idempotent=True,
-                            work_order_status=wo.status.value,
-                            work_order_phase=wo.phase.value,
-                        )
-                raise ConflictError(
-                    f"submission_id {submission_id} 已存在但 payload 不同"
-                ) from None
+            uow.work_order_review_decisions.create_batch(decisions)
 
             # ── 推进状态（仅首次保存时）──
             if wo.status is WorkOrderStatus.AWAITING_HUMAN_REVIEW:

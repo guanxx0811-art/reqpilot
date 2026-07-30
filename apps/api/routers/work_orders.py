@@ -504,7 +504,7 @@ def save_review_decisions(
                 requirement_id=e.requirement_id,
                 decision=e.decision,
                 edited_content_snapshot=(
-                    EditedContentSnapshot.model_validate(e.edited_content)
+                    EditedContentSnapshot.model_validate(e.edited_content.model_dump(mode="json"))
                     if e.edited_content
                     else None
                 ),

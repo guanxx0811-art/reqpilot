@@ -15,6 +15,57 @@ _VALID_REGISTRY_ACTIONS = frozenset({"create_new", "update_existing", "no_longer
 # ── 审核决定输入 ──
 
 
+class EditedContentSchema(BaseModel):
+    """人工修改后的需求内容——稳定 API contract。
+
+    请求时只需提供业务字段。响应时包含完整 round-trip 字段。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    description: str | None = None
+    requirement_type: str = "functional"
+    user_role: str | None = None
+    scenario: str | None = None
+    expected_behavior: str | None = None
+    business_rules: list[str] = []
+    acceptance_criteria: list[str] = []
+    risk_level: str = "medium"
+    confidence: float | None = None
+
+    @field_validator("title")
+    @classmethod
+    def _title_non_empty(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("title 不能为空")
+        return v
+
+
+class EditedContentResponseSchema(BaseModel):
+    """响应中使用的完整 edited_content——含内部 round-trip 字段。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    description: str | None = None
+    requirement_type: str = "functional"
+    user_role: str | None = None
+    scenario: str | None = None
+    expected_behavior: str | None = None
+    business_rules: list[str] = []
+    acceptance_criteria: list[str] = []
+    risk_level: str = "medium"
+    confidence: float | None = None
+    # internal round-trip fields
+    id: str | None = None
+    project_id: str | None = None
+    requirement_id: str | None = None
+    version_number: int | None = None
+    review_run_id: str | None = None
+
+
 class ReviewDecisionEntry(BaseModel):
     """单条审核决定输入。"""
 
@@ -22,7 +73,7 @@ class ReviewDecisionEntry(BaseModel):
 
     requirement_id: UUID
     decision: str = Field(min_length=1, max_length=32)
-    edited_content: dict | None = None
+    edited_content: EditedContentSchema | None = None
     clarification_note: str | None = Field(None, max_length=2000)
     rejection_reason: str | None = Field(None, max_length=2000)
     registry_action: str | None = Field(None, max_length=32)
@@ -86,7 +137,7 @@ class SavedDecisionItem(BaseModel):
     clarification_note: str | None = None
     rejection_reason: str | None = None
     comment: str | None = None
-    edited_content: dict | None = None
+    edited_content: EditedContentResponseSchema | None = None
     decided_at: str | None = None
 
 
