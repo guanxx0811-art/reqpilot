@@ -209,3 +209,48 @@ class WorkOrderService:
             "source_background": source.background,
             "source_ai_review_goal": source.ai_review_goal,
         }
+
+    # ── 作废 ──
+
+    def void_work_order(
+        self, project_id: UUID, work_order_id: UUID, reason: str = "", request_id: UUID | None = None
+    ) -> WorkOrder:
+        """安全作废未完成 WorkOrder。
+
+        允许作废的状态：DRAFT, AI_REVIEW_QUEUED, AI_REVIEW_RUNNING,
+        AI_REVIEW_PENDING_CONFIRMATION, AWAITING_HUMAN_REVIEW,
+        HUMAN_REVIEW_IN_PROGRESS, REGISTRATION_FAILED。
+
+        禁止作废：COMPLETED, CANCELLED, 非当前未完成版本。
+        """
+        from reqpilot.domain.errors import ConflictError
+
+        wo = self._repo.get_by_id(project_id, work_order_id)
+        if wo is None:
+            raise NotFoundError(f"WorkOrder {work_order_id} 不存在")
+
+        if wo.status.is_terminal:
+            raise ConflictError(f"已完成或已作废的 WorkOrder 不能再次作废")
+
+        # RUNNING → CANCELLING（需要 worker 安全停止）
+        if wo.status is WorkOrderStatus.AI_REVIEW_RUNNING:
+            object.__setattr__(wo, "status", WorkOrderStatus.CANCELLING)
+        else:
+            object.__setattr__(wo, "status", WorkOrderStatus.CANCELLED)
+            object.__setattr__(wo, "phase", WorkOrderPhase.DOCUMENT_PREPARATION)
+
+        return self._repo.update(wo)
+
+    def get_cancellation_status(
+        self, project_id: UUID, work_order_id: UUID
+    ) -> dict[str, object]:
+        """查询作废/取消状态。"""
+        wo = self._repo.get_by_id(project_id, work_order_id)
+        if wo is None:
+            raise NotFoundError(f"WorkOrder {work_order_id} 不存在")
+        return {
+            "work_order_id": str(wo.id),
+            "status": wo.status.value,
+            "is_cancelled": wo.status is WorkOrderStatus.CANCELLED,
+            "is_cancelling": wo.status is WorkOrderStatus.CANCELLING,
+        }

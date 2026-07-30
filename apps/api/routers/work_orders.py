@@ -209,6 +209,43 @@ def get_previous_version_reference(
         raise HTTPException(status_code=404, detail=str(e)) from e
 
 
+@router.post(
+    "/{work_order_id}/void",
+    response_model=WorkOrderRead,
+    responses=_ERROR_RESPONSES,
+)
+def void_work_order(
+    project_id: UUID,
+    work_order_id: UUID,
+    service: Annotated[WorkOrderService, Depends(get_work_order_service)],
+) -> WorkOrderRead:
+    """安全作废未完成 WorkOrder。"""
+    try:
+        wo = service.void_work_order(project_id, work_order_id)
+        return _wo_to_read(wo)
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+
+
+@router.get(
+    "/{work_order_id}/cancellation-status",
+    response_model=dict,
+    responses=_ERROR_RESPONSES,
+)
+def get_cancellation_status(
+    project_id: UUID,
+    work_order_id: UUID,
+    service: Annotated[WorkOrderService, Depends(get_work_order_service)],
+) -> dict:
+    """查询作废/取消状态。"""
+    try:
+        return service.get_cancellation_status(project_id, work_order_id)
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
 # ═══════════════════════════════════════════════════════════
 # Phase 10A-2 端点：文档准备
 # ═══════════════════════════════════════════════════════════
