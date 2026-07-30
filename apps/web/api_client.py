@@ -711,6 +711,38 @@ class ReqPilotApiClient:
         data = self._handle_response(response, 200)
         return HumanDecisionInfo.from_response(data)
 
+    # ── Work Orders ──
+
+    def create_work_order(
+        self,
+        project_id: UUID,
+        name: str,
+        original_requirement: str,
+        user_business_version: str | None = None,
+        background: str | None = None,
+        ai_review_goal: str | None = None,
+    ) -> WorkOrderInfo:
+        body: dict[str, object] = {"name": name, "original_requirement": original_requirement}
+        if user_business_version:
+            body["user_business_version"] = user_business_version
+        if background:
+            body["background"] = background
+        if ai_review_goal:
+            body["ai_review_goal"] = ai_review_goal
+        response = self._post(f"/projects/{project_id}/work-orders", body)
+        data = self._handle_response(response, 201)
+        return WorkOrderInfo.from_response(data)
+
+    def list_work_orders(self, project_id: UUID) -> list[WorkOrderFamilyGroup]:
+        response = self._get(f"/projects/{project_id}/work-orders")
+        items = self._parse_list_response(response, 200)
+        return [WorkOrderFamilyGroup.from_response(item) for item in items]
+
+    def get_work_order(self, project_id: UUID, work_order_id: UUID) -> WorkOrderInfo:
+        response = self._get(f"/projects/{project_id}/work-orders/{work_order_id}")
+        data = self._handle_response(response, 200)
+        return WorkOrderInfo.from_response(data)
+
     # ── Requirements ──
 
     def list_requirements(
@@ -941,6 +973,80 @@ class ReviewRunSummaryInfo:
             updated_at=_require_str(d.get("updated_at")),
             started_at=_require_opt_str(d.get("started_at")),
             completed_at=_require_opt_str(d.get("completed_at")),
+        )
+
+
+# ── WorkOrder DTO ──
+
+
+@dataclass(frozen=True, slots=True)
+class WorkOrderInfo:
+    id: UUID
+    project_id: UUID
+    family_id: UUID
+    workflow_version: int
+    name: str
+    user_business_version: str | None
+    phase: str
+    status: str
+    original_requirement: str
+    background: str | None
+    ai_review_goal: str | None
+    source_work_order_id: UUID | None
+    current_review_run_id: UUID | None
+    created_at: str
+    updated_at: str
+
+    @classmethod
+    def from_response(cls, item: object) -> WorkOrderInfo:
+        d = _require_dict(item)
+        return cls(
+            id=_require_uuid(d.get("id")),
+            project_id=_require_uuid(d.get("project_id")),
+            family_id=_require_uuid(d.get("family_id")),
+            workflow_version=_require_int(d.get("workflow_version")),
+            name=_require_str(d.get("name")),
+            user_business_version=_require_opt_str(d.get("user_business_version")),
+            phase=_require_str(d.get("phase")),
+            status=_require_str(d.get("status")),
+            original_requirement=_require_str(d.get("original_requirement")),
+            background=_require_opt_str(d.get("background")),
+            ai_review_goal=_require_opt_str(d.get("ai_review_goal")),
+            source_work_order_id=_require_opt_uuid(d.get("source_work_order_id")),
+            current_review_run_id=_require_opt_uuid(d.get("current_review_run_id")),
+            created_at=_require_str(d.get("created_at")),
+            updated_at=_require_str(d.get("updated_at")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class WorkOrderFamilyGroup:
+    family_id: UUID
+    name: str
+    user_business_version: str | None
+    latest_workflow_version: int
+    current_effective_version: int | None
+    phase: str
+    status: str
+    updated_at: str
+    versions: tuple[WorkOrderInfo, ...]
+
+    @classmethod
+    def from_response(cls, item: object) -> WorkOrderFamilyGroup:
+        d = _require_dict(item)
+        versions_raw = d.get("versions")
+        if not isinstance(versions_raw, list):
+            raise UnexpectedResponse()
+        return cls(
+            family_id=_require_uuid(d.get("family_id")),
+            name=_require_str(d.get("name")),
+            user_business_version=_require_opt_str(d.get("user_business_version")),
+            latest_workflow_version=_require_int(d.get("latest_workflow_version")),
+            current_effective_version=_require_opt_int(d.get("current_effective_version")),
+            phase=_require_str(d.get("phase")),
+            status=_require_str(d.get("status")),
+            updated_at=_require_str(d.get("updated_at")),
+            versions=tuple(WorkOrderInfo.from_response(v) for v in versions_raw),
         )
 
 

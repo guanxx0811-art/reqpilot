@@ -12,7 +12,7 @@ _PAGES_ROOT = Path(__file__).resolve().parents[3] / "apps" / "web" / "pages"
 
 class TestHomeNavigation:
     def test_seven_pages_configured(self):
-        """验证 st.Page 被调用 6 次（Phase 9.5 封板：首页已从导航隐藏），title 和路径精确匹配。"""
+        """验证 st.Page 被调用 7 次（Phase 10A：新增需求工作单），title 和路径精确匹配。"""
         mock_page = MagicMock()
         mock_nav = MagicMock()
 
@@ -25,7 +25,7 @@ class TestHomeNavigation:
 
             main()
 
-        assert mock_page.call_count == 6, f"期望 6 次 st.Page，实际 {mock_page.call_count}"
+        assert mock_page.call_count == 7, f"期望 7 次 st.Page，实际 {mock_page.call_count}"
 
         calls = mock_page.call_args_list
 
@@ -33,18 +33,20 @@ class TestHomeNavigation:
         assert calls[0].kwargs["title"] == "项目中心"
         assert calls[0].kwargs["default"] is True
 
-        # 其余 5 页：文件路径 + 中文 title
+        # 其余 6 页：文件路径 + 中文 title
         expected_files = [
+            "work_order_list.py",  # 需求工作单
             "document_manager.py",  # 文档管理
-            "ai_review.py",  # AI 需求评审
-            "human_review.py",  # 人工审核
+            "ai_review.py",  # AI 评审记录
+            "human_review.py",  # 人工审核任务
             "requirement_registry.py",  # 需求登记表
             "evaluation_dashboard.py",  # 评估看板
         ]
         expected_titles = [
+            "需求工作单",
             "文档管理",
-            "AI 需求评审",
-            "人工审核",
+            "AI 评审记录",
+            "人工审核任务",
             "需求登记表",
             "评估看板",
         ]
@@ -69,7 +71,7 @@ class TestHomeNavigation:
         mock_nav.return_value.run.assert_called_once()
 
     def test_title_order_is_frozen(self):
-        """验证 title 顺序精确等于冻结列表（Phase 9.5 封板：首页已隐藏）。"""
+        """验证 title 顺序精确等于冻结列表（Phase 10A：新增需求工作单）。"""
         mock_page = MagicMock()
         mock_nav = MagicMock()
 
@@ -85,17 +87,19 @@ class TestHomeNavigation:
         titles = [c.kwargs["title"] for c in mock_page.call_args_list]
         assert titles == [
             "项目中心",
+            "需求工作单",
             "文档管理",
-            "AI 需求评审",
-            "人工审核",
+            "AI 评审记录",
+            "人工审核任务",
             "需求登记表",
             "评估看板",
         ], f"菜单顺序不符: {titles}"
 
     def test_page_source_files_exist(self):
-        """验证六个页面源文件真实存在且位于 pages/ 目录。"""
+        """验证七个页面源文件真实存在且位于 pages/ 目录。"""
         page_files = [
             "project_workspace.py",
+            "work_order_list.py",
             "document_manager.py",
             "ai_review.py",
             "human_review.py",
@@ -127,23 +131,32 @@ class TestHomeNavigation:
 
             main()
 
-        # Batch 4: 使用 position="hidden"，自定义侧边栏
+        # 使用 position="hidden"，自定义侧边栏
         assert mock_nav.call_args.kwargs.get("position") == "hidden", (
             f"position 应为 'hidden'，实际 {mock_nav.call_args.kwargs.get('position')}"
         )
 
         pages_arg = mock_nav.call_args[0][0]
         assert isinstance(pages_arg, dict), f"分组导航应传入 dict，实际 {type(pages_arg)}"
-        assert list(pages_arg.keys()) == ["工作台", "需求流程", "分析"], (
-            f"导航分组应为 ['工作台', '需求流程', '分析']，实际 {list(pages_arg.keys())}"
+        assert list(pages_arg.keys()) == ["工作台", "需求处理", "质量评估"], (
+            f"导航分组应为 ['工作台', '需求处理', '质量评估']，实际 {list(pages_arg.keys())}"
         )
-        # Phase 9.5 封板：首页已从导航隐藏，工作台仅含项目中心
+        # Phase 10A：工作台仅含项目中心
         assert len(pages_arg["工作台"]) == 1
-        assert len(pages_arg["需求流程"]) == 4
-        assert len(pages_arg["分析"]) == 1
+        # 需求处理含 5 页：需求工作单、文档管理、AI 评审记录、人工审核任务、需求登记表
+        assert len(pages_arg["需求处理"]) == 5
+        assert len(pages_arg["质量评估"]) == 1
 
-        # 验证 st.Page 调用 6 次（首页已移除）
-        assert mock_page.call_count == 6
+        # 验证 st.Page 调用 7 次
+        assert mock_page.call_count == 7
         titles = [c.kwargs["title"] for c in mock_page.call_args_list]
-        expected = ["项目中心", "文档管理", "AI 需求评审", "人工审核", "需求登记表", "评估看板"]
+        expected = [
+            "项目中心",
+            "需求工作单",
+            "文档管理",
+            "AI 评审记录",
+            "人工审核任务",
+            "需求登记表",
+            "评估看板",
+        ]
         assert titles == expected

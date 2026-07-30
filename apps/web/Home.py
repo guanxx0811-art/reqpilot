@@ -56,13 +56,14 @@ def build_pages() -> dict[str, list[st.Page]]:
         "工作台": [
             st.Page(str(_PAGES_ROOT / "project_workspace.py"), title="项目中心", default=True),
         ],
-        "需求流程": [
+        "需求处理": [
+            st.Page(str(_PAGES_ROOT / "work_order_list.py"), title="需求工作单"),
             st.Page(str(_PAGES_ROOT / "document_manager.py"), title="文档管理"),
-            st.Page(str(_PAGES_ROOT / "ai_review.py"), title="AI 需求评审"),
-            st.Page(str(_PAGES_ROOT / "human_review.py"), title="人工审核"),
+            st.Page(str(_PAGES_ROOT / "ai_review.py"), title="AI 评审记录"),
+            st.Page(str(_PAGES_ROOT / "human_review.py"), title="人工审核任务"),
             st.Page(str(_PAGES_ROOT / "requirement_registry.py"), title="需求登记表"),
         ],
-        "分析": [
+        "质量评估": [
             st.Page(str(_PAGES_ROOT / "evaluation_dashboard.py"), title="评估看板"),
         ],
     }
