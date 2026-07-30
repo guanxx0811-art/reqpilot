@@ -43,10 +43,15 @@ export async function saveDocumentPreparation(
   projectId: string,
   workOrderId: string,
   fields: DocumentPreparationUpdate,
+  concurrency?: { expected_row_version?: number; lock_token?: string; request_id?: string },
 ): Promise<WorkOrder> {
+  const body: Record<string, unknown> = { ...fields };
+  if (concurrency?.expected_row_version != null) body.expected_row_version = concurrency.expected_row_version;
+  if (concurrency?.lock_token) body.lock_token = concurrency.lock_token;
+  if (concurrency?.request_id) body.request_id = concurrency.request_id;
   const raw = await apiClient.patch<unknown>(
     `/projects/${projectId}/work-orders/${workOrderId}`,
-    fields,
+    body,
   );
   return workOrderSchema.parse(raw);
 }
@@ -97,11 +102,16 @@ export async function updateAIResults(
   workOrderId: string,
   reviewRunId: string,
   requirements: unknown[],
-): Promise<void> {
-  await apiClient.patch(
+  concurrency?: { expected_row_version?: number; lock_token?: string },
+): Promise<{ status: string; row_version: string }> {
+  const body: Record<string, unknown> = { requirements };
+  if (concurrency?.expected_row_version != null) body.expected_row_version = concurrency.expected_row_version;
+  if (concurrency?.lock_token) body.lock_token = concurrency.lock_token;
+  const raw = await apiClient.patch<Record<string, unknown>>(
     `/projects/${projectId}/work-orders/${workOrderId}/ai-reviews/${reviewRunId}/results`,
-    { requirements },
+    body,
   );
+  return { status: String(raw.status || 'ok'), row_version: String(raw.row_version || '0') };
 }
 
 export async function submitForHumanReview(
@@ -143,10 +153,14 @@ export async function saveReviewDecisions(
   projectId: string,
   workOrderId: string,
   request: SubmitDecisionsRequest,
+  concurrency?: { expected_row_version?: number; lock_token?: string },
 ): Promise<SubmitDecisionsResponse> {
+  const body: Record<string, unknown> = { ...request };
+  if (concurrency?.expected_row_version != null) body.expected_row_version = concurrency.expected_row_version;
+  if (concurrency?.lock_token) body.lock_token = concurrency.lock_token;
   const raw = await apiClient.post<unknown>(
     `/projects/${projectId}/work-orders/${workOrderId}/review-decisions`,
-    request,
+    body,
   );
   return submitDecisionsResponseSchema.parse(raw);
 }

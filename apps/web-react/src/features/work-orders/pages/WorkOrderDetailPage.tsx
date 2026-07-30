@@ -20,6 +20,7 @@ import {
   useRetryRegistration, useRegistrationResult,
 } from '../hooks';
 import { useWorkOrderLifecycle, usePreviousVersionRef, useWorkOrderEditLock, useReReview, useVoidWorkOrder } from '../lifecycle-hooks';
+import { useRequestId, buildWriteContext, classifyConflict } from '../write-context';
 import { LoadingState } from '@/components/LoadingState';
 import { ErrorState } from '@/components/ErrorState';
 import { EmptyState } from '@/components/EmptyState';
@@ -95,6 +96,7 @@ export function WorkOrderDetailPage() {
   const { data: aiReviews } = useAIReviews(projectId, workOrderId);
   const currentReview = aiReviews?.find((r) => r.is_current);
   const { data: aiReviewDetail } = useAIReviewDetail(projectId, workOrderId, currentReview?.review_run_id);
+  const { getRequestId, clearRequestId } = useRequestId();
 
   useEffect(() => {
     if (wo) setFormValues({ name: wo.name ?? '', original_requirement: wo.original_requirement ?? '', user_business_version: wo.user_business_version ?? '', background: wo.background ?? '', ai_review_goal: wo.ai_review_goal ?? '' });
@@ -107,16 +109,44 @@ export function WorkOrderDetailPage() {
 
   const currentStep = PHASE_ORDER.indexOf(wo.phase);
 
+  // Helper: build concurrency payload from current lifecycle + edit lock state
+  const getConcurrency = () => {
+    const ctx = buildWriteContext(lifecycle?.row_version, editLock.lockToken);
+    if (!ctx) return undefined;
+    return { expected_row_version: ctx.expectedRowVersion, lock_token: ctx.lockToken };
+  };
+
   const handleSave = async () => {
     if (!formValues.name.trim() || !formValues.original_requirement.trim()) { message.warning('名称和原始需求不能为空'); return; }
+    const fields = { name: formValues.name, original_requirement: formValues.original_requirement, user_business_version: formValues.user_business_version || undefined, background: formValues.background || undefined, ai_review_goal: formValues.ai_review_goal || undefined };
+    const fingerprint = JSON.stringify(fields);
     try {
-      await saveMutation.mutateAsync({ name: formValues.name, original_requirement: formValues.original_requirement, user_business_version: formValues.user_business_version || undefined, background: formValues.background || undefined, ai_review_goal: formValues.ai_review_goal || undefined });
+      await saveMutation.mutateAsync({ fields, concurrency: { ...getConcurrency(), request_id: getRequestId(fingerprint) } });
+      clearRequestId();
       message.success('保存成功'); setEditMode(false);
-    } catch { message.error('保存失败'); }
+    } catch (e: unknown) {
+      if (e instanceof Error) {
+        const conflict = classifyConflict(e);
+        message.error(conflict.userMessage);
+        if (conflict.type === 'lock_conflict' || conflict.type === 'row_version_conflict') {
+          setEditMode(false); refetch();
+        }
+      } else { message.error('保存失败'); }
+    }
   };
 
   const handleStartReview = async () => {
-    if (editMode) { try { await saveMutation.mutateAsync({ name: formValues.name, original_requirement: formValues.original_requirement, user_business_version: formValues.user_business_version || undefined, background: formValues.background || undefined, ai_review_goal: formValues.ai_review_goal || undefined }); setEditMode(false); } catch { message.error('保存失败'); return; } }
+    if (editMode) {
+      const fields = { name: formValues.name, original_requirement: formValues.original_requirement, user_business_version: formValues.user_business_version || undefined, background: formValues.background || undefined, ai_review_goal: formValues.ai_review_goal || undefined };
+      const fingerprint = JSON.stringify(fields);
+      try {
+        await saveMutation.mutateAsync({ fields, concurrency: { ...getConcurrency(), request_id: getRequestId(fingerprint) } });
+        clearRequestId(); setEditMode(false);
+      } catch (e: unknown) {
+        if (e instanceof Error) { message.error(classifyConflict(e).userMessage); return; }
+        message.error('保存失败'); return;
+      }
+    }
     try { await startMutation.mutateAsync(); message.success('AI 评审已启动'); refetch(); } catch { message.error('启动失败'); }
   };
 
@@ -300,6 +330,12 @@ function HumanReviewPhase({ projectId, workOrderId, aiDetail, onRefresh }: { pro
   const { data: reviewDetail, isLoading: rdLoading } = useReviewDetail(projectId, workOrderId);
   const saveDecisionsMutation = useSaveReviewDecisions(projectId, workOrderId);
   const completeMutation = useCompleteReview(projectId, workOrderId);
+  const { data: rLifecycle } = useWorkOrderLifecycle(projectId, workOrderId);
+  const rEditLock = useWorkOrderEditLock(projectId, workOrderId, rLifecycle?.can_edit ?? false);
+  const reviewConcurrency = (() => {
+    const ctx = buildWriteContext(rLifecycle?.row_version, rEditLock.lockToken);
+    return ctx ? { expected_row_version: ctx.expectedRowVersion, lock_token: ctx.lockToken } : undefined;
+  })();
   const [decisions, setDecisions] = useState<Record<string, { decision: string; registry_action: string | null; target_requirement_id: string | null; edited_content: Record<string, unknown> | null; clarification_note: string; rejection_reason: string }>>({});
   const submissionIdRef = useRef(uuidv4());
   const [saveTime, setSaveTime] = useState<string | null>(null);
@@ -339,12 +375,23 @@ function HumanReviewPhase({ projectId, workOrderId, aiDetail, onRefresh }: { pro
     }));
     if (entries.length === 0) { message.warning('没有需要保存的决定'); return; }
     try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const result = await saveDecisionsMutation.mutateAsync({ submission_id: submissionIdRef.current, decisions: entries as any });
+      const result = await saveDecisionsMutation.mutateAsync({
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        request: { submission_id: submissionIdRef.current, decisions: entries as any },
+        concurrency: reviewConcurrency,
+      });
       setSaveTime(dayjs().format('HH:mm:ss'));
       message.success(result.idempotent ? '决定已保存（幂等）' : `已保存 ${result.accepted_count} 条决定`);
     } catch (e: unknown) {
-      if (e instanceof Error && e.message.includes('409')) { message.error('提交冲突，请重新保存'); submissionIdRef.current = uuidv4(); } else message.error('保存失败');
+      if (e instanceof Error) {
+        const conflict = classifyConflict(e);
+        if (conflict.type === 'submission_id_conflict') {
+          message.error(conflict.userMessage);
+          submissionIdRef.current = uuidv4();
+        } else {
+          message.error(conflict.userMessage);
+        }
+      } else { message.error('保存失败'); }
     }
   };
 

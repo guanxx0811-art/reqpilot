@@ -55,8 +55,10 @@ export function useCreateWorkOrder(projectId: string) {
 export function useSaveDocumentPreparation(projectId: string, woId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (fields: DocumentPreparationUpdate) =>
-      saveDocumentPreparation(projectId, woId, fields),
+    mutationFn: ({ fields, concurrency }: {
+      fields: DocumentPreparationUpdate;
+      concurrency?: { expected_row_version?: number; lock_token?: string; request_id?: string };
+    }) => saveDocumentPreparation(projectId, woId, fields, concurrency),
     onSuccess: (wo) => {
       qc.setQueryData(workOrderKey(projectId, woId), wo);
       qc.invalidateQueries({ queryKey: workOrdersKey(projectId) });
@@ -107,12 +109,11 @@ export function useUpdateAIResults(projectId: string, woId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({
-      reviewRunId,
-      requirements,
+      reviewRunId, requirements, concurrency,
     }: {
-      reviewRunId: string;
-      requirements: unknown[];
-    }) => updateAIResults(projectId, woId, reviewRunId, requirements),
+      reviewRunId: string; requirements: unknown[];
+      concurrency?: { expected_row_version?: number; lock_token?: string };
+    }) => updateAIResults(projectId, woId, reviewRunId, requirements, concurrency),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: aiReviewsKey(projectId, woId) });
     },
@@ -147,8 +148,10 @@ export function useReviewDetail(projectId: string | undefined, woId: string | un
 export function useSaveReviewDecisions(projectId: string, woId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (request: Parameters<typeof saveReviewDecisions>[2]) =>
-      saveReviewDecisions(projectId, woId, request),
+    mutationFn: ({ request, concurrency }: {
+      request: Parameters<typeof saveReviewDecisions>[2];
+      concurrency?: { expected_row_version?: number; lock_token?: string };
+    }) => saveReviewDecisions(projectId, woId, request, concurrency),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: reviewDetailKey(projectId, woId) });
       qc.invalidateQueries({ queryKey: workOrderKey(projectId, woId) });
