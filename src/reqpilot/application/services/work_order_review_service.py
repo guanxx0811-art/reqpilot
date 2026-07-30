@@ -88,6 +88,8 @@ class WorkOrderReviewService:
         decisions_input: list[ReviewDecisionInput],
         submission_id: UUID,
         actor_id: str | None = None,
+        expected_row_version: int | None = None,
+        lock_token: str | None = None,
     ) -> SubmitDecisionsResult:
         """保存人工审核决定——支持部分保存，不推进阶段。
 
@@ -105,6 +107,11 @@ class WorkOrderReviewService:
             wo = uow.work_orders.get_by_id(project_id, work_order_id)
             if wo is None:
                 raise NotFoundError(f"WorkOrder {work_order_id} 不存在")
+
+            # 10A-4: concurrency verification
+            from reqpilot.application.services.work_order_ai_service import _verify_concurrency
+
+            _verify_concurrency(uow, wo, expected_row_version, lock_token, work_order_id)
 
             if wo.phase is not WorkOrderPhase.HUMAN_REVIEW:
                 raise ConflictError(f"当前阶段为 {wo.phase.value}，无法保存人工审核决定")

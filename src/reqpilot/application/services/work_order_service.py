@@ -216,11 +216,11 @@ class WorkOrderService:
             "ai_results": [],
             "human_review_decisions": [],
             "registration_results": [],
+            "evidence": [],
         }
 
         # Gather AI results and decisions if uow_factory provided
         if uow_factory and source.current_review_run_id:
-
             uow = uow_factory()
             uow.__enter__()
             try:

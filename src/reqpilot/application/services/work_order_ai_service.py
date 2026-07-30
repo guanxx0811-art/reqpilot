@@ -313,22 +313,31 @@ class WorkOrderAIService:
 
             # ── 10A-4: request_id idempotency ──
             if input.request_id is not None:
-                raw = json.dumps({
-                    "name": input.name, "original_requirement": input.original_requirement,
-                    "user_business_version": input.user_business_version,
-                    "background": input.background, "ai_review_goal": input.ai_review_goal,
-                    "document_version_entries": (
-                        [(str(a), str(b)) for a, b in sorted(input.document_version_entries)]
-                        if input.document_version_entries else None
-                    ),
-                }, sort_keys=True)
+                raw = json.dumps(
+                    {
+                        "name": input.name,
+                        "original_requirement": input.original_requirement,
+                        "user_business_version": input.user_business_version,
+                        "background": input.background,
+                        "ai_review_goal": input.ai_review_goal,
+                        "document_version_entries": (
+                            [(str(a), str(b)) for a, b in sorted(input.document_version_entries)]
+                            if input.document_version_entries
+                            else None
+                        ),
+                    },
+                    sort_keys=True,
+                )
                 fp = hashlib.sha256(raw.encode()).hexdigest()
 
                 from reqpilot.infrastructure.database.models.work_order_save_request import (
                     WorkOrderSaveRequestRecord,
                 )
+
                 existing_req = uow._session.execute(
-                    __import__("sqlalchemy").select(WorkOrderSaveRequestRecord).where(
+                    __import__("sqlalchemy")
+                    .select(WorkOrderSaveRequestRecord)
+                    .where(
                         WorkOrderSaveRequestRecord.project_id == input.project_id,
                         WorkOrderSaveRequestRecord.work_order_id == input.work_order_id,
                         WorkOrderSaveRequestRecord.request_id == input.request_id,
@@ -339,21 +348,10 @@ class WorkOrderAIService:
                         raise ConflictError("request_id 已存在但 payload 不同")
                     return wo
 
-            # ── 10A-4: row_version verification ──
-            if input.expected_row_version is not None:
-                if input.expected_row_version != wo.row_version:
-                    raise ConflictError(
-                        f"row_version 不匹配: expected={input.expected_row_version}, "
-                        f"actual={wo.row_version}"
-                    )
-
-            # ── 10A-4: lock_token verification ──
-            if input.lock_token:
-                active_lock = uow.work_order_edit_locks.get_active_by_work_order(
-                    input.work_order_id
-                )
-                if active_lock is None or str(active_lock.lock_token) != input.lock_token:
-                    raise ConflictError("lock_token 不匹配或锁已过期")
+            # ── 10A-4: concurrency verification ──
+            _verify_concurrency(
+                uow, wo, input.expected_row_version, input.lock_token, input.work_order_id
+            )
 
             # 更新字段
             if input.name is not None:
@@ -377,19 +375,24 @@ class WorkOrderAIService:
                 from reqpilot.infrastructure.database.models.work_order_save_request import (
                     WorkOrderSaveRequestRecord,
                 )
-                uow._session.add(WorkOrderSaveRequestRecord(
-                    id=_uuid4(),
-                    project_id=input.project_id,
-                    work_order_id=input.work_order_id,
-                    request_id=input.request_id,
-                    payload_fingerprint=fp,
-                    saved_row_version=saved.row_version,
-                ))
+
+                uow._session.add(
+                    WorkOrderSaveRequestRecord(
+                        id=_uuid4(),
+                        project_id=input.project_id,
+                        work_order_id=input.work_order_id,
+                        request_id=input.request_id,
+                        payload_fingerprint=fp,
+                        saved_row_version=saved.row_version,
+                    )
+                )
 
             # 更新文档版本关联（全量替换）
             if input.document_version_entries is not None:
                 uow.work_orders.replace_document_versions(
-                    input.project_id, input.work_order_id, input.document_version_entries,
+                    input.project_id,
+                    input.work_order_id,
+                    input.document_version_entries,
                 )
 
             uow.commit()
@@ -736,13 +739,18 @@ class WorkOrderAIService:
         work_order_id: UUID,
         review_run_id: UUID,
         requirements: list[dict[str, object]],
+        expected_row_version: int | None = None,
+        lock_token: str | None = None,
     ) -> None:
-        """保存人工编辑后的 AI 结果。更新 Requirement 的 title 和 RequirementVersion 的内容。"""
+        """保存人工编辑后的 AI 结果。10A-4: row_version + lock_token concurrency."""
         uow = self._uow_factory()
         with uow:
             wo = uow.work_orders.get_by_id(project_id, work_order_id)
             if wo is None:
                 raise NotFoundError(f"WorkOrder {work_order_id} 不存在")
+
+            # 10A-4: concurrency verification
+            _verify_concurrency(uow, wo, expected_row_version, lock_token, work_order_id)
 
             rev = uow.review_runs.get_by_id(project_id, review_run_id)
             if rev is None:
@@ -1034,3 +1042,19 @@ class WorkOrderAIService:
                 relation=EvidenceRelation.SUPPORTS,
             )
             uow.evidence.link_to_requirement_version(project_id, version_id, [link])
+
+
+# ── 10A-4 Concurrency Helper ──
+
+
+def _verify_concurrency(uow, wo, expected_row_version, lock_token, work_order_id):
+    """验证 row_version 和 lock_token——写入操作共用。"""
+    if expected_row_version is not None:
+        if expected_row_version != wo.row_version:
+            raise ConflictError(
+                f"row_version 不匹配: expected={expected_row_version}, actual={wo.row_version}"
+            )
+    if lock_token:
+        active_lock = uow.work_order_edit_locks.get_active_by_work_order(work_order_id)
+        if active_lock is None or str(active_lock.lock_token) != lock_token:
+            raise ConflictError("lock_token 不匹配或锁已过期")

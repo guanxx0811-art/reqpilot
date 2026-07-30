@@ -458,6 +458,7 @@ def _get_edit_lock_status(lock_service, project_id, work_order_id) -> dict | Non
         from reqpilot.application.services.work_order_edit_lock_service import (
             WorkOrderEditLockService,
         )
+
         info = lock_service.get(project_id, work_order_id, "")
         if isinstance(lock_service, WorkOrderEditLockService):
             pass
@@ -733,8 +734,15 @@ def update_ai_results(
         from reqpilot.application.services.work_order_ai_service import WorkOrderAIService
 
         assert isinstance(ai_service, WorkOrderAIService)
-        ai_service.update_ai_results(project_id, work_order_id, review_run_id, body.requirements)
-        return {"status": "ok"}
+        ai_service.update_ai_results(
+            project_id,
+            work_order_id,
+            review_run_id,
+            body.requirements,
+            expected_row_version=body.expected_row_version,
+            lock_token=body.lock_token,
+        )
+        return {"status": "ok", "row_version": str(body.expected_row_version or 0)}
     except NotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     except ConflictError as e:
@@ -867,6 +875,8 @@ def save_review_decisions(
             decisions_input=inputs,
             submission_id=body.submission_id,
             actor_id=body.actor_id,
+            expected_row_version=body.expected_row_version,
+            lock_token=body.lock_token,
         )
         return SubmitDecisionsResponse(
             accepted_count=result.accepted_count,

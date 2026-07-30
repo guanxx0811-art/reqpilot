@@ -117,6 +117,8 @@ class UpdateAIResultsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     requirements: list[dict[str, object]]
+    expected_row_version: int | None = None
+    lock_token: str | None = None
 
 
 class SelectReviewRunRequest(BaseModel):

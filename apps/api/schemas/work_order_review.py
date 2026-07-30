@@ -109,6 +109,8 @@ class SubmitDecisionsRequest(BaseModel):
     submission_id: UUID
     decisions: list[ReviewDecisionEntry] = Field(min_length=1)
     actor_id: str | None = Field(None, max_length=128)
+    expected_row_version: int | None = None
+    lock_token: str | None = None
 
 
 # ── 审核决定响应 ──
