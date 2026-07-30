@@ -66,6 +66,10 @@ def build_pages() -> dict[str, list[st.Page]]:
         "质量评估": [
             st.Page(str(_PAGES_ROOT / "evaluation_dashboard.py"), title="评估看板"),
         ],
+        "_hidden": [
+            st.Page(str(_PAGES_ROOT / "work_order_create.py"), title="新建工作单"),
+            st.Page(str(_PAGES_ROOT / "work_order_detail.py"), title="工作单详情"),
+        ],
     }
 
 

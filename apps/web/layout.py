@@ -110,6 +110,9 @@ def render_custom_sidebar(page_groups: dict[str, list[object]], current_page: ob
     current_url = getattr(current_page, "url_path", "")
 
     for group_name, pages in page_groups.items():
+        # 跳过以 _ 开头的隐藏页面组
+        if group_name.startswith("_"):
+            continue
         # 一级分组标题：左侧短紫色细线（inline-flex 使边框仅延展文字高度）
         st.markdown(
             f"<div style='display:inline-flex; align-items:center; "
