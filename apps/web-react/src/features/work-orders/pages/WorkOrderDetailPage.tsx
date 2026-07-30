@@ -284,22 +284,27 @@ function HumanReviewPhase({ projectId, workOrderId, aiDetail, onRefresh }: { pro
         const defaultOpen = !d || (!complete && isFirstUndecided);
 
         return (
-          <div key={candidate.requirement_id} id={`candidate-${candidate.requirement_id}`}>
+          <div key={candidate.requirement_id} id={`candidate-${candidate.requirement_id}`} style={{ marginBottom: 16 }}>
             <Collapse ghost size="small" defaultActiveKey={defaultOpen ? [candidate.requirement_id] : []}
               items={[{ key: candidate.requirement_id,
                 label: (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%' }}>
-                    <span style={{ color: 'var(--rp-hint)', fontSize: 12, width: 28 }}>#{idx + 1}</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', padding: '4px 0' }}>
+                    <span style={{ color: 'var(--rp-hint)', fontSize: 12, width: 28, flexShrink: 0 }}>#{idx + 1}</span>
                     <Tag style={{ flexShrink: 0 }}>{label.requirementType(candidate.requirement_type)}</Tag>
-                    <span style={{ fontWeight: 500, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{candidate.title}</span>
+                    <span style={{ fontWeight: 600, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 14, color: 'var(--rp-title)' }}>{candidate.title}</span>
                     {d?.decision && <Tag color={d.decision === 'rejected' ? 'error' : d.decision === 'clarification_required' ? 'warning' : 'processing'}>{label.reviewDecision(d.decision)}</Tag>}
                     {complete ? <Tag color="success" style={{ fontSize: 11 }}>已完成</Tag> : d?.decision ? <Tag style={{ fontSize: 11, color: 'var(--rp-pending)' }}>未完成</Tag> : <Tag style={{ fontSize: 11, color: 'var(--rp-hint)' }}>待审核</Tag>}
                   </div>
                 ),
                 children: <CandidateReviewContent candidate={candidate} decision={d} onDecisionChange={(patch) => setDecision(candidate.requirement_id, patch)} projectId={projectId} workOrderId={workOrderId} />,
               }]}
-              style={{ marginBottom: 8, border: '1px solid var(--rp-normal-border)', borderRadius: 8, backgroundColor: complete ? 'var(--rp-secondary-purple-bg)' : '#FFFFFF' }}
-              expandIcon={({ isActive }) => <CaretRightOutlined rotate={isActive ? 90 : 0} />}
+              style={{
+                border: '1.5px solid var(--rp-normal-border)',
+                borderRadius: 12,
+                backgroundColor: complete ? '#FAFAFC' : '#FFFFFF',
+                boxShadow: '0 1px 3px rgba(16, 24, 40, 0.04)',
+              }}
+              expandIcon={({ isActive }) => <CaretRightOutlined rotate={isActive ? 90 : 0} style={{ color: 'var(--rp-brand)', fontSize: 12 }} />}
             />
           </div>
         );
@@ -353,37 +358,45 @@ function CandidateReviewContent({ candidate, decision: d, onDecisionChange, proj
   const finalTypeChanged = d?.decision === 'confirmed_after_edit' && finalType && finalType !== aiType;
 
   return (
-    <div style={{ padding: '12px 0' }}>
-      {/* 1. AI Candidate Summary */}
-      <div style={{ marginBottom: 12 }}>
+    <div style={{ padding: '20px 0 8px' }}>
+      {/* ═══ Zone 1: Header — AI 建议类型 + 摘要 ═══ */}
+      <div style={{ marginBottom: 20 }}>
+        <div style={{ marginBottom: 8 }}>
+          <span style={{ fontSize: 12, color: 'var(--rp-hint)', fontWeight: 500, textTransform: 'uppercase', letterSpacing: '0.3px' }}>AI 候选摘要</span>
+        </div>
         <AISuggestedTypeTag type={aiType} />
         {candidate.description && (
-          <div style={{ marginTop: 8, padding: '8px 12px', backgroundColor: '#FAFAFC', borderRadius: 6, fontSize: 13, color: 'var(--rp-secondary)' }}>
+          <div style={{ marginTop: 10, padding: '10px 14px', backgroundColor: '#F9FAFB', borderRadius: 8, fontSize: 13, color: 'var(--rp-body)', lineHeight: 1.6, border: '1px solid #F0F1F3' }}>
             {candidate.description.slice(0, 300)}
           </div>
         )}
+        {!candidate.description && (
+          <div style={{ marginTop: 8, fontSize: 13, color: 'var(--rp-hint)' }}>（无摘要）</div>
+        )}
       </div>
 
-      {/* 2. Review Decision Radio Cards */}
-      <div style={{ marginBottom: 20 }}>
-        <div style={{ fontWeight: 500, fontSize: 13, marginBottom: 8, color: 'var(--rp-title)' }}>审核结论</div>
+      <Divider style={{ margin: '0 0 20px', borderColor: '#F0F1F3' }} />
+
+      {/* ═══ Zone 2: 审核结论 ═══ */}
+      <div style={{ marginBottom: 24 }}>
+        <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 12, color: 'var(--rp-title)' }}>审核结论</div>
         <DecisionRadioCards value={d?.decision} onChange={handleDecisionChange} />
       </div>
 
-      {/* 3. Decision-specific content */}
+      {/* ═══ Zone 3: 动态表单（按结论条件展示） ═══ */}
 
       {/* === confirmed === */}
       {d?.decision === 'confirmed' && (
         <div style={{ marginBottom: 20 }}>
-          <div style={{ padding: '8px 12px', backgroundColor: 'var(--rp-secondary-purple-bg)', borderRadius: 6, marginBottom: 16 }}>
+          <div style={{ padding: '14px 16px', backgroundColor: 'var(--rp-secondary-purple-bg)', borderRadius: 8, marginBottom: 16, border: '1px solid var(--rp-purple-border)' }}>
             <AISuggestedTypeTag type={aiType} />
-            <div style={{ fontSize: 12, color: 'var(--rp-secondary)', marginTop: 4 }}>最终需求类型与 AI 建议类型一致</div>
+            <div style={{ fontSize: 12, color: 'var(--rp-secondary)', marginTop: 6 }}>最终需求类型与 AI 建议类型一致</div>
             {aiType === 'clarification' && (
-              <Alert message="旧数据中 AI 建议类型为「待澄清项」，请使用「修改后确认」选择有效类型。" type="warning" showIcon style={{ marginTop: 8 }} />
+              <Alert message="旧数据中 AI 建议类型为「待澄清项」，请使用「修改后确认」选择有效类型。" type="warning" showIcon style={{ marginTop: 10 }} />
             )}
           </div>
-          <div style={{ fontSize: 12, color: 'var(--rp-secondary)', marginBottom: 16 }}>
-            当前 AI 内容只读。如需修改需求内容或类型，请点击下方按钮。
+          <div style={{ fontSize: 13, color: 'var(--rp-secondary)', marginBottom: 12 }}>
+            当前 AI 内容只读。如需修改需求内容或类型，请点击下方操作。
           </div>
           <Button type="link" size="small" onClick={() => handleDecisionChange('confirmed_after_edit')} style={{ padding: 0 }}>
             修改需求内容或类型
@@ -394,7 +407,8 @@ function CandidateReviewContent({ candidate, decision: d, onDecisionChange, proj
       {/* === confirmed_after_edit === */}
       {d?.decision === 'confirmed_after_edit' && (
         <div style={{ marginBottom: 20 }}>
-          <div style={{ padding: '12px', backgroundColor: '#FAFAFC', borderRadius: 8, marginBottom: 16 }}>
+          {/* AI type reference */}
+          <div style={{ padding: '12px 16px', backgroundColor: '#F9FAFB', borderRadius: 8, marginBottom: 20, border: '1px solid #F0F1F3' }}>
             <AISuggestedTypeTag type={aiType} />
             <div style={{ marginTop: 16 }}>
               <FinalTypeSelect
@@ -405,10 +419,20 @@ function CandidateReviewContent({ candidate, decision: d, onDecisionChange, proj
             </div>
           </div>
 
-          {finalType && (VALID_FINAL_TYPES as readonly string[]).includes(finalType) && (
-            <div style={{ marginBottom: 16, padding: '0 4px' }}>
+          {/* Type-specific edit form */}
+          {finalType && (VALID_FINAL_TYPES as readonly string[]).includes(finalType) ? (
+            <div style={{
+              padding: '16px 16px 4px',
+              backgroundColor: '#FAFAFC',
+              borderRadius: 10,
+              border: '1px solid #EEEDF2',
+              marginBottom: 16,
+            }}>
+              <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 14, color: 'var(--rp-title)' }}>
+                编辑需求内容
+              </div>
               {finalTypeChanged && (
-                <Alert message="最终需求类型已由人工审核调整。" type="info" showIcon style={{ marginBottom: 12 }} />
+                <Alert message="最终需求类型已由人工审核调整。" type="info" showIcon style={{ marginBottom: 14 }} />
               )}
               <RequirementTypeFields
                 finalType={finalType}
@@ -416,18 +440,21 @@ function CandidateReviewContent({ candidate, decision: d, onDecisionChange, proj
                 onFieldChange={(patch) => onDecisionChange({ edited_content: { ...(d.edited_content || {}), ...patch } })}
               />
             </div>
-          )}
-
-          {(!finalType || !(VALID_FINAL_TYPES as readonly string[]).includes(finalType)) && (
-            <Alert message="请选择一个有效的最终需求类型。" type="warning" showIcon style={{ marginBottom: 12 }} />
+          ) : (
+            <Alert message="请选择一个有效的最终需求类型。" type="warning" showIcon style={{ marginBottom: 16 }} />
           )}
         </div>
       )}
 
       {/* === clarification_required === */}
       {d?.decision === 'clarification_required' && (
-        <div style={{ marginBottom: 20 }}>
-          <Form.Item label="待澄清问题" required help="该需求将记入需求登记表，并标记为待澄清。">
+        <div style={{
+          marginBottom: 20, padding: '16px 16px 4px',
+          backgroundColor: '#FFF9F0', borderRadius: 10,
+          border: '1px solid #FEE4C2',
+        }}>
+          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 12, color: 'var(--rp-title)' }}>待澄清问题</div>
+          <Form.Item required help="该需求将记入需求登记表，并标记为待澄清。" style={{ marginBottom: 8 }}>
             <Input.TextArea value={d.clarification_note} onChange={e => onDecisionChange({ clarification_note: e.target.value })} rows={3} placeholder="说明需要澄清的问题…" maxLength={2000} />
           </Form.Item>
         </div>
@@ -435,8 +462,13 @@ function CandidateReviewContent({ candidate, decision: d, onDecisionChange, proj
 
       {/* === rejected === */}
       {d?.decision === 'rejected' && (
-        <div style={{ marginBottom: 20 }}>
-          <Form.Item label="驳回原因" required help="该候选只保留审核记录，不会写入需求登记表。">
+        <div style={{
+          marginBottom: 20, padding: '16px 16px 4px',
+          backgroundColor: '#FFF7F7', borderRadius: 10,
+          border: '1px solid #FEE2E2',
+        }}>
+          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 12, color: 'var(--rp-title)' }}>驳回原因</div>
+          <Form.Item required help="该候选只保留审核记录，不会写入需求登记表。" style={{ marginBottom: 8 }}>
             <Input.TextArea value={d.rejection_reason} onChange={e => onDecisionChange({ rejection_reason: e.target.value })} rows={3} placeholder="说明驳回原因…" maxLength={2000} />
           </Form.Item>
         </div>
@@ -444,32 +476,49 @@ function CandidateReviewContent({ candidate, decision: d, onDecisionChange, proj
 
       {/* 4. Registry Action — only for confirmed / confirmed_after_edit */}
       {d?.decision && (d.decision === 'confirmed' || d.decision === 'confirmed_after_edit') && (
-        <div style={{ marginBottom: 20, padding: '12px', backgroundColor: '#FAFAFC', borderRadius: 8 }}>
-          <div style={{ fontWeight: 500, fontSize: 13, marginBottom: 12, color: 'var(--rp-title)' }}>登记方式</div>
-          <RegistryActionSelect
-            value={d.registry_action}
-            onChange={v => onDecisionChange({ registry_action: v, target_requirement_id: null })}
-          />
-
-          {(d.registry_action === 'update_existing' || d.registry_action === 'no_longer_applicable') && (
-            <TargetRequirementSelect
-              value={d.target_requirement_id}
-              onChange={v => onDecisionChange({ target_requirement_id: v })}
-              options={reqOptions}
-              fieldLabel={d.registry_action === 'update_existing' ? '需要更新的正式需求' : '需要标记为不再适用的正式需求'}
-              placeholder={d.registry_action === 'update_existing' ? '搜索并选择要更新的需求…' : '搜索并选择要标记的需求…'}
+        <>
+          <Divider style={{ margin: '0 0 16px', borderColor: '#F0F1F3' }} />
+          <div style={{
+            padding: '16px',
+            backgroundColor: '#FAFAFC',
+            borderRadius: 10,
+            border: '1px solid #EEEDF2',
+            marginBottom: 16,
+          }}>
+            <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 12, color: 'var(--rp-title)' }}>登记方式</div>
+            <RegistryActionSelect
+              value={d.registry_action}
+              onChange={v => onDecisionChange({ registry_action: v, target_requirement_id: null })}
             />
-          )}
 
-          {d.registry_action === 'no_longer_applicable' && (
-            <Alert message="不会删除历史需求，系统将创建新的需求版本记录。" type="info" showIcon style={{ marginTop: 12 }} />
-          )}
-        </div>
+            {(d.registry_action === 'update_existing' || d.registry_action === 'no_longer_applicable') && (
+              <TargetRequirementSelect
+                value={d.target_requirement_id}
+                onChange={v => onDecisionChange({ target_requirement_id: v })}
+                options={reqOptions}
+                fieldLabel={d.registry_action === 'update_existing' ? '需要更新的正式需求' : '需要标记为不再适用的正式需求'}
+                placeholder={d.registry_action === 'update_existing' ? '搜索并选择要更新的需求…' : '搜索并选择要标记的需求…'}
+              />
+            )}
+
+            {d.registry_action === 'no_longer_applicable' && (
+              <Alert message="不会删除历史需求，系统将创建新的需求版本记录。" type="info" showIcon style={{ marginTop: 12 }} />
+            )}
+          </div>
+        </>
       )}
 
       {/* No decision yet */}
       {!d?.decision && (
-        <div style={{ padding: '12px 0', color: 'var(--rp-secondary)', fontSize: 12 }}>
+        <div style={{
+          padding: '16px',
+          backgroundColor: '#FAFAFC',
+          borderRadius: 10,
+          border: '1px dashed var(--rp-purple-border)',
+          textAlign: 'center',
+          color: 'var(--rp-secondary)',
+          fontSize: 13,
+        }}>
           请选择审核结论。AI 建议需求类型：{aiType === 'clarification' ? '待澄清项（历史数据）' : label.requirementType(aiType)}
         </div>
       )}

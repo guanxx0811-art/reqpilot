@@ -32,29 +32,36 @@ interface DecisionRadioCardsProps {
 export function DecisionRadioCards({ value, onChange }: DecisionRadioCardsProps) {
   return (
     <Radio.Group value={value || undefined} onChange={e => onChange(e.target.value)} style={{ width: '100%' }}>
-      <Row gutter={[12, 12]}>
+      <Row gutter={[14, 14]}>
         {DECISION_OPTIONS.map(opt => {
           const selected = value === opt.value;
           return (
             <Col xs={24} sm={12} key={opt.value}>
               <label
                 style={{
-                  display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px 14px',
-                  border: `1.5px solid ${selected ? 'var(--rp-brand)' : 'var(--rp-normal-border)'}`,
-                  borderRadius: 8, cursor: 'pointer', width: '100%',
+                  display: 'flex', alignItems: 'flex-start', gap: 12, padding: '14px 16px',
+                  border: selected ? '2px solid var(--rp-brand)' : '1.5px solid var(--rp-normal-border)',
+                  borderRadius: 10, cursor: 'pointer', width: '100%',
                   backgroundColor: selected ? 'var(--rp-secondary-purple-bg)' : '#FFFFFF',
-                  transition: 'border-color 0.2s, background-color 0.2s',
+                  boxShadow: selected ? '0 2px 8px rgba(127, 86, 217, 0.10)' : 'none',
+                  transition: 'border-color 0.2s, background-color 0.2s, box-shadow 0.2s',
                   margin: 0,
                 }}
-                onMouseEnter={e => { if (!selected) (e.currentTarget as HTMLElement).style.borderColor = 'var(--rp-purple-border)'; }}
-                onMouseLeave={e => { if (!selected) (e.currentTarget as HTMLElement).style.borderColor = 'var(--rp-normal-border)'; }}
+                onMouseEnter={e => {
+                  const el = e.currentTarget as HTMLElement;
+                  if (!selected) { el.style.borderColor = 'var(--rp-purple-border)'; el.style.backgroundColor = '#FCFAFF'; }
+                }}
+                onMouseLeave={e => {
+                  const el = e.currentTarget as HTMLElement;
+                  if (!selected) { el.style.borderColor = 'var(--rp-normal-border)'; el.style.backgroundColor = '#FFFFFF'; }
+                }}
               >
-                <Radio value={opt.value} style={{ marginTop: 1, flexShrink: 0 }} />
+                <Radio value={opt.value} style={{ marginTop: 2, flexShrink: 0 }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--rp-title)', marginBottom: 2 }}>
+                  <div style={{ fontWeight: 600, fontSize: 14, color: selected ? 'var(--rp-brand)' : 'var(--rp-title)', marginBottom: 4, transition: 'color 0.2s' }}>
                     {opt.title}
                   </div>
-                  <div style={{ fontSize: 12, color: 'var(--rp-secondary)', lineHeight: 1.5 }}>
+                  <div style={{ fontSize: 12, color: 'var(--rp-secondary)', lineHeight: 1.6 }}>
                     {opt.description}
                   </div>
                 </div>
