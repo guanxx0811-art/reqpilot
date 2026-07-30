@@ -329,6 +329,9 @@ class WorkOrderRegistrationService:
                 else RequirementStatus.CONFIRMED
             )
 
+            # ── 保存当前版本 ID（append_version 前）──
+            old_current_version = uow.requirements.get_current_version(project_id, target_id)
+
             new_version = RequirementVersion(
                 project_id=project_id,
                 requirement_id=target_id,
@@ -348,11 +351,11 @@ class WorkOrderRegistrationService:
             )
             appended = uow.requirements.append_version(new_version)
 
-            # 复制旧版本 Evidence
-            all_versions = uow.requirements.list_versions(project_id, target_id)
-            if len(all_versions) >= 2:
-                old_version = all_versions[1]  # all_versions[0] is the new one
-                old_links = uow.evidence.list_for_requirement_version(project_id, old_version.id)
+            # ── 从明确获取的旧版本复制 Evidence ──
+            if old_current_version is not None:
+                old_links = uow.evidence.list_for_requirement_version(
+                    project_id, old_current_version.id
+                )
                 if old_links:
                     new_links = [
                         RequirementVersionEvidence(
@@ -365,8 +368,11 @@ class WorkOrderRegistrationService:
                     ]
                     uow.evidence.link_to_requirement_version(project_id, appended.id, new_links)
 
-            # 标记目标 Requirement 状态（append_version 已更新 current_version）
+            # 标记目标 Requirement 状态
+            # 注意：append_version 已将 current_version 更新为 new_version.version_number，
+            # 必须同步内存中的 target 对象，否则后续 update 会写回旧值
             object.__setattr__(target, "status", target_status)
+            object.__setattr__(target, "current_version", appended.version_number)
             uow.requirements.update(target)
 
             # 标记 AI 候选
@@ -404,7 +410,8 @@ class WorkOrderRegistrationService:
                     description=(f"工作单 {dec.work_order_id} 审核决定：本版本不再适用。"),
                     risk_level=RiskLevel.LOW,
                 )
-                uow.requirements.append_version(no_longer_version)
+                appended_nla = uow.requirements.append_version(no_longer_version)
+                object.__setattr__(target, "current_version", appended_nla.version_number)
 
             object.__setattr__(target, "status", RequirementStatus.SUPERSEDED)
             uow.requirements.update(target)

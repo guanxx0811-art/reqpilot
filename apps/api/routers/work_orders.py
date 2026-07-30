@@ -48,6 +48,7 @@ from reqpilot.application.services.work_order_review_service import (
 )
 from reqpilot.application.services.work_order_service import WorkOrderService
 from reqpilot.domain.errors import ConflictError, NotFoundError, ValidationError
+from reqpilot.domain.work_orders.edited_content_snapshot import EditedContentSnapshot
 from reqpilot.domain.work_orders.entity import WorkOrder
 
 router = APIRouter(prefix="/projects/{project_id}/work-orders", tags=["work_orders"])
@@ -477,30 +478,8 @@ def get_review_detail(
             current_review_run_id=str(detail["current_review_run_id"])
             if detail.get("current_review_run_id")
             else None,
-            ai_candidates=[  # type: ignore[misc]
-                {
-                    "requirement_id": c["requirement_id"],
-                    "origin_key": c["origin_key"],
-                    "status": c["status"],
-                    "title": c["title"],
-                    "description": c.get("description"),
-                    "requirement_type": c["requirement_type"],
-                }
-                for c in detail.get("ai_candidates", [])
-            ],
-            saved_decisions=[  # type: ignore[misc]
-                {
-                    "requirement_id": d["requirement_id"],
-                    "decision": d["decision"],
-                    "registry_action": d.get("registry_action"),
-                    "target_requirement_id": d.get("target_requirement_id"),
-                    "clarification_note": d.get("clarification_note"),
-                    "rejection_reason": d.get("rejection_reason"),
-                    "comment": d.get("comment"),
-                    "decided_at": d.get("decided_at"),
-                }
-                for d in detail.get("saved_decisions", [])
-            ],
+            ai_candidates=detail.get("ai_candidates", []),  # type: ignore[arg-type]
+            saved_decisions=detail.get("saved_decisions", []),  # type: ignore[arg-type]
         )
     except NotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
@@ -524,7 +503,11 @@ def save_review_decisions(
             ReviewDecisionInput(
                 requirement_id=e.requirement_id,
                 decision=e.decision,
-                edited_content=e.edited_content,
+                edited_content_snapshot=(
+                    EditedContentSnapshot.model_validate(e.edited_content)
+                    if e.edited_content
+                    else None
+                ),
                 clarification_note=e.clarification_note,
                 rejection_reason=e.rejection_reason,
                 registry_action=e.registry_action,
@@ -551,6 +534,8 @@ def save_review_decisions(
     except ConflictError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
 
@@ -621,6 +606,8 @@ def retry_registration(
     except ConflictError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
 

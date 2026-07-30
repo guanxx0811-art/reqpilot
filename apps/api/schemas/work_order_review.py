@@ -22,7 +22,7 @@ class ReviewDecisionEntry(BaseModel):
 
     requirement_id: UUID
     decision: str = Field(min_length=1, max_length=32)
-    edited_content: dict[str, object] | None = None
+    edited_content: dict | None = None
     clarification_note: str | None = Field(None, max_length=2000)
     rejection_reason: str | None = Field(None, max_length=2000)
     registry_action: str | None = Field(None, max_length=32)
@@ -81,12 +81,13 @@ class SavedDecisionItem(BaseModel):
 
     requirement_id: str
     decision: str
-    registry_action: str | None
-    target_requirement_id: str | None
-    clarification_note: str | None
-    rejection_reason: str | None
-    comment: str | None
-    decided_at: str | None
+    registry_action: str | None = None
+    target_requirement_id: str | None = None
+    clarification_note: str | None = None
+    rejection_reason: str | None = None
+    comment: str | None = None
+    edited_content: dict | None = None
+    decided_at: str | None = None
 
 
 class AICandidateItem(BaseModel):
