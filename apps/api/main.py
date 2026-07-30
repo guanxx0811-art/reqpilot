@@ -13,6 +13,7 @@ from apps.api.routers import (
     requirements,
     retrieval,
     reviews,
+    work_orders,
 )
 
 app = FastAPI(title="ReqPilot API", version="0.0.0")
@@ -28,6 +29,7 @@ app.include_router(ingestion.router)
 app.include_router(retrieval.router)
 app.include_router(reviews.review_run_list_router)
 app.include_router(reviews.router)
+app.include_router(work_orders.router)
 app.include_router(requirements.router)
 app.include_router(evaluations.router)
 

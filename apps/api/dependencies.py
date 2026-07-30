@@ -46,6 +46,9 @@ from reqpilot.infrastructure.database.repositories.document_version_repository i
 from reqpilot.infrastructure.database.repositories.project_repository import (
     SqlAlchemyProjectRepository,
 )
+from reqpilot.infrastructure.database.repositories.work_order_repository import (
+    SqlAlchemyWorkOrderRepository,
+)
 from reqpilot.infrastructure.database.session import get_db, get_default_factory
 from reqpilot.infrastructure.database.unit_of_work import SqlAlchemyUnitOfWork
 from reqpilot.infrastructure.embedding.http_embedding_gateway import HttpEmbeddingGateway
@@ -443,3 +446,21 @@ def get_requirement_read_service(session: SessionDep) -> Any:
         decision_repo=SqlAlchemyAnalysisDecisionRepository(session),
         action_item_repo=SqlAlchemyActionItemRepository(session),
     )
+
+
+# ------------------------------------------------------------------ #
+# Phase 10A：WorkOrder Service
+# ------------------------------------------------------------------ #
+
+
+def get_work_order_repository(session: SessionDep) -> SqlAlchemyWorkOrderRepository:
+    return SqlAlchemyWorkOrderRepository(session)
+
+
+def get_work_order_service(
+    wo_repo: Annotated[SqlAlchemyWorkOrderRepository, Depends(get_work_order_repository)],
+    project_repo: Annotated[ProjectRepository, Depends(get_project_repository)],
+) -> Any:
+    from reqpilot.application.services.work_order_service import WorkOrderService
+
+    return WorkOrderService(wo_repo, project_repo)
