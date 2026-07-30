@@ -66,6 +66,16 @@ class SourceDocumentVersion(BaseModel):
     filename: str | None
 
 
+class EvidenceItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    evidence_id: str
+    document_id: str
+    document_version_id: str
+    text_snippet: str
+    reference: str
+    relation: str
+
+
 class RequirementResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -82,6 +92,7 @@ class RequirementResult(BaseModel):
     risk_level: str
     confidence: float | None
     status: str
+    evidence: list[EvidenceItem] = []
 
 
 class AIReviewDetailResponse(BaseModel):

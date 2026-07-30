@@ -417,9 +417,10 @@ def _handle_submit_ai_review(api: ReqPilotApiClient, wo: WorkOrderInfo) -> None:
     try:
         result = api.start_ai_review(UUID(str(wo.project_id)), UUID(str(wo.id)))
         st.success(
-            f"✅ AI 评审已启动！\n"
+            f"✅ AI 评审已入队！\n"
             f"ReviewRun: {str(result.review_run_id)[:8]}...\n"
-            f"提取了 {result.requirements_count} 条候选需求"
+            f"状态: {result.review_run_status}\n"
+            f"Worker 将异步执行评审，请稍后刷新页面查看结果。"
         )
         st.session_state["_wo_detail_target"] = str(wo.id)
         st.rerun()
@@ -460,6 +461,19 @@ def _render_ai_review(api: ReqPilotApiClient, wo: WorkOrderInfo) -> None:
     # 显示当前 ReviewRun 状态
     st.markdown("#### 当前 AI 评审")
     _render_review_card(current_review, is_current=True)
+
+    # 排队中 / 运行中：显示等待状态
+    if current_review.status in ("pending", "running"):
+        st.info(f"⏳ AI 评审{_status_label(current_review.status)}，请稍后刷新页面查看结果。")
+        if st.button("🔄 刷新状态", key=f"refresh_wo_{wo.id}"):
+            st.rerun()
+        # Still show historical reviews if any
+        other_reviews = [r for r in reviews if r.review_run_id != current_review.review_run_id]
+        if other_reviews:
+            with st.expander(f"📜 历史 AI 评审（{len(other_reviews)} 次）", expanded=False):
+                for r in other_reviews:
+                    _render_review_card(r, is_current=False)
+        return
 
     # 显示 AI 结果
     try:
@@ -589,6 +603,21 @@ def _render_requirement_display(req: dict[str, object]) -> None:
     st.caption(f"风险等级: **{req.get('risk_level', '')}**")
     if req.get("confidence") is not None:
         st.caption(f"置信度: {req['confidence']:.0%}")
+
+    # Evidence / 来源
+    evidence = req.get("evidence")
+    if isinstance(evidence, list) and evidence:
+        with st.expander("📎 来源引用", expanded=False):
+            for ev in evidence:
+                ev_dict = ev if isinstance(ev, dict) else {}
+                st.caption(
+                    f"📄 Doc {str(ev_dict.get('document_version_id', ''))[:8]}..."
+                    f"  |  {ev_dict.get('reference', '')}"
+                )
+                if ev_dict.get("text_snippet"):
+                    st.caption(f"> {ev_dict['text_snippet']}")
+    else:
+        st.caption("📎 来源: *无文档来源，仅基于原始需求*")
 
 
 def _render_requirement_editor(

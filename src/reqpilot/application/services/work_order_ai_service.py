@@ -261,21 +261,12 @@ class WorkOrderAIService:
             uow.commit()
             return result
 
-    # ── 提交并开始 AI 评审 ──
+    # ── 提交并开始 AI 评审（入队）──
 
     def start_ai_review(self, project_id: UUID, work_order_id: UUID) -> StartAIReviewResult:
-        """创建 ReviewRun + ReviewRunSource + WorkflowExecution + fake 执行。
+        """创建 ReviewRun + ReviewRunSource + WorkflowExecution，入队等待 worker 执行。
 
-        步骤：
-        1. 校验工作单处于 document_preparation
-        2. 校验没有运行中的 ReviewRun
-        3. 保存当前输入
-        4. 为每个关联 DocumentVersion 创建 ReviewRunSource
-        5. 创建 ReviewRun
-        6. 创建 WorkflowExecution
-        7. 设置 WorkOrder.current_review_run_id
-        8. 推进阶段和状态
-        9. Fake 执行：直接写入需求数据
+        API 只负责入队。实际执行由 worker 异步完成。
         """
         uow = self._uow_factory()
         with uow:
@@ -283,7 +274,7 @@ class WorkOrderAIService:
             if wo is None:
                 raise NotFoundError(f"WorkOrder {work_order_id} 不存在")
 
-            # 1. 校验阶段：允许从文档准备或 AI 评审阶段提交
+            # 1. 校验阶段
             if wo.phase not in (
                 WorkOrderPhase.DOCUMENT_PREPARATION,
                 WorkOrderPhase.AI_REVIEW,
@@ -299,7 +290,7 @@ class WorkOrderAIService:
             # 3. 获取关联的文档版本
             doc_entries = uow.work_orders.get_document_version_ids(project_id, work_order_id)
 
-            # 4. 创建 ReviewRun
+            # 4. 创建 ReviewRun（PENDING）
             review_run_id = uuid4()
             review_run = ReviewRun.for_create(
                 project_id=project_id,
@@ -308,7 +299,7 @@ class WorkOrderAIService:
             )
             object.__setattr__(review_run, "id", review_run_id)
 
-            # 5. 创建 ReviewRunSource（从关联文档版本）
+            # 5. 创建 ReviewRunSource
             sources: list[ReviewRunSource] = []
             for i, (doc_id, dv_id) in enumerate(doc_entries):
                 sources.append(
@@ -323,7 +314,7 @@ class WorkOrderAIService:
 
             uow.review_runs.create(review_run, sources)
 
-            # 6. 创建 WorkflowExecution
+            # 6. 创建 WorkflowExecution（QUEUED）
             we_id = uuid4()
             we = ReviewWorkflowExecution(
                 project_id=project_id,
@@ -334,42 +325,10 @@ class WorkOrderAIService:
             )
             uow.workflow_executions.enqueue(we)
 
-            # 7. Fake 执行：直接推进状态 + 写入 fake 需求
-            token = uuid4()
-            started_at = datetime.now(UTC)
-            # Claim ReviewRun PENDING → RUNNING
-            _ = uow.review_runs.claim_for_execution(
-                project_id,
-                review_run_id,
-                token,
-                started_at - td(minutes=5),
-            )
-            # Claim WorkflowExecution QUEUED → RUNNING
-            _ = uow.workflow_executions.claim_queued(
-                project_id=project_id,
-                execution_id=we_id,
-                processing_token=token,
-                worker_id="fake-worker-10a2",
-                started_at=started_at,
-            )
-
-            # 写入 fake 需求
-            req_count = self._write_fake_requirements(uow, project_id, review_run_id)
-
-            # Complete ReviewRun RUNNING → COMPLETED
-            uow.review_runs.complete(project_id, review_run_id, token)
-            # Complete WorkflowExecution RUNNING → COMPLETED
-            uow.workflow_executions.complete_running(
-                project_id=project_id,
-                execution_id=we_id,
-                processing_token=token,
-                completed_at=datetime.now(UTC),
-            )
-
-            # 8. 更新工作单（保持当前阶段，仅更新 status 和 current_review_run_id）
+            # 7. 推进工作单阶段和状态
             if wo.phase is WorkOrderPhase.DOCUMENT_PREPARATION:
                 object.__setattr__(wo, "phase", WorkOrderPhase.AI_REVIEW)
-            object.__setattr__(wo, "status", WorkOrderStatus.AI_REVIEW_PENDING_CONFIRMATION)
+            object.__setattr__(wo, "status", WorkOrderStatus.AI_REVIEW_QUEUED)
             object.__setattr__(wo, "current_review_run_id", review_run_id)
             uow.work_orders.update(wo)
 
@@ -378,8 +337,80 @@ class WorkOrderAIService:
         return StartAIReviewResult(
             review_run_id=review_run_id,
             workflow_execution_id=we_id,
+            review_run_status=ReviewRunStatus.PENDING.value,
+            workflow_status=WorkflowExecutionStatus.QUEUED.value,
+            requirements_count=0,
+        )
+
+    # ── Worker 执行入口 ──
+
+    def execute_pending_work_order_review(self) -> StartAIReviewResult | None:
+        """Worker 入口：从 queue 中 claim 一个 QUEUED 的 work order review 并执行。
+
+        使用现有 durable queue 的 claim 机制（SELECT FOR UPDATE SKIP LOCKED）。
+        返回 None 表示当前无待执行任务。
+        """
+        uow = self._uow_factory()
+        with uow:
+            # 从现有 queue 中选择一个 QUEUED execution
+            execution = uow.workflow_executions.select_next_queued_for_update()
+            if execution is None:
+                uow.commit()
+                return None
+
+            pid = execution.project_id
+            rid = execution.review_run_id
+            wid = execution.id
+
+            # 验证 ReviewRun 属于 work order
+            review_run = uow.review_runs.get_by_id(pid, rid)
+            if review_run is None or review_run.work_order_id is None:
+                uow.commit()
+                return None
+
+            wo_id = review_run.work_order_id
+
+            # Claim ReviewRun PENDING → RUNNING
+            token = uuid4()
+            stale_before = datetime.now(UTC) - td(minutes=5)
+            uow.review_runs.claim_for_execution(pid, rid, token, stale_before)
+
+            # Claim WorkflowExecution QUEUED → RUNNING
+            uow.workflow_executions.claim_queued(
+                project_id=pid,
+                execution_id=wid,
+                processing_token=token,
+                worker_id="fake-wo-worker",
+                started_at=datetime.now(UTC),
+            )
+
+            # 写入 fake 需求
+            req_count = self._write_fake_requirements(uow, pid, rid)
+
+            # Complete ReviewRun RUNNING → COMPLETED
+            uow.review_runs.complete(pid, rid, token)
+
+            # Complete WorkflowExecution RUNNING → COMPLETED
+            uow.workflow_executions.complete_running(
+                project_id=pid,
+                execution_id=wid,
+                processing_token=token,
+                completed_at=datetime.now(UTC),
+            )
+
+            # 更新 WorkOrder 状态
+            wo = uow.work_orders.get_by_id(pid, wo_id)
+            if wo is not None:
+                object.__setattr__(wo, "status", WorkOrderStatus.AI_REVIEW_PENDING_CONFIRMATION)
+                uow.work_orders.update(wo)
+
+            uow.commit()
+
+        return StartAIReviewResult(
+            review_run_id=rid,
+            workflow_execution_id=wid,
             review_run_status=ReviewRunStatus.COMPLETED.value,
-            workflow_status="completed",
+            workflow_status=WorkflowExecutionStatus.COMPLETED.value,
             requirements_count=req_count,
         )
 
@@ -442,7 +473,9 @@ class WorkOrderAIService:
             sources = uow.review_runs.list_sources(project_id, review_run_id)
             doc_versions: list[dict[str, object]] = []
             for src in sources:
-                version = self._version_repo.get_by_id(project_id, src.document_version_id)
+                version = self._version_repo.get_by_id(
+                    project_id, src.document_id, src.document_version_id
+                )
                 doc_versions.append(
                     {
                         "document_id": str(src.document_id),
@@ -459,6 +492,28 @@ class WorkOrderAIService:
                 if r.created_by_review_run_id != review_run_id:
                     continue
                 current_v = uow.requirements.get_current_version(project_id, r.id)
+                # 获取 Evidence
+                evidence_info: list[dict[str, object]] = []
+                has_sources = len(uow.review_runs.list_sources(project_id, review_run_id)) > 0
+                if current_v and has_sources:
+                    try:
+                        ev_links = uow.evidence.list_for_requirement_version(
+                            project_id, current_v.id
+                        )
+                        for ev, relation in ev_links:
+                            evidence_info.append(
+                                {
+                                    "evidence_id": str(ev.id),
+                                    "document_id": str(ev.document_id),
+                                    "document_version_id": str(ev.document_version_id),
+                                    "text_snippet": ev.text_snapshot,
+                                    "reference": ev.reference_snapshot,
+                                    "relation": relation.value,
+                                }
+                            )
+                    except Exception:
+                        pass
+
                 requirements.append(
                     {
                         "requirement_id": str(r.id),
@@ -476,6 +531,7 @@ class WorkOrderAIService:
                         "risk_level": (current_v.risk_level.value if current_v else ""),
                         "confidence": current_v.confidence if current_v else None,
                         "status": r.status.value,
+                        "evidence": evidence_info,
                     }
                 )
 
@@ -555,7 +611,31 @@ class WorkOrderAIService:
                     if req_data.get("confidence") is not None
                     else current_v.confidence,
                 )
-                uow.requirements.append_version(updated_version)
+                new_version = uow.requirements.append_version(updated_version)
+
+                # 复制旧版本的 Evidence 链接到新版本
+                try:
+                    existing_links = uow.evidence.list_for_requirement_version(
+                        project_id, current_v.id
+                    )
+                    if existing_links:
+                        new_links = [
+                            __import__(
+                                "reqpilot.domain.evidence.entity",
+                                fromlist=["RequirementVersionEvidence"],
+                            ).RequirementVersionEvidence(
+                                project_id=project_id,
+                                requirement_version_id=new_version.id,
+                                evidence_id=ev.id,
+                                relation=relation,
+                            )
+                            for ev, relation in existing_links
+                        ]
+                        uow.evidence.link_to_requirement_version(
+                            project_id, new_version.id, new_links
+                        )
+                except Exception:
+                    pass  # evidence copy 失败不阻塞编辑
 
             uow.commit()
 
@@ -643,7 +723,17 @@ class WorkOrderAIService:
     def _write_fake_requirements(
         self, uow: UnitOfWork, project_id: UUID, review_run_id: UUID
     ) -> int:
-        """写入 fake 需求数据到数据库。"""
+        """写入 fake 需求数据到数据库，含 Evidence。
+
+        如果有关联文档版本：为每条需求创建 Evidence 记录并链接。
+        如果没有关联文档：不创建 Evidence，API 侧显示\"无文档来源\"。
+        """
+        # 获取关联的文档版本
+        sources = uow.review_runs.list_sources(project_id, review_run_id)
+        has_documents = len(sources) > 0
+
+        version_ids: list[UUID] = []
+
         for i, data in enumerate(_FAKE_REQUIREMENTS):
             req_id = uuid4()
             origin_key = f"WO_FAKE_R{i + 1:03d}"
@@ -653,13 +743,14 @@ class WorkOrderAIService:
                 id=req_id,
                 created_by_review_run_id=review_run_id,
             )
+            version_id = uuid4()
             version = RequirementVersion(
                 project_id=project_id,
                 requirement_id=req_id,
                 version_number=1,
                 title=data["title"],
                 requirement_type=data["requirement_type"],
-                id=uuid4(),
+                id=version_id,
                 review_run_id=review_run_id,
                 description=data["description"],
                 user_role=data.get("user_role"),
@@ -671,5 +762,53 @@ class WorkOrderAIService:
                 confidence=data.get("confidence"),
             )
             uow.requirements.create_with_initial_version(requirement, version)
+            version_ids.append(version_id)
+
+        # 如果有文档，为每条需求创建 Evidence
+        if has_documents:
+            self._write_fake_evidence(uow, project_id, review_run_id, sources, version_ids)
 
         return len(_FAKE_REQUIREMENTS)
+
+    @staticmethod
+    def _write_fake_evidence(
+        uow: UnitOfWork,
+        project_id: UUID,
+        review_run_id: UUID,
+        sources: list[ReviewRunSource],
+        version_ids: list[UUID],
+    ) -> None:
+        """为每条 fake 需求创建 Evidence 并链接。"""
+        from reqpilot.domain.enums import EvidenceRelation
+        from reqpilot.domain.evidence.entity import Evidence, RequirementVersionEvidence
+
+        evidence_records: list[Evidence] = []
+        for i in range(len(version_ids)):
+            version_id = version_ids[i]
+            # 轮转使用关联文档版本
+            src = sources[i % len(sources)]
+            ev = Evidence(
+                project_id=project_id,
+                review_run_id=review_run_id,
+                document_id=src.document_id,
+                document_version_id=src.document_version_id,
+                chunk_id=uuid4(),
+                chunk_index=i,
+                text_snapshot=_FAKE_EVIDENCE_TEXTS[i % len(_FAKE_EVIDENCE_TEXTS)],
+                reference_snapshot=f"E{i + 1}",
+                source_type="fake_work_order",
+            )
+            evidence_records.append(ev)
+
+        created = uow.evidence.create_many(evidence_records)
+
+        # 链接到 RequirementVersion
+        for i in range(len(version_ids)):
+            version_id = version_ids[i]
+            link = RequirementVersionEvidence(
+                project_id=project_id,
+                requirement_version_id=version_id,
+                evidence_id=created[i].id,
+                relation=EvidenceRelation.SUPPORTS,
+            )
+            uow.evidence.link_to_requirement_version(project_id, version_id, [link])

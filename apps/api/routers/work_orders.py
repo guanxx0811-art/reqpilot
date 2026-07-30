@@ -18,6 +18,7 @@ from apps.api.schemas.work_order_ai import (
     AIReviewListItem,
     DocumentPreparationUpdate,
     DocumentVersionSimpleInfo,
+    EvidenceItem,
     RequirementResult,
     SourceDocumentVersion,
     StartAIReviewResponse,
@@ -331,6 +332,17 @@ def get_ai_review_detail(
                     risk_level=str(r["risk_level"]),
                     confidence=float(r["confidence"]) if r.get("confidence") is not None else None,  # type: ignore[arg-type]
                     status=str(r["status"]),
+                    evidence=[
+                        EvidenceItem(  # type: ignore[call-overload]
+                            evidence_id=str(ev["evidence_id"]),
+                            document_id=str(ev["document_id"]),
+                            document_version_id=str(ev["document_version_id"]),
+                            text_snippet=str(ev["text_snippet"]),
+                            reference=str(ev["reference"]),
+                            relation=str(ev["relation"]),
+                        )
+                        for ev in (r.get("evidence") if isinstance(r.get("evidence"), list) else [])
+                    ],
                 )
                 for r in detail.requirements
             ],
