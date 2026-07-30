@@ -1,4 +1,4 @@
-"""需求工作单列表——按版本族分组展示。"""
+"""需求工作单列表——按版本族分组展示（紧凑布局）。"""
 
 from __future__ import annotations
 
@@ -20,8 +20,6 @@ from apps.web.ui_components import render_page_header, render_status_badge
 
 _API_CLIENT_KEY = "_reqpilot_api_client"
 _CURRENT_PROJECT_ID_KEY = "current_project_id"
-
-WO_LIST_CACHE = "_wo_family_groups"
 
 
 def _get_client() -> ReqPilotApiClient:
@@ -67,7 +65,7 @@ def _phase_label(phase: str) -> str:
         "document_preparation": "文档准备",
         "ai_review": "AI 需求评审",
         "human_review": "人工审核",
-        "requirement_registration": "需求登记",
+        "requirement_registration": "记入需求登记表",
     }
     return labels.get(phase, phase)
 
@@ -80,8 +78,8 @@ def _status_label(status: str) -> str:
         "ai_review_pending_confirmation": "AI 评审结果待确认",
         "awaiting_human_review": "待人工审核",
         "human_review_in_progress": "人工审核中",
-        "registration_in_progress": "需求登记中",
-        "registration_failed": "需求登记失败",
+        "registration_in_progress": "正在记入需求登记表",
+        "registration_failed": "记入需求登记表失败",
         "completed": "已完成",
         "cancelling": "取消中",
         "cancelled": "已作废",
@@ -125,52 +123,45 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         return
 
     # ── 按版本族分组展示 ──
-    for group in families:
+    for idx, group in enumerate(families):
         with st.container(border=True):
-            col_main, col_act = st.columns([8, 2])
-
-            with col_main:
-                # 族名称
+            # ── 第一行：名称 + 状态 Badge ──
+            col_name, col_status = st.columns([7, 3])
+            with col_name:
                 st.markdown(
                     f"<span style='font-weight:600;font-size:16px;color:{TITLE_COLOR};'>"
                     f"{group.name}</span>",
                     unsafe_allow_html=True,
                 )
+            with col_status:
+                render_status_badge(group.status, label_override=_status_label(group.status))
 
-                # 元信息行
-                current_eff = (
-                    f"当前有效版本：V{group.current_effective_version}"
-                    if group.current_effective_version
-                    else "当前有效版本：—"
-                )
-                meta_parts = [
-                    f"最新工作流版本：V{group.latest_workflow_version}",
-                    current_eff,
-                    f"用户业务版本：{group.user_business_version or '未提供'}",
-                    f"当前阶段：{_phase_label(group.phase)}",
-                ]
-                st.markdown(
-                    f"<p style='color:{SECONDARY_TEXT};font-size:13px;margin:4px 0;'>"
-                    f"{'　|　'.join(meta_parts)}</p>",
-                    unsafe_allow_html=True,
-                )
+            # ── 第二行：元信息（紧凑）──
+            current_eff = (
+                f"V{group.current_effective_version}" if group.current_effective_version else "—"
+            )
+            st.markdown(
+                f"<p style='color:{SECONDARY_TEXT};font-size:13px;margin:4px 0;'>"
+                f"当前有效版本：{current_eff}"
+                f"　·　用户业务版本：{group.user_business_version or '未提供'}"
+                f"　·　当前阶段：{_phase_label(group.phase)}"
+                f"　·　更新时间：{_fmt_ts(group.updated_at)}"
+                f"</p>",
+                unsafe_allow_html=True,
+            )
 
-                # 状态 badge + 时间
-                render_status_badge(group.status)
-                st.caption(f"最后更新：{_fmt_ts(group.updated_at)}")
-
+            # ── 第三行：操作 ──
+            latest_version = group.versions[0] if group.versions else None
+            col_act, col_hist = st.columns([2, 8])
             with col_act:
-                # 继续处理按钮（跳转到最新版本详情）
-                latest_version = group.versions[0] if group.versions else None
                 if latest_version:
                     st.session_state["_wo_detail_target"] = str(latest_version.id)
                     btn_key = f"cont_{group.family_id}"
                     if st.button("继续处理", key=btn_key, use_container_width=True):
                         st.switch_page("pages/work_order_detail.py")
-
-                # 展开历史
+            with col_hist:
                 if len(group.versions) > 1:
-                    with st.expander(f"查看历史版本（{len(group.versions) - 1}）"):
+                    with st.expander(f"查看历史版本（{len(group.versions) - 1}）", expanded=False):
                         for v in group.versions[1:]:
                             st.markdown(
                                 f"**V{v.workflow_version}** — {_status_label(v.status)} — "
@@ -180,7 +171,8 @@ def run(client: ReqPilotApiClient | None = None) -> None:
                             if st.button("查看", key=f"hist_{v.id}"):
                                 st.switch_page("pages/work_order_detail.py")
 
-        st.divider()
+        if idx < len(families) - 1:
+            st.divider()
 
 
 if __name__ == "__main__":

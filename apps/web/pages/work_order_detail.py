@@ -1,4 +1,12 @@
-"""工作单详情——Phase 10A-2 文档准备 + AI 评审阶段。"""
+"""工作单详情——Phase 10A-2 文档准备 + AI 评审阶段。
+
+布局：
+- 紧凑 Header（名称、状态 Badge、版本、时间）
+- 四阶段步骤条
+- 已完成阶段：默认折叠、可展开、只读
+- 当前阶段：默认展开
+- AI 结果卡片：单层、字段标签加粗、Badge 化类型/风险/置信度
+"""
 
 from __future__ import annotations
 
@@ -16,10 +24,42 @@ from apps.web.api_client import (
 from apps.web.components.loading_states import show_connection_error, show_empty
 from apps.web.layout import render_project_header_card
 from apps.web.pages.project_workspace import safe_parse_uuid
-from apps.web.theme import TITLE_COLOR
+from apps.web.theme import (
+    BODY_COLOR,
+    BRAND_PURPLE,
+    HINT_TEXT,
+    SECONDARY_TEXT,
+    STATUS_FAILED,
+    STATUS_PENDING,
+    STATUS_SUCCESS,
+    TITLE_COLOR,
+)
+from apps.web.ui_components import render_status_badge
 
 _API_CLIENT_KEY = "_reqpilot_api_client"
 _CURRENT_PROJECT_ID_KEY = "current_project_id"
+
+# ── 阶段定义 ──
+
+_PHASE_KEYS = [
+    "document_preparation",
+    "ai_review",
+    "human_review",
+    "requirement_registration",
+]
+
+_PHASE_LABELS = {
+    "document_preparation": "文档准备",
+    "ai_review": "AI 需求评审",
+    "human_review": "人工审核",
+    "requirement_registration": "记入需求登记表",
+}
+
+_UNLOCK_HINTS = {
+    "ai_review": "请先完成文档准备并提交 AI 评审",
+    "human_review": "请先完成 AI 评审并提交人工审核",
+    "requirement_registration": "等待完成人工审核",
+}
 
 
 def _get_client() -> ReqPilotApiClient:
@@ -38,22 +78,7 @@ def _load_project_list(api: ReqPilotApiClient) -> list[object]:
 
 
 def _phase_label(phase: str) -> str:
-    labels = {
-        "document_preparation": "① 文档准备",
-        "ai_review": "② AI 需求评审",
-        "human_review": "③ 人工审核",
-        "requirement_registration": "④ 需求登记",
-    }
-    return labels.get(phase, phase)
-
-
-def _phase_order() -> list[str]:
-    return [
-        "document_preparation",
-        "ai_review",
-        "human_review",
-        "requirement_registration",
-    ]
+    return _PHASE_LABELS.get(phase, phase)
 
 
 def _status_label(status: str) -> str:
@@ -64,8 +89,8 @@ def _status_label(status: str) -> str:
         "ai_review_pending_confirmation": "AI 评审结果待确认",
         "awaiting_human_review": "待人工审核",
         "human_review_in_progress": "人工审核中",
-        "registration_in_progress": "需求登记中",
-        "registration_failed": "需求登记失败",
+        "registration_in_progress": "正在记入需求登记表",
+        "registration_failed": "记入需求登记表失败",
         "completed": "已完成",
         "cancelling": "取消中",
         "cancelled": "已作废",
@@ -86,11 +111,14 @@ def _fmt_ts(ts: str) -> str:
         return ts[:19] if len(ts) >= 19 else ts
 
 
+def _phase_order() -> list[str]:
+    return _PHASE_KEYS
+
+
 # ── Session helpers ──
 
 
 def _ensure_edit_state(wo: WorkOrderInfo) -> None:
-    """确保 session_state 中有当前工作单的编辑状态。"""
     key = f"_wo_edit_{wo.id}"
     if key not in st.session_state:
         st.session_state[key] = {
@@ -103,7 +131,7 @@ def _ensure_edit_state(wo: WorkOrderInfo) -> None:
 
 
 def _get_edit_state(wo_id: str) -> dict[str, str]:
-    return st.session_state.get(f"_wo_edit_{wo_id}", {})
+    return st.session_state.get(f"_wo_edit_{wo_id}", {})  # type: ignore[no-any-return]
 
 
 def _clear_edit_state(wo_id: str) -> None:
@@ -128,7 +156,6 @@ def run(client: ReqPilotApiClient | None = None) -> None:
     if project_id_parsed is None:
         return
 
-    # 获取目标 work_order_id
     target_str = st.session_state.get("_wo_detail_target")
     if not target_str:
         st.info("请从工作单列表选择一个工作单查看。")
@@ -141,7 +168,6 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         st.error("无效的工作单 ID。")
         return
 
-    # 加载工作单
     try:
         wo = api.get_work_order(UUID(project_id_str), target_id)
     except ConnectionError:
@@ -155,43 +181,33 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         show_empty(title="工作单不存在", description="该工作单可能已被删除或无权访问。")
         return
 
-    # 确保编辑状态
     _ensure_edit_state(wo)
 
-    # 标题与元数据
-    st.markdown(
-        f"<span style='font-size:22px;font-weight:700;color:{TITLE_COLOR};'>{wo.name}</span>",
-        unsafe_allow_html=True,
-    )
-
-    col_a, col_b, col_c, col_d, col_e = st.columns(5)
-    with col_a:
-        st.metric("工作流版本", f"V{wo.workflow_version}")
-    with col_b:
-        st.metric("用户业务版本", wo.user_business_version or "未提供")
-    with col_c:
-        st.caption("当前阶段")
-        st.markdown(f"**{_phase_label(wo.phase)}**")
-    with col_d:
-        st.caption("状态")
-        st.markdown(f"**{_status_label(wo.status)}**")
-    with col_e:
-        st.metric("创建时间", _fmt_ts(wo.created_at))
+    # ═══════════════════════════════════════════
+    # 紧凑 Header
+    # ═══════════════════════════════════════════
+    _render_compact_header(wo)
 
     st.divider()
 
-    # 阶段
+    # ═══════════════════════════════════════════
+    # 四阶段步骤条
+    # ═══════════════════════════════════════════
+    _render_phase_stepper(wo)
+
+    st.divider()
+
+    # ═══════════════════════════════════════════
+    # 阶段内容
+    # ═══════════════════════════════════════════
     current_phase = wo.phase
     phases = _phase_order()
     current_idx = phases.index(current_phase) if current_phase in phases else 0
 
-    # Phase 3-4 需要 current_review_run_id 来检查状态
-    _ = wo.current_review_run_id is not None  # noqa: F841
-
     for idx, phase_value in enumerate(phases):
         is_current = phase_value == current_phase
         is_unlocked = idx <= current_idx
-        phase_title = _phase_label(phase_value)
+        phase_title = f"{idx + 1}. {_phase_label(phase_value)}"
 
         if is_current:
             expander_label = f"🟢 **{phase_title}** ← 当前阶段"
@@ -200,26 +216,28 @@ def run(client: ReqPilotApiClient | None = None) -> None:
             expander_label = f"✅ **{phase_title}**（已完成）"
             expanded = False
         else:
-            expander_label = f"🔒 **{phase_title}**（等待解锁）"
+            expander_label = f"🔒 **{phase_title}**（待解锁）"
             expanded = False
 
         with st.expander(expander_label, expanded=expanded):
             if phase_value == "document_preparation" and is_current:
                 _render_document_preparation(api, wo)
+            elif phase_value == "document_preparation" and is_unlocked:
+                _render_document_preparation_readonly(api, wo)
             elif phase_value == "ai_review" and is_current:
                 _render_ai_review(api, wo)
             elif phase_value == "ai_review" and is_unlocked:
-                st.caption("AI 需求评审阶段已完成，已锁定。")
+                _render_ai_review_readonly(api, wo)
             elif phase_value == "human_review" and is_current:
                 _render_human_review_placeholder()
             elif phase_value == "human_review" and is_unlocked:
                 st.caption("人工审核已完成。")
             elif phase_value == "requirement_registration" and is_current:
-                st.caption("需求登记阶段。（10A-3 实现）")
+                st.caption("记入需求登记表阶段。（10A-3 实现）")
             elif phase_value == "requirement_registration" and is_unlocked:
-                st.caption("需求登记已完成。")
+                st.caption("已记入需求登记表。")
             elif not is_unlocked:
-                st.caption(_unlock_hint(phase_value))
+                st.caption(_UNLOCK_HINTS.get(phase_value, "等待前一阶段完成。"))
 
     st.divider()
     col1, _ = st.columns([1, 3])
@@ -228,25 +246,107 @@ def run(client: ReqPilotApiClient | None = None) -> None:
             st.switch_page("pages/work_order_list.py")
 
 
-def _unlock_hint(phase: str) -> str:
-    hints = {
-        "ai_review": "请先完成文档准备并提交 AI 评审。",
-        "human_review": "请先完成 AI 评审并提交人工审核。",
-        "requirement_registration": "请先完成人工审核。",
-    }
-    return hints.get(phase, "等待前一阶段完成。")
+# ═══════════════════════════════════════════════
+# 紧凑 Header
+# ═══════════════════════════════════════════════
 
 
-# ═══════════════════════════════════════════════════
-# 阶段一：文档准备
-# ═══════════════════════════════════════════════════
+def _render_compact_header(wo: WorkOrderInfo) -> None:
+    """紧凑 Header：名称 + 状态 Badge / 版本信息 / 创建时间。"""
+    col_title, col_status = st.columns([7, 3])
+    with col_title:
+        st.markdown(
+            f"<span style='font-size:22px;font-weight:700;color:{TITLE_COLOR};'>{wo.name}</span>",
+            unsafe_allow_html=True,
+        )
+    with col_status:
+        render_status_badge(wo.status, label_override=_status_label(wo.status))
+
+    st.markdown(
+        f"<p style='color:{SECONDARY_TEXT};font-size:13px;margin:4px 0 0 0;'>"
+        f"工作流版本 V{wo.workflow_version}"
+        f"　·　用户业务版本 {wo.user_business_version or '未提供'}"
+        f"　·　创建时间：{_fmt_ts(wo.created_at)}"
+        f"</p>",
+        unsafe_allow_html=True,
+    )
+
+
+# ═══════════════════════════════════════════════
+# 四阶段步骤条
+# ═══════════════════════════════════════════════
+
+
+def _render_phase_stepper(wo: WorkOrderInfo) -> None:
+    """四阶段步骤条：已完成 / 进行中 / 待解锁 / 失败。"""
+    current_phase = wo.phase
+    phases = _PHASE_KEYS
+    current_idx = phases.index(current_phase) if current_phase in phases else 0
+
+    cols = st.columns(len(phases))
+    for idx, phase_value in enumerate(phases):
+        phase_name = _PHASE_LABELS[phase_value]
+        is_past = idx < current_idx
+        is_current = idx == current_idx
+
+        with cols[idx]:
+            if is_past:
+                _render_step_done(phase_name)
+            elif is_current:
+                _render_step_current(phase_name, idx + 1)
+            else:
+                _render_step_locked(phase_name, wo.status)
+
+
+def _render_step_done(name: str) -> None:
+    st.markdown(
+        f"<div style='text-align:center;'>"
+        f"<span style='display:inline-block;width:28px;height:28px;border-radius:50%;"
+        f"background-color:{STATUS_SUCCESS};color:#fff;line-height:28px;font-size:14px;'>✓</span>"
+        f"<p style='color:{STATUS_SUCCESS};font-size:12px;font-weight:500;margin:4px 0 0 0;'>"
+        f"{name}</p>"
+        f"<p style='color:{HINT_TEXT};font-size:11px;margin:0;'>已完成</p>"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def _render_step_current(name: str, num: int) -> None:
+    st.markdown(
+        f"<div style='text-align:center;'>"
+        f"<span style='display:inline-block;width:28px;height:28px;border-radius:50%;"
+        f"background-color:{BRAND_PURPLE};color:#fff;line-height:28px;font-size:14px;"
+        f"font-weight:600;'>{num}</span>"
+        f"<p style='color:{BRAND_PURPLE};font-size:12px;font-weight:600;margin:4px 0 0 0;'>"
+        f"{name}</p>"
+        f"<p style='color:{BRAND_PURPLE};font-size:11px;margin:0;'>进行中</p>"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def _render_step_locked(name: str, _status: str) -> None:
+    st.markdown(
+        f"<div style='text-align:center;'>"
+        f"<span style='display:inline-block;width:28px;height:28px;border-radius:50%;"
+        f"background-color:#E4E7EC;color:{HINT_TEXT};line-height:28px;font-size:14px;'>○</span>"
+        f"<p style='color:{HINT_TEXT};font-size:12px;font-weight:400;margin:4px 0 0 0;'>"
+        f"{name}</p>"
+        f"<p style='color:{HINT_TEXT};font-size:11px;margin:0;'>待解锁</p>"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+
+
+# ═══════════════════════════════════════════════
+# 阶段一：文档准备（可编辑）
+# ═══════════════════════════════════════════════
 
 
 def _render_document_preparation(api: ReqPilotApiClient, wo: WorkOrderInfo) -> None:
     pid = wo.project_id
     edit = _get_edit_state(str(wo.id))
 
-    # 编辑字段
     new_name = st.text_input("工作单名称", value=edit.get("name", wo.name), key=f"dp_name_{wo.id}")
     new_orig = st.text_area(
         "原始需求",
@@ -275,7 +375,6 @@ def _render_document_preparation(api: ReqPilotApiClient, wo: WorkOrderInfo) -> N
         placeholder="可选，描述本次 AI 评审需要关注的重点",
     )
 
-    # 更新编辑状态
     st.session_state[f"_wo_edit_{wo.id}"] = {
         "name": new_name,
         "original_requirement": new_orig,
@@ -286,8 +385,6 @@ def _render_document_preparation(api: ReqPilotApiClient, wo: WorkOrderInfo) -> N
 
     # 关联文档版本
     st.markdown("#### 关联文档")
-
-    # 列出项目中的文档和版本
     try:
         documents = api.list_documents(UUID(str(pid)))
     except Exception:
@@ -296,14 +393,13 @@ def _render_document_preparation(api: ReqPilotApiClient, wo: WorkOrderInfo) -> N
     if not documents:
         st.info("当前项目暂无文档。请先在文档管理页面上传文档。")
     else:
-        # 获取当前已关联的文档版本
         try:
             current_linked = api.get_work_order_document_versions(UUID(str(pid)), UUID(str(wo.id)))
         except Exception:
             current_linked = []
 
         linked_ids = {v["document_version_id"] for v in current_linked}
-        selected_entries: list[dict[str, str]] = list(current_linked)
+        selected_entries: list[dict[str, object]] = list(current_linked)
 
         for doc in documents:
             with st.expander(f"📄 {doc.title}", expanded=False):
@@ -327,7 +423,7 @@ def _render_document_preparation(api: ReqPilotApiClient, wo: WorkOrderInfo) -> N
                     )
                     checked = st.checkbox(label, value=is_linked, key=dv_key)
                     if checked:
-                        entry = {
+                        entry: dict[str, object] = {
                             "document_id": str(ver.document_id),
                             "document_version_id": str(ver.id),
                         }
@@ -340,7 +436,6 @@ def _render_document_preparation(api: ReqPilotApiClient, wo: WorkOrderInfo) -> N
 
         st.session_state[f"_wo_dv_selected_{wo.id}"] = selected_entries
 
-    # 操作按钮
     col_save, col_submit = st.columns(2)
     with col_save:
         do_save = st.button("💾 保存当前阶段", key=f"dp_save_{wo.id}", use_container_width=True)
@@ -358,79 +453,43 @@ def _render_document_preparation(api: ReqPilotApiClient, wo: WorkOrderInfo) -> N
         _handle_submit_ai_review(api, wo)
 
 
-def _parse_status_cn(status: str) -> str:
-    labels = {
-        "pending": "待解析",
-        "parsing": "解析中",
-        "ready": "就绪",
-        "failed": "失败",
-        "needs_ocr": "需 OCR",
-        "not_indexed": "未索引",
-        "indexing": "索引中",
-    }
-    return labels.get(status, status)
+# ═══════════════════════════════════════════════
+# 阶段一：文档准备（只读）
+# ═══════════════════════════════════════════════
 
 
-def _handle_save_document_preparation(api: ReqPilotApiClient, wo: WorkOrderInfo) -> None:
-    edit = _get_edit_state(str(wo.id))
-    selected = st.session_state.get(f"_wo_dv_selected_{wo.id}", [])
+def _render_document_preparation_readonly(api: ReqPilotApiClient, wo: WorkOrderInfo) -> None:
+    """已完成阶段的只读展示——显示所有关键字段内容。"""
+    st.markdown(f"**工作单名称**：{wo.name}")
+    st.markdown("**原始需求**：")
+    st.text(wo.original_requirement)
+    if wo.user_business_version:
+        st.markdown(f"**用户业务版本**：{wo.user_business_version}")
+    if wo.background:
+        st.markdown("**需求背景**：")
+        st.text(wo.background)
+    if wo.ai_review_goal:
+        st.markdown("**AI 评审目标**：")
+        st.text(wo.ai_review_goal)
 
+    # 关联文档
+    st.markdown("**关联文档**：")
     try:
-        updated = api.save_document_preparation(
-            UUID(str(wo.project_id)),
-            UUID(str(wo.id)),
-            name=edit.get("name"),
-            original_requirement=edit.get("original_requirement"),
-            user_business_version=edit.get("user_business_version") or None,
-            background=edit.get("background") or None,
-            ai_review_goal=edit.get("ai_review_goal") or None,
-            document_versions=selected if selected else None,
-        )
-        st.success("✅ 已保存")
-        st.session_state["_wo_detail_target"] = str(updated.id)
-        st.rerun()
-    except Exception as e:
-        st.error(f"保存失败：{e}")
+        linked = api.get_work_order_document_versions(UUID(str(wo.project_id)), UUID(str(wo.id)))
+    except Exception:
+        linked = []
+    if linked:
+        for lv in linked:
+            fn = lv.get("filename") or "未命名"
+            vn = lv.get("version_number", "?")
+            st.caption(f"📄 {fn} / v{vn}")
+    else:
+        st.caption("无关联文档")
 
 
-def _handle_submit_ai_review(api: ReqPilotApiClient, wo: WorkOrderInfo) -> None:
-    # 先保存
-    edit = _get_edit_state(str(wo.id))
-    selected = st.session_state.get(f"_wo_dv_selected_{wo.id}", [])
-
-    try:
-        api.save_document_preparation(
-            UUID(str(wo.project_id)),
-            UUID(str(wo.id)),
-            name=edit.get("name"),
-            original_requirement=edit.get("original_requirement"),
-            user_business_version=edit.get("user_business_version") or None,
-            background=edit.get("background") or None,
-            ai_review_goal=edit.get("ai_review_goal") or None,
-            document_versions=selected if selected else None,
-        )
-    except Exception as e:
-        st.error(f"提交前保存失败：{e}")
-        return
-
-    # 提交 AI 评审
-    try:
-        result = api.start_ai_review(UUID(str(wo.project_id)), UUID(str(wo.id)))
-        st.success(
-            f"✅ AI 评审已入队！\n"
-            f"ReviewRun: {str(result.review_run_id)[:8]}...\n"
-            f"状态: {result.review_run_status}\n"
-            f"Worker 将异步执行评审，请稍后刷新页面查看结果。"
-        )
-        st.session_state["_wo_detail_target"] = str(wo.id)
-        st.rerun()
-    except Exception as e:
-        st.error(f"启动 AI 评审失败：{e}")
-
-
-# ═══════════════════════════════════════════════════
-# 阶段二：AI 需求评审
-# ═══════════════════════════════════════════════════
+# ═══════════════════════════════════════════════
+# 阶段二：AI 需求评审（可编辑）
+# ═══════════════════════════════════════════════
 
 
 def _render_ai_review(api: ReqPilotApiClient, wo: WorkOrderInfo) -> None:
@@ -458,16 +517,11 @@ def _render_ai_review(api: ReqPilotApiClient, wo: WorkOrderInfo) -> None:
     if current_review is None:
         current_review = reviews[0]
 
-    # 显示当前 ReviewRun 状态
-    st.markdown("#### 当前 AI 评审")
-    _render_review_card(current_review, is_current=True)
-
-    # 排队中 / 运行中：显示等待状态
+    # 排队中 / 运行中
     if current_review.status in ("pending", "running"):
         st.info(f"⏳ AI 评审{_status_label(current_review.status)}，请稍后刷新页面查看结果。")
         if st.button("🔄 刷新状态", key=f"refresh_wo_{wo.id}"):
             st.rerun()
-        # Still show historical reviews if any
         other_reviews = [r for r in reviews if r.review_run_id != current_review.review_run_id]
         if other_reviews:
             with st.expander(f"📜 历史 AI 评审（{len(other_reviews)} 次）", expanded=False):
@@ -475,7 +529,19 @@ def _render_ai_review(api: ReqPilotApiClient, wo: WorkOrderInfo) -> None:
                     _render_review_card(r, is_current=False)
         return
 
-    # 显示 AI 结果
+    # ═══ 模拟 AI 评审标识 ═══
+    st.markdown(
+        f"<div style='background-color:#FFFAEB;border-left:3px solid {STATUS_PENDING};"
+        f"padding:8px 14px;border-radius:6px;margin:8px 0;font-size:13px;color:#B54708;'>"
+        f"⚠️ <strong>模拟 AI 评审结果</strong>——当前使用 fake worker 生成，非真实模型输出</div>",
+        unsafe_allow_html=True,
+    )
+
+    # 当前 ReviewRun 状态
+    st.markdown("#### 当前 AI 评审")
+    _render_review_card(current_review, is_current=True)
+
+    # 加载详情
     try:
         detail = api.get_ai_review_detail(pid, wid, current_review.review_run_id)
     except Exception:
@@ -485,25 +551,8 @@ def _render_ai_review(api: ReqPilotApiClient, wo: WorkOrderInfo) -> None:
     if detail:
         st.markdown(f"#### AI 需求候选（共 {len(detail.requirements)} 条）")
 
-        # 显示每条需求
         for i, req in enumerate(detail.requirements):
-            req_id = str(req.get("requirement_id", ""))
-            with st.expander(
-                f"{req.get('requirement_type', '')}: {req.get('title', '未命名')}",
-                expanded=(i < 3),
-            ):
-                # 编辑模式
-                edit_key = f"_wo_ai_edit_{wo.id}_{req_id}"
-
-                if st.button("✏️ 编辑", key=f"edit_btn_{wo.id}_{req_id}"):
-                    st.session_state[edit_key] = True
-
-                is_editing = st.session_state.get(edit_key, False)
-
-                if is_editing:
-                    _render_requirement_editor(api, wo, detail, req, req_id, edit_key)
-                else:
-                    _render_requirement_display(req)
+            _render_requirement_card(api, wo, detail, req, i)
 
     # 文档快照
     if detail and detail.source_document_versions:
@@ -557,6 +606,314 @@ def _render_ai_review(api: ReqPilotApiClient, wo: WorkOrderInfo) -> None:
             _handle_submit_human_review(api, wo)
 
 
+# ═══════════════════════════════════════════════
+# 阶段二：AI 需求评审（只读）
+# ═══════════════════════════════════════════════
+
+
+def _render_ai_review_readonly(api: ReqPilotApiClient, wo: WorkOrderInfo) -> None:
+    """已完成 AI 评审阶段的只读展示。"""
+    pid = UUID(str(wo.project_id))
+    wid = UUID(str(wo.id))
+
+    try:
+        reviews = api.list_ai_reviews(pid, wid)
+    except Exception:
+        st.caption("无法加载 AI 评审记录。")
+        return
+
+    current_review = None
+    for r in reviews:
+        if r.is_current:
+            current_review = r
+            break
+
+    if current_review is None and reviews:
+        current_review = reviews[0]
+
+    if current_review is None:
+        st.caption("无 AI 评审记录。")
+        return
+
+    _render_review_card(current_review, is_current=True)
+
+    try:
+        detail = api.get_ai_review_detail(pid, wid, current_review.review_run_id)
+    except Exception:
+        st.caption("无法加载 AI 评审详情。")
+        return
+
+    if detail:
+        st.caption(f"共 {len(detail.requirements)} 条需求候选（只读）")
+        for i, req in enumerate(detail.requirements):
+            _render_requirement_card_readonly(req, i)
+
+
+# ═══════════════════════════════════════════════
+# AI 结果卡片（可编辑）
+# ═══════════════════════════════════════════════
+
+
+def _render_requirement_card(
+    api: ReqPilotApiClient,
+    wo: WorkOrderInfo,
+    detail: AIReviewDetail,
+    req: dict[str, object],
+    idx: int,
+) -> None:
+    req_id = str(req.get("requirement_id", ""))
+    rtype = str(req.get("requirement_type", "functional"))
+    risk = str(req.get("risk_level", "medium"))
+    confidence = req.get("confidence")
+
+    # 类型展示名
+    type_labels = {
+        "functional": "功能需求",
+        "business_rule": "业务规则",
+        "permission": "权限",
+        "non_functional": "非功能需求",
+        "data": "数据需求",
+        "integration": "集成需求",
+    }
+    type_label = type_labels.get(rtype, rtype)
+
+    # 风险 Badge 颜色
+    risk_colors = {
+        "low": (STATUS_SUCCESS, "#ECFDF3"),
+        "medium": (STATUS_PENDING, "#FFFAEB"),
+        "high": (STATUS_FAILED, "#FEF3F2"),
+        "critical": (STATUS_FAILED, "#FEF3F2"),
+    }
+    r_color, r_bg = risk_colors.get(risk, (HINT_TEXT, "#F9FAFB"))
+
+    # 编辑模式
+    edit_key = f"_wo_ai_edit_{wo.id}_{req_id}"
+    is_editing = st.session_state.get(edit_key, False)
+
+    if is_editing:
+        _render_requirement_editor(api, wo, detail, req, req_id, edit_key)
+        return
+
+    # ── 单层卡片 ──
+    with st.container(border=True):
+        # 标题行 + Badge + 编辑按钮
+        col_h, col_badges, col_btn = st.columns([6, 3, 1])
+        with col_h:
+            st.markdown(
+                f"<span style='font-weight:600;font-size:15px;color:{TITLE_COLOR};'>"
+                f"{req.get('title', '未命名')}</span>",
+                unsafe_allow_html=True,
+            )
+        with col_badges:
+            # 类型 Badge
+            badge_html = (
+                f"<span style='display:inline-block;background:#F4EBFF;color:{BRAND_PURPLE};"
+                f"padding:1px 8px;border-radius:10px;font-size:11px;font-weight:500;"
+                f"margin-right:6px;'>[{type_label}]</span>"
+            )
+            # 风险 Badge
+            badge_html += (
+                f"<span style='display:inline-block;background:{r_bg};color:{r_color};"
+                f"padding:1px 8px;border-radius:10px;font-size:11px;font-weight:500;"
+                f"margin-right:6px;'>[{_risk_label(risk)}]</span>"
+            )
+            # 置信度 Badge
+            if confidence is not None:
+                badge_html += (
+                    f"<span style='display:inline-block;background:#F0F2F5;color:{SECONDARY_TEXT};"
+                    f"padding:1px 8px;border-radius:10px;font-size:11px;font-weight:500;'>"
+                    f"{confidence:.0%}</span>"
+                )
+            st.markdown(badge_html, unsafe_allow_html=True)
+        with col_btn:
+            if st.button("✏️ 编辑", key=f"edit_btn_{wo.id}_{req_id}"):
+                st.session_state[edit_key] = True
+                st.rerun()
+
+        # 描述
+        if req.get("description"):
+            desc_html = (
+                f"<p style='color:{BODY_COLOR};font-size:14px;"
+                f"margin:8px 0;'>{req['description']}</p>"
+            )
+            st.markdown(desc_html, unsafe_allow_html=True)
+
+        # 用户角色 / 场景
+        col_l, col_r = st.columns(2)
+        with col_l:
+            _field_row("用户角色", req.get("user_role"))
+        with col_r:
+            _field_row("使用场景", req.get("scenario"))
+
+        # 预期行为
+        _field_row("预期行为", req.get("expected_behavior"))
+
+        # 业务规则
+        business_rules = req.get("business_rules", [])
+        if isinstance(business_rules, list) and business_rules:
+            st.markdown(
+                f"<span style='font-weight:600;color:{TITLE_COLOR};"
+                f"font-size:13px;'>业务规则</span>",
+                unsafe_allow_html=True,
+            )
+            for rule in business_rules:
+                st.markdown(
+                    f"<span style='color:{BODY_COLOR};font-size:13px;'>• {rule}</span>",
+                    unsafe_allow_html=True,
+                )
+
+        # 验收标准
+        acceptance_criteria = req.get("acceptance_criteria", [])
+        if isinstance(acceptance_criteria, list) and acceptance_criteria:
+            st.markdown(
+                f"<span style='font-weight:600;color:{TITLE_COLOR};"
+                f"font-size:13px;'>验收标准</span>",
+                unsafe_allow_html=True,
+            )
+            for ac in acceptance_criteria:
+                st.markdown(
+                    f"<span style='color:{STATUS_SUCCESS};font-size:13px;'>✓ {ac}</span>",
+                    unsafe_allow_html=True,
+                )
+
+        # ── Evidence / 来源 ──
+        evidence = req.get("evidence")
+        if isinstance(evidence, list) and evidence:
+            st.markdown(
+                f"<p style='color:{HINT_TEXT};font-size:11px;margin:12px 0 4px 0;'>来源</p>",
+                unsafe_allow_html=True,
+            )
+            for ev in evidence:
+                ev_dict = ev if isinstance(ev, dict) else {}
+                ref = ev_dict.get("reference", "")
+                snippet = ev_dict.get("text_snippet", "")
+                if snippet:
+                    st.caption(f"📎 {snippet}")
+                elif ref:
+                    st.caption(f"📎 来源文档：{ref}")
+        else:
+            st.markdown(
+                f"<p style='color:{HINT_TEXT};font-size:11px;margin:12px 0 4px 0;'>"
+                f"📎 来源：工作单原始需求</p>",
+                unsafe_allow_html=True,
+            )
+
+
+def _field_row(label: str, value: object) -> None:
+    if value:
+        st.markdown(
+            f"<span style='font-weight:600;color:{TITLE_COLOR};font-size:13px;'>{label}</span>",
+            unsafe_allow_html=True,
+        )
+        st.markdown(
+            f"<p style='color:{BODY_COLOR};font-size:13px;margin:0 0 4px 0;'>{value}</p>",
+            unsafe_allow_html=True,
+        )
+
+
+def _risk_label(risk: str) -> str:
+    labels = {"low": "低风险", "medium": "中风险", "high": "高风险", "critical": "严重风险"}
+    return labels.get(risk, risk)
+
+
+# ═══════════════════════════════════════════════
+# AI 结果卡片（只读，已完成阶段展示用）
+# ═══════════════════════════════════════════════
+
+
+def _render_requirement_card_readonly(req: dict[str, object], idx: int) -> None:
+    rtype = str(req.get("requirement_type", "functional"))
+    risk = str(req.get("risk_level", "medium"))
+    confidence = req.get("confidence")
+
+    type_labels = {
+        "functional": "功能需求",
+        "business_rule": "业务规则",
+        "permission": "权限",
+        "non_functional": "非功能需求",
+        "data": "数据需求",
+        "integration": "集成需求",
+    }
+    type_label = type_labels.get(rtype, rtype)
+
+    with st.container(border=True):
+        st.markdown(
+            f"<span style='font-weight:600;font-size:15px;color:{TITLE_COLOR};'>"
+            f"{req.get('title', '未命名')}</span>",
+            unsafe_allow_html=True,
+        )
+        badge_html = (
+            f"<span style='display:inline-block;background:#F4EBFF;color:{BRAND_PURPLE};"
+            f"padding:1px 8px;border-radius:10px;font-size:11px;font-weight:500;"
+            f"margin-right:6px;'>[{type_label}]</span>"
+            f"<span style='display:inline-block;background:#F0F2F5;color:{SECONDARY_TEXT};"
+            f"padding:1px 8px;border-radius:10px;font-size:11px;font-weight:500;"
+            f"margin-right:6px;'>[{_risk_label(risk)}]</span>"
+        )
+        if confidence is not None:
+            badge_html += (
+                f"<span style='display:inline-block;background:#F0F2F5;color:{SECONDARY_TEXT};"
+                f"padding:1px 8px;border-radius:10px;font-size:11px;font-weight:500;'>"
+                f"{confidence:.0%}</span>"
+            )
+        st.markdown(badge_html, unsafe_allow_html=True)
+
+        if req.get("description"):
+            desc_html_readonly = (
+                f"<p style='color:{BODY_COLOR};font-size:14px;"
+                f"margin:8px 0;'>{req['description']}</p>"
+            )
+            st.markdown(desc_html_readonly, unsafe_allow_html=True)
+
+        _field_row("用户角色", req.get("user_role"))
+        _field_row("使用场景", req.get("scenario"))
+        _field_row("预期行为", req.get("expected_behavior"))
+
+        business_rules = req.get("business_rules", [])
+        if isinstance(business_rules, list) and business_rules:
+            st.markdown(
+                f"<span style='font-weight:600;color:{TITLE_COLOR};"
+                f"font-size:13px;'>业务规则</span>",
+                unsafe_allow_html=True,
+            )
+            for rule in business_rules:
+                st.markdown(
+                    f"<span style='color:{BODY_COLOR};font-size:13px;'>• {rule}</span>",
+                    unsafe_allow_html=True,
+                )
+
+        acceptance_criteria = req.get("acceptance_criteria", [])
+        if isinstance(acceptance_criteria, list) and acceptance_criteria:
+            st.markdown(
+                f"<span style='font-weight:600;color:{TITLE_COLOR};"
+                f"font-size:13px;'>验收标准</span>",
+                unsafe_allow_html=True,
+            )
+            for ac in acceptance_criteria:
+                st.markdown(
+                    f"<span style='color:{STATUS_SUCCESS};font-size:13px;'>✓ {ac}</span>",
+                    unsafe_allow_html=True,
+                )
+
+        evidence = req.get("evidence")
+        if isinstance(evidence, list) and evidence:
+            for ev in evidence:
+                ev_dict = ev if isinstance(ev, dict) else {}
+                snippet = ev_dict.get("text_snippet", "")
+                ref = ev_dict.get("reference", "")
+                if snippet:
+                    st.caption(f"📎 {snippet}")
+                elif ref:
+                    st.caption(f"📎 来源文档：{ref}")
+        else:
+            st.caption("📎 来源：工作单原始需求")
+
+
+# ═══════════════════════════════════════════════
+# Review Card（小型状态卡片）
+# ═══════════════════════════════════════════════
+
+
 def _render_review_card(r: AIReviewInfo, is_current: bool) -> None:
     status_emoji = {
         "pending": "⏳",
@@ -576,48 +933,9 @@ def _render_review_card(r: AIReviewInfo, is_current: bool) -> None:
     )
 
 
-def _render_requirement_display(req: dict[str, object]) -> None:
-    """只读显示单条需求。"""
-    st.markdown(f"**类型**: {req.get('requirement_type', '')}")
-    if req.get("description"):
-        st.caption(f"描述: {req['description']}")
-    if req.get("user_role"):
-        st.caption(f"用户角色: {req['user_role']}")
-    if req.get("scenario"):
-        st.caption(f"场景: {req['scenario']}")
-    if req.get("expected_behavior"):
-        st.caption(f"预期行为: {req['expected_behavior']}")
-
-    business_rules = req.get("business_rules", [])
-    if isinstance(business_rules, list) and business_rules:
-        st.caption("**业务规则**:")
-        for rule in business_rules:
-            st.caption(f"  • {rule}")
-
-    acceptance_criteria = req.get("acceptance_criteria", [])
-    if isinstance(acceptance_criteria, list) and acceptance_criteria:
-        st.caption("**验收标准**:")
-        for ac in acceptance_criteria:
-            st.caption(f"  • {ac}")
-
-    st.caption(f"风险等级: **{req.get('risk_level', '')}**")
-    if req.get("confidence") is not None:
-        st.caption(f"置信度: {req['confidence']:.0%}")
-
-    # Evidence / 来源
-    evidence = req.get("evidence")
-    if isinstance(evidence, list) and evidence:
-        with st.expander("📎 来源引用", expanded=False):
-            for ev in evidence:
-                ev_dict = ev if isinstance(ev, dict) else {}
-                st.caption(
-                    f"📄 Doc {str(ev_dict.get('document_version_id', ''))[:8]}..."
-                    f"  |  {ev_dict.get('reference', '')}"
-                )
-                if ev_dict.get("text_snippet"):
-                    st.caption(f"> {ev_dict['text_snippet']}")
-    else:
-        st.caption("📎 来源: *无文档来源，仅基于原始需求*")
+# ═══════════════════════════════════════════════
+# 需求编辑器
+# ═══════════════════════════════════════════════
 
 
 def _render_requirement_editor(
@@ -628,60 +946,66 @@ def _render_requirement_editor(
     req_id: str,
     edit_key: str,
 ) -> None:
-    """编辑单条 AI 需求结果。"""
-    new_title = st.text_input("标题", value=str(req.get("title", "")), key=f"et_{wo.id}_{req_id}")
-    new_desc = st.text_area(
-        "描述", value=str(req.get("description", "")), key=f"ed_{wo.id}_{req_id}"
-    )
-    new_type = st.selectbox(
-        "类型",
-        options=[
-            "functional",
-            "business_rule",
-            "permission",
-            "non_functional",
-            "data",
-            "integration",
-        ],
-        index=_type_index(str(req.get("requirement_type", "functional"))),
-        key=f"ety_{wo.id}_{req_id}",
-    )
-    new_risk = st.selectbox(
-        "风险等级",
-        options=["low", "medium", "high", "critical"],
-        index=_risk_index(str(req.get("risk_level", "medium"))),
-        key=f"erk_{wo.id}_{req_id}",
-    )
+    with st.container(border=True):
+        st.markdown(
+            f"<span style='font-weight:600;color:{BRAND_PURPLE};font-size:14px;'>✏️ 编辑中</span>",
+            unsafe_allow_html=True,
+        )
+        new_title = st.text_input(
+            "标题", value=str(req.get("title", "")), key=f"et_{wo.id}_{req_id}"
+        )
+        new_desc = st.text_area(
+            "描述", value=str(req.get("description", "")), key=f"ed_{wo.id}_{req_id}"
+        )
+        new_type = st.selectbox(
+            "类型",
+            options=[
+                "functional",
+                "business_rule",
+                "permission",
+                "non_functional",
+                "data",
+                "integration",
+            ],
+            index=_type_index(str(req.get("requirement_type", "functional"))),
+            key=f"ety_{wo.id}_{req_id}",
+        )
+        new_risk = st.selectbox(
+            "风险等级",
+            options=["low", "medium", "high", "critical"],
+            index=_risk_index(str(req.get("risk_level", "medium"))),
+            key=f"erk_{wo.id}_{req_id}",
+        )
 
-    col_save, col_cancel = st.columns(2)
-    with col_save:
-        if st.button("💾 保存修改", key=f"save_edit_{wo.id}_{req_id}"):
-            _save_requirement_edit(
-                api,
-                wo,
-                detail,
-                req_id,
-                {
-                    "requirement_id": req_id,
-                    "title": new_title,
-                    "description": new_desc,
-                    "requirement_type": new_type,
-                    "risk_level": new_risk,
-                    "user_role": req.get("user_role"),
-                    "scenario": req.get("scenario"),
-                    "expected_behavior": req.get("expected_behavior"),
-                    "business_rules": req.get("business_rules", []),
-                    "acceptance_criteria": req.get("acceptance_criteria", []),
-                    "confidence": req.get("confidence"),
-                    "status": req.get("status", "draft"),
-                },
-            )
-            st.session_state[edit_key] = False
-            st.rerun()
-    with col_cancel:
-        if st.button("取消", key=f"cancel_edit_{wo.id}_{req_id}"):
-            st.session_state[edit_key] = False
-            st.rerun()
+        col_save, col_cancel = st.columns(2)
+        with col_save:
+            if st.button("💾 保存修改", key=f"save_edit_{wo.id}_{req_id}"):
+                _save_requirement_edit(
+                    api,
+                    wo,
+                    detail,
+                    req_id,
+                    {
+                        "requirement_id": req_id,
+                        "title": new_title,
+                        "description": new_desc,
+                        "requirement_type": new_type,
+                        "risk_level": new_risk,
+                        "user_role": req.get("user_role"),
+                        "scenario": req.get("scenario"),
+                        "expected_behavior": req.get("expected_behavior"),
+                        "business_rules": req.get("business_rules", []),
+                        "acceptance_criteria": req.get("acceptance_criteria", []),
+                        "confidence": req.get("confidence"),
+                        "status": req.get("status", "draft"),
+                    },
+                )
+                st.session_state[edit_key] = False
+                st.rerun()
+        with col_cancel:
+            if st.button("取消", key=f"cancel_edit_{wo.id}_{req_id}"):
+                st.session_state[edit_key] = False
+                st.rerun()
 
 
 def _type_index(t: str) -> int:
@@ -700,6 +1024,76 @@ def _risk_index(r: str) -> int:
         return 1
 
 
+# ═══════════════════════════════════════════════
+# Action 函数
+# ═══════════════════════════════════════════════
+
+
+def _handle_save_document_preparation(api: ReqPilotApiClient, wo: WorkOrderInfo) -> None:
+    edit = _get_edit_state(str(wo.id))
+    selected = st.session_state.get(f"_wo_dv_selected_{wo.id}", [])
+
+    try:
+        updated = api.save_document_preparation(
+            UUID(str(wo.project_id)),
+            UUID(str(wo.id)),
+            name=edit.get("name"),
+            original_requirement=edit.get("original_requirement"),
+            user_business_version=edit.get("user_business_version") or None,
+            background=edit.get("background") or None,
+            ai_review_goal=edit.get("ai_review_goal") or None,
+            document_versions=selected if selected else None,
+        )
+        st.success("✅ 已保存")
+        st.session_state["_wo_detail_target"] = str(updated.id)
+        st.rerun()
+    except Exception as e:
+        st.error(f"保存失败：{e}")
+
+
+def _handle_submit_ai_review(api: ReqPilotApiClient, wo: WorkOrderInfo) -> None:
+    edit = _get_edit_state(str(wo.id))
+    selected = st.session_state.get(f"_wo_dv_selected_{wo.id}", [])
+
+    try:
+        api.save_document_preparation(
+            UUID(str(wo.project_id)),
+            UUID(str(wo.id)),
+            name=edit.get("name"),
+            original_requirement=edit.get("original_requirement"),
+            user_business_version=edit.get("user_business_version") or None,
+            background=edit.get("background") or None,
+            ai_review_goal=edit.get("ai_review_goal") or None,
+            document_versions=selected if selected else None,
+        )
+    except Exception as e:
+        st.error(f"提交前保存失败：{e}")
+        return
+
+    try:
+        result = api.start_ai_review(UUID(str(wo.project_id)), UUID(str(wo.id)))
+        st.success(
+            f"✅ AI 评审已入队！\n"
+            f"ReviewRun: {str(result.review_run_id)[:8]}...\n"
+            f"状态: {result.review_run_status}\n"
+            f"Worker 将异步执行评审，请稍后刷新页面查看结果。"
+        )
+        st.session_state["_wo_detail_target"] = str(wo.id)
+        st.rerun()
+    except Exception as e:
+        st.error(f"启动 AI 评审失败：{e}")
+
+
+def _handle_submit_human_review(api: ReqPilotApiClient, wo: WorkOrderInfo) -> None:
+    try:
+        updated = api.submit_for_human_review(UUID(str(wo.project_id)), UUID(str(wo.id)))
+        st.success("✅ 已提交人工审核！")
+        st.session_state["_wo_detail_target"] = str(updated.id)
+        st.rerun()
+    except Exception as e:
+        st.error(f"提交人工审核失败：{e}")
+
+
 def _save_requirement_edit(
     api: ReqPilotApiClient,
     wo: WorkOrderInfo,
@@ -707,7 +1101,6 @@ def _save_requirement_edit(
     req_id: str,
     updated: dict[str, object],
 ) -> None:
-    """保存单条需求编辑。"""
     all_reqs: list[dict[str, object]] = []
     for r in detail.requirements:
         r_dict = dict(r)
@@ -728,20 +1121,22 @@ def _save_requirement_edit(
         st.error(f"保存失败：{e}")
 
 
-def _handle_submit_human_review(api: ReqPilotApiClient, wo: WorkOrderInfo) -> None:
-    """提交人工审核。"""
-    try:
-        updated = api.submit_for_human_review(UUID(str(wo.project_id)), UUID(str(wo.id)))
-        st.success("✅ 已提交人工审核！文档准备和 AI 评审阶段已锁定。")
-        st.session_state["_wo_detail_target"] = str(updated.id)
-        st.rerun()
-    except Exception as e:
-        st.error(f"提交人工审核失败：{e}")
+def _parse_status_cn(status: str) -> str:
+    labels = {
+        "pending": "待解析",
+        "parsing": "解析中",
+        "ready": "就绪",
+        "failed": "失败",
+        "needs_ocr": "需 OCR",
+        "not_indexed": "未索引",
+        "indexing": "索引中",
+    }
+    return labels.get(status, status)
 
 
-# ═══════════════════════════════════════════════════
+# ═══════════════════════════════════════════════
 # 阶段三：人工审核（占位——10A-3 实现）
-# ═══════════════════════════════════════════════════
+# ═══════════════════════════════════════════════
 
 
 def _render_human_review_placeholder() -> None:
