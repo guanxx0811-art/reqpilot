@@ -5,11 +5,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from reqpilot.domain.enums import RequirementStatus
 from reqpilot.domain.errors import NotFoundError
 
 
@@ -62,12 +63,62 @@ class ActionItemSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceWorkOrderRef:
+    work_order_id: str
+    workflow_version: int | None = None
+    work_order_name: str | None = None
+    work_order_status: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RequirementVersionSummary:
+    version_id: str
+    requirement_id: str
+    version_number: int
+    title: str
+    requirement_type: str | None = None
+    status: str = ""
+    is_latest: bool = False
+    is_current_effective: bool = False
+    previous_version_id: str | None = None
+    source_work_order: SourceWorkOrderRef | None = None
+    registry_action: str | None = None
+    created_at: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RequirementVersionDetail:
+    version_id: str
+    requirement_id: str
+    version_number: int
+    title: str
+    description: str | None = None
+    requirement_type: str | None = None
+    user_role: str | None = None
+    scenario: str | None = None
+    expected_behavior: str | None = None
+    business_rules: list[str] = field(default_factory=list)
+    acceptance_criteria: list[str] = field(default_factory=list)
+    risk_level: str | None = None
+    confidence: float | None = None
+    status: str = ""
+    is_latest: bool = False
+    is_current_effective: bool = False
+    previous_version_id: str | None = None
+    source_work_order: SourceWorkOrderRef | None = None
+    registry_action: str | None = None
+    created_at: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class RequirementDetail:
     id: UUID
     project_id: UUID
     origin_key: str
     status: str
     current_version: int
+    latest_version: int
+    total_versions: int
     created_at: datetime | None
     title: str | None
     description: str | None
@@ -83,6 +134,8 @@ class RequirementDetail:
     issues: tuple[IssueSummary, ...] = ()
     analysis_decisions: tuple[DecisionSummary, ...] = ()
     action_items: tuple[ActionItemSummary, ...] = ()
+    source_work_order: SourceWorkOrderRef | None = None
+    current_effective_version: int | None = None
 
 
 class RequirementReadService:
@@ -96,6 +149,8 @@ class RequirementReadService:
         issue_repo: Any,
         decision_repo: Any,
         action_item_repo: Any,
+        work_order_repo: Any = None,
+        review_run_repo: Any = None,
     ) -> None:
         self._project_repo = project_repo
         self._requirement_repo = requirement_repo
@@ -103,6 +158,8 @@ class RequirementReadService:
         self._issue_repo = issue_repo
         self._decision_repo = decision_repo
         self._action_item_repo = action_item_repo
+        self._work_order_repo = work_order_repo
+        self._review_run_repo = review_run_repo
 
     def list_requirements(
         self,
@@ -208,12 +265,29 @@ class RequirementReadService:
             for a in action_items
         ]
 
+        # Compute version history info
+        all_versions = self._requirement_repo.list_versions(project_id, requirement_id)
+        total_versions = len(all_versions)
+        latest_version = req.current_version
+
+        # Source WorkOrder for current version
+        source_wo = None
+        if version is not None and version.review_run_id is not None:
+            source_wo = self._resolve_source_work_order(project_id, version.review_run_id)
+
+        # current_effective: the latest version that's not superseded/no_longer_applicable
+        current_effective = (
+            req.current_version if req.status not in (RequirementStatus.SUPERSEDED,) else None
+        )
+
         return RequirementDetail(
             id=req.id,
             project_id=req.project_id,
             origin_key=req.origin_key,
             status=req.status.value,
             current_version=req.current_version,
+            latest_version=latest_version,
+            total_versions=total_versions,
             created_at=req.created_at,
             title=version.title if version else None,
             description=version.description if version else None,
@@ -229,4 +303,115 @@ class RequirementReadService:
             issues=tuple(issue_summaries),
             analysis_decisions=tuple(decision_summaries),
             action_items=tuple(action_item_summaries),
+            source_work_order=source_wo,
+            current_effective_version=current_effective,
         )
+
+    # ── 版本历史 ──
+
+    def list_requirement_versions(
+        self, project_id: UUID, requirement_id: UUID
+    ) -> list[RequirementVersionSummary]:
+        """列出某个 Requirement 的全部版本——按 version_number 降序。"""
+        req = self._requirement_repo.get_by_id(project_id, requirement_id)
+        if req is None:
+            raise NotFoundError(f"Requirement {requirement_id} 不存在")
+
+        versions = self._requirement_repo.list_versions(project_id, requirement_id)
+        latest_vn = req.current_version
+        result: list[RequirementVersionSummary] = []
+        for v in sorted(versions, key=lambda x: x.version_number, reverse=True):
+            is_latest = v.version_number == latest_vn
+            is_current_effective = is_latest and req.status not in (RequirementStatus.SUPERSEDED,)
+
+            source_wo = None
+            if v.review_run_id is not None:
+                source_wo = self._resolve_source_work_order(project_id, v.review_run_id)
+
+            result.append(
+                RequirementVersionSummary(
+                    version_id=str(v.id),
+                    requirement_id=str(v.requirement_id),
+                    version_number=v.version_number,
+                    title=v.title,
+                    requirement_type=v.requirement_type.value,
+                    status=req.status.value,
+                    is_latest=is_latest,
+                    is_current_effective=is_current_effective,
+                    previous_version_id=None,
+                    source_work_order=source_wo,
+                    registry_action=None,
+                    created_at=v.created_at.isoformat() if v.created_at else None,
+                )
+            )
+        return result
+
+    def get_requirement_version_detail(
+        self, project_id: UUID, requirement_id: UUID, version_number: int
+    ) -> RequirementVersionDetail:
+        """获取单个 RequirementVersion 完整详情——只读。"""
+        req = self._requirement_repo.get_by_id(project_id, requirement_id)
+        if req is None:
+            raise NotFoundError(f"Requirement {requirement_id} 不存在")
+
+        versions = self._requirement_repo.list_versions(project_id, requirement_id)
+        target = None
+        for v in versions:
+            if v.version_number == version_number:
+                target = v
+                break
+        if target is None:
+            raise NotFoundError(f"Version {version_number} 不属于 Requirement {requirement_id}")
+
+        latest_vn = req.current_version
+        is_latest = target.version_number == latest_vn
+        is_current_effective = is_latest and req.status not in (RequirementStatus.SUPERSEDED,)
+
+        source_wo = None
+        if target.review_run_id is not None:
+            source_wo = self._resolve_source_work_order(project_id, target.review_run_id)
+
+        return RequirementVersionDetail(
+            version_id=str(target.id),
+            requirement_id=str(target.requirement_id),
+            version_number=target.version_number,
+            title=target.title,
+            description=target.description,
+            requirement_type=target.requirement_type.value,
+            user_role=target.user_role,
+            scenario=target.scenario,
+            expected_behavior=target.expected_behavior,
+            business_rules=list(target.business_rules),
+            acceptance_criteria=list(target.acceptance_criteria),
+            risk_level=target.risk_level.value,
+            confidence=target.confidence,
+            status=req.status.value,
+            is_latest=is_latest,
+            is_current_effective=is_current_effective,
+            previous_version_id=None,
+            source_work_order=source_wo,
+            registry_action=None,
+            created_at=target.created_at.isoformat() if target.created_at else None,
+        )
+
+    def _resolve_source_work_order(
+        self, project_id: UUID, review_run_id: UUID
+    ) -> SourceWorkOrderRef | None:
+        """通过 review_run_id 解析来源 WorkOrder。"""
+        if self._review_run_repo is None or self._work_order_repo is None:
+            return None
+        try:
+            rr = self._review_run_repo.get_by_id(project_id, review_run_id)
+            if rr is None or rr.work_order_id is None:
+                return None
+            wo = self._work_order_repo.get_by_id(project_id, rr.work_order_id)
+            if wo is None:
+                return None
+            return SourceWorkOrderRef(
+                work_order_id=str(wo.id),
+                workflow_version=wo.workflow_version,
+                work_order_name=wo.name,
+                work_order_status=wo.status.value,
+            )
+        except Exception:
+            return None

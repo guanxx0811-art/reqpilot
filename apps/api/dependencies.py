@@ -437,6 +437,12 @@ def get_requirement_read_service(session: SessionDep) -> Any:
     from reqpilot.infrastructure.database.repositories.requirement_repository import (
         SqlAlchemyRequirementRepository,
     )
+    from reqpilot.infrastructure.database.repositories.review_run_repository import (
+        SqlAlchemyReviewRunRepository,
+    )
+    from reqpilot.infrastructure.database.repositories.work_order_repository import (
+        SqlAlchemyWorkOrderRepository,
+    )
 
     return RequirementReadService(
         project_repo=SqlAlchemyProjectRepository(session),
@@ -445,6 +451,8 @@ def get_requirement_read_service(session: SessionDep) -> Any:
         issue_repo=SqlAlchemyIssueRepository(session),
         decision_repo=SqlAlchemyAnalysisDecisionRepository(session),
         action_item_repo=SqlAlchemyActionItemRepository(session),
+        work_order_repo=SqlAlchemyWorkOrderRepository(session),
+        review_run_repo=SqlAlchemyReviewRunRepository(session),
     )
 
 

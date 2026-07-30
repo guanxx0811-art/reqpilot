@@ -15,6 +15,9 @@ from apps.api.schemas.requirement import (
     IssueSummaryResponse,
     RequirementDetailResponse,
     RequirementSummaryResponse,
+    RequirementVersionDetailResponse,
+    RequirementVersionSummaryResponse,
+    SourceWorkOrderReference,
 )
 from reqpilot.domain.errors import NotFoundError
 
@@ -80,6 +83,8 @@ def get_requirement(
         origin_key=detail.origin_key,
         status=detail.status,
         current_version=detail.current_version,
+        latest_version=detail.latest_version,
+        total_versions=detail.total_versions,
         created_at=detail.created_at,
         title=detail.title,
         description=detail.description,
@@ -130,4 +135,107 @@ def get_requirement(
             )
             for a in detail.action_items
         ),
+        source_work_order=(
+            SourceWorkOrderReference(
+                work_order_id=detail.source_work_order.work_order_id,
+                workflow_version=detail.source_work_order.workflow_version,
+                work_order_name=detail.source_work_order.work_order_name,
+                work_order_status=detail.source_work_order.work_order_status,
+            )
+            if detail.source_work_order
+            else None
+        ),
+        current_effective_version=detail.current_effective_version,
+    )
+
+
+@router.get(
+    "/{requirement_id}/versions",
+    response_model=list[RequirementVersionSummaryResponse],
+)
+def list_requirement_versions(
+    project_id: UUID,
+    requirement_id: UUID,
+    svc: Annotated[Any, Depends(get_requirement_read_service)],
+) -> list[RequirementVersionSummaryResponse]:
+    """列出一个 Requirement 的全部历史版本——按 version_number 降序。"""
+    try:
+        summaries = svc.list_requirement_versions(project_id, requirement_id)
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+    return [
+        RequirementVersionSummaryResponse(
+            version_id=s.version_id,
+            requirement_id=s.requirement_id,
+            version_number=s.version_number,
+            title=s.title,
+            requirement_type=s.requirement_type,
+            status=s.status,
+            is_latest=s.is_latest,
+            is_current_effective=s.is_current_effective,
+            previous_version_id=s.previous_version_id,
+            source_work_order=(
+                SourceWorkOrderReference(
+                    work_order_id=s.source_work_order.work_order_id,
+                    workflow_version=s.source_work_order.workflow_version,
+                    work_order_name=s.source_work_order.work_order_name,
+                    work_order_status=s.source_work_order.work_order_status,
+                )
+                if s.source_work_order
+                else None
+            ),
+            registry_action=s.registry_action,
+            created_at=s.created_at,
+        )
+        for s in summaries
+    ]
+
+
+@router.get(
+    "/{requirement_id}/versions/{version_number}",
+    response_model=RequirementVersionDetailResponse,
+)
+def get_requirement_version(
+    project_id: UUID,
+    requirement_id: UUID,
+    version_number: int,
+    svc: Annotated[Any, Depends(get_requirement_read_service)],
+) -> RequirementVersionDetailResponse:
+    """获取单个 RequirementVersion 完整详情——历史只读。"""
+    try:
+        detail = svc.get_requirement_version_detail(project_id, requirement_id, version_number)
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+    return RequirementVersionDetailResponse(
+        version_id=detail.version_id,
+        requirement_id=detail.requirement_id,
+        version_number=detail.version_number,
+        title=detail.title,
+        description=detail.description,
+        requirement_type=detail.requirement_type,
+        user_role=detail.user_role,
+        scenario=detail.scenario,
+        expected_behavior=detail.expected_behavior,
+        business_rules=detail.business_rules,
+        acceptance_criteria=detail.acceptance_criteria,
+        risk_level=detail.risk_level,
+        confidence=detail.confidence,
+        status=detail.status,
+        is_latest=detail.is_latest,
+        is_current_effective=detail.is_current_effective,
+        previous_version_id=detail.previous_version_id,
+        source_work_order=(
+            SourceWorkOrderReference(
+                work_order_id=detail.source_work_order.work_order_id,
+                workflow_version=detail.source_work_order.workflow_version,
+                work_order_name=detail.source_work_order.work_order_name,
+                work_order_status=detail.source_work_order.work_order_status,
+            )
+            if detail.source_work_order
+            else None
+        ),
+        registry_action=detail.registry_action,
+        created_at=detail.created_at,
     )
