@@ -85,6 +85,7 @@ class SqlAlchemyWorkOrderRepository:
         record.ai_review_goal = work_order.ai_review_goal
         record.source_work_order_id = work_order.source_work_order_id
         record.current_review_run_id = work_order.current_review_run_id
+        record.row_version = work_order.row_version + 1
         record.updated_at = datetime.now(UTC)
         self._session.flush()
         return _to_entity(record)
@@ -137,6 +138,7 @@ def _to_entity(record: WorkOrderRecord) -> WorkOrder:
         ai_review_goal=record.ai_review_goal,
         source_work_order_id=record.source_work_order_id,
         current_review_run_id=record.current_review_run_id,
+        row_version=record.row_version,
         created_at=record.created_at,
         updated_at=record.updated_at,
     )

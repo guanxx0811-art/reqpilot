@@ -67,6 +67,7 @@ class WorkOrderRecord(Base):
 
     source_work_order_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     current_review_run_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
+    row_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()

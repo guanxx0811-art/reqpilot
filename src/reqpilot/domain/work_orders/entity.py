@@ -46,6 +46,7 @@ class WorkOrder:
 
     source_work_order_id: UUID | None = None
     current_review_run_id: UUID | None = None
+    row_version: int = 1
 
     created_at: datetime | None = None
     updated_at: datetime | None = None
