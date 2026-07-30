@@ -19,6 +19,7 @@ import {
   useReviewDetail, useSaveReviewDecisions, useCompleteReview,
   useRetryRegistration, useRegistrationResult,
 } from '../hooks';
+import { useWorkOrderLifecycle, usePreviousVersionRef, useWorkOrderEditLock, useReReview, useVoidWorkOrder } from '../lifecycle-hooks';
 import { LoadingState } from '@/components/LoadingState';
 import { ErrorState } from '@/components/ErrorState';
 import { EmptyState } from '@/components/EmptyState';
@@ -68,9 +69,18 @@ export function WorkOrderDetailPage() {
   const projectId = currentProject?.id;
   const { data: wo, isLoading, isError, error, refetch } = useWorkOrder(projectId, workOrderId);
 
+  // ── Lifecycle ──
+  const { data: lifecycle } = useWorkOrderLifecycle(projectId, workOrderId);
+  const { data: prevVersionRef } = usePreviousVersionRef(projectId, workOrderId);
+
+  const canEdit = lifecycle?.can_edit ?? false;
+  const editLock = useWorkOrderEditLock(projectId, workOrderId, canEdit);
+  const reReviewMutation = useReReview(projectId ?? '');
+  const voidMutation = useVoidWorkOrder(projectId ?? '');
+
   useEffect(() => {
     if (!wo) return;
-    const polling = new Set(['queued', 'running', 'ai_review_queued', 'ai_review_running', 'registration_in_progress']);
+    const polling = new Set(['queued', 'running', 'ai_review_queued', 'ai_review_running', 'registration_in_progress', 'cancelling']);
     if (polling.has(wo.status)) {
       const interval = setInterval(() => refetch(), 3000);
       return () => clearInterval(interval);
@@ -116,6 +126,8 @@ export function WorkOrderDetailPage() {
 
   const inPhase = (p: string) => wo.phase === p;
   const pastPhase = (p: string) => PHASE_ORDER.indexOf(wo.phase) > PHASE_ORDER.indexOf(p);
+  // Readonly: not editable lifecycle, or locked by other session, or terminal status
+  const isReadonly = !canEdit || editLock.isLockedByOther || wo.status === 'completed' || wo.status === 'cancelled';
 
   return (
     <div style={{ maxWidth: 1440, margin: '0 auto', width: '100%' }}>
@@ -128,6 +140,88 @@ export function WorkOrderDetailPage() {
       </div>
       <Steps current={currentStep} size="small" items={PHASE_ORDER.map((p, i) => ({ title: label.workOrderPhase(p), status: (i < currentStep ? 'finish' : i === currentStep ? 'process' : 'wait') as 'finish' | 'process' | 'wait' }))} style={{ marginBottom: 24 }} />
 
+      {/* ── Lifecycle Summary + Actions ── */}
+      {lifecycle && (
+        <div style={{
+          padding: '12px 16px', backgroundColor: '#FAFAFC', borderRadius: 8,
+          marginBottom: 16, display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap',
+          border: '1px solid #EEEDF2',
+        }}>
+          <Space size={16} wrap>
+            <span style={{ fontSize: 13 }}>
+              <Text type="secondary">版本 </Text>
+              <Text strong>v{lifecycle.workflow_version}</Text>
+              {!lifecycle.is_latest_version && <Tag style={{ marginLeft: 6 }}>旧版本</Tag>}
+              {lifecycle.is_current_effective_version && <Tag color="blue" style={{ marginLeft: 4 }}>当前有效</Tag>}
+            </span>
+            {lifecycle.source_work_order_id && prevVersionRef && (
+              <Button type="link" size="small" onClick={() => navigate(`/work-orders/${lifecycle.source_work_order_id}`)} style={{ padding: 0 }}>
+                上一版本：v{prevVersionRef.source_workflow_version}
+              </Button>
+            )}
+            {editLock.isLockedByOther && (
+              <Tag color="warning">其他会话正在编辑 — 只读</Tag>
+            )}
+            {!canEdit && (
+              <Tag>{label.workOrderStatus(wo.status)}（只读）</Tag>
+            )}
+          </Space>
+          <div style={{ flex: 1 }} />
+          <Space size={8}>
+            {lifecycle.can_re_review && (
+              <Button
+                size="small"
+                onClick={() => {
+                  const ok = window.confirm('将创建新的工作流版本。历史版本保持只读，新版本将引用上一版本。');
+                  if (!ok) return;
+                  reReviewMutation.mutateAsync(workOrderId!).then((newWo) => {
+                    message.success(`已创建新版本 v${newWo.workflow_version}`);
+                    navigate(`/work-orders/${newWo.id}`);
+                  }).catch(() => message.error('重新评审失败'));
+                }}
+                loading={reReviewMutation.isPending}
+              >
+                重新评审
+              </Button>
+            )}
+            {lifecycle.can_void && (
+              <Button
+                size="small"
+                danger
+                onClick={() => {
+                  const statusText = wo.status === 'running' ? '本次工作单不会继续执行' : '本次工作单将被取消';
+                  const ok = window.confirm(`取消后，${statusText}，当前正式需求基线不会发生变化。确定要取消吗？`);
+                  if (!ok) return;
+                  voidMutation.mutateAsync(workOrderId!).then(() => {
+                    message.success(wo.status === 'running' ? '已请求取消' : '已取消');
+                    refetch();
+                  }).catch(() => message.error('取消失败'));
+                }}
+                loading={voidMutation.isPending}
+              >
+                {wo.status === 'running' ? '请求取消' : '取消'}
+              </Button>
+            )}
+          </Space>
+        </div>
+      )}
+
+      {/* Edit lock warning */}
+      {editLock.isLockedByOther && (
+        <Alert
+          message="当前工作单正在其他会话中编辑，暂时以只读方式打开。"
+          type="warning" showIcon style={{ marginBottom: 16 }}
+        />
+      )}
+
+      {/* Edit lock acquire prompt (not owner, can edit, not locked by other) */}
+      {!editLock.isOwner && canEdit && !editLock.isLockedByOther && wo.phase !== 'requirement_registration' && (
+        <div style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 12 }}>
+          <Button size="small" onClick={() => editLock.acquire()}>开始编辑</Button>
+          <Text type="secondary" style={{ fontSize: 12 }}>获取编辑锁以修改本工作单</Text>
+        </div>
+      )}
+
       <Alert message="模拟 AI 结果，仅用于本地流程验证" type="info" showIcon style={{ marginBottom: 16 }} banner />
 
       {/* Phase 1 */}
@@ -136,7 +230,7 @@ export function WorkOrderDetailPage() {
           label: <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}><span style={{ fontWeight: 600 }}>{label.workOrderPhase('document_preparation')}</span>{pastPhase('document_preparation') && <Tag color="success">已完成</Tag>}{inPhase('document_preparation') && <Text type="secondary">{wo.name}</Text>}</div>,
           children: (
             <Card styles={{ body: { padding: 20 } }}>
-              {inPhase('document_preparation') && !editMode && (<><Descriptions column={1} size="small" style={{ marginBottom: 16 }}><Descriptions.Item label="名称">{wo.name}</Descriptions.Item>{wo.user_business_version && <Descriptions.Item label="业务版本">{wo.user_business_version}</Descriptions.Item>}<Descriptions.Item label="原始需求"><pre style={{ whiteSpace: 'pre-wrap', margin: 0, fontFamily: 'inherit', fontSize: 13 }}>{wo.original_requirement}</pre></Descriptions.Item>{wo.background && <Descriptions.Item label="背景">{wo.background}</Descriptions.Item>}{wo.ai_review_goal && <Descriptions.Item label="AI 评审目标">{wo.ai_review_goal}</Descriptions.Item>}</Descriptions><Space><Button icon={<EditOutlined />} onClick={() => setEditMode(true)}>编辑</Button><Button type="primary" icon={<ThunderboltOutlined />} onClick={handleStartReview} loading={startMutation.isPending}>提交并开始 AI 评审</Button></Space></>)}
+              {inPhase('document_preparation') && !editMode && (<><Descriptions column={1} size="small" style={{ marginBottom: 16 }}><Descriptions.Item label="名称">{wo.name}</Descriptions.Item>{wo.user_business_version && <Descriptions.Item label="业务版本">{wo.user_business_version}</Descriptions.Item>}<Descriptions.Item label="原始需求"><pre style={{ whiteSpace: 'pre-wrap', margin: 0, fontFamily: 'inherit', fontSize: 13 }}>{wo.original_requirement}</pre></Descriptions.Item>{wo.background && <Descriptions.Item label="背景">{wo.background}</Descriptions.Item>}{wo.ai_review_goal && <Descriptions.Item label="AI 评审目标">{wo.ai_review_goal}</Descriptions.Item>}</Descriptions><Space><Button icon={<EditOutlined />} onClick={() => setEditMode(true)} disabled={isReadonly}>编辑</Button><Button type="primary" icon={<ThunderboltOutlined />} onClick={handleStartReview} loading={startMutation.isPending} disabled={isReadonly}>提交并开始 AI 评审</Button></Space></>)}
               {(inPhase('document_preparation') && editMode) && (<Form layout="vertical" size="small"><Form.Item label="名称" required><Input value={formValues.name} onChange={e => setFormValues(v => ({ ...v, name: e.target.value }))} maxLength={200} /></Form.Item><Form.Item label="原始需求" required><Input.TextArea value={formValues.original_requirement} onChange={e => setFormValues(v => ({ ...v, original_requirement: e.target.value }))} rows={4} /></Form.Item><Form.Item label="业务版本"><Input value={formValues.user_business_version} onChange={e => setFormValues(v => ({ ...v, user_business_version: e.target.value }))} maxLength={100} /></Form.Item><Form.Item label="需求背景"><Input.TextArea value={formValues.background} onChange={e => setFormValues(v => ({ ...v, background: e.target.value }))} rows={3} /></Form.Item><Form.Item label="AI 评审目标"><Input.TextArea value={formValues.ai_review_goal} onChange={e => setFormValues(v => ({ ...v, ai_review_goal: e.target.value }))} rows={2} /></Form.Item><Space><Button type="primary" icon={<SaveOutlined />} onClick={handleSave} loading={saveMutation.isPending}>保存</Button><Button onClick={() => setEditMode(false)}>取消</Button></Space></Form>)}
               {pastPhase('document_preparation') && (<Descriptions column={1} size="small"><Descriptions.Item label="名称">{wo.name}</Descriptions.Item>{wo.user_business_version && <Descriptions.Item label="业务版本">{wo.user_business_version}</Descriptions.Item>}<Descriptions.Item label="原始需求"><pre style={{ whiteSpace: 'pre-wrap', margin: 0, fontFamily: 'inherit', fontSize: 13 }}>{wo.original_requirement}</pre></Descriptions.Item></Descriptions>)}
             </Card>
