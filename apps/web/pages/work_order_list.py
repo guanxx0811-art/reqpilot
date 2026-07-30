@@ -181,3 +181,7 @@ def run(client: ReqPilotApiClient | None = None) -> None:
                                 st.switch_page("pages/work_order_detail.py")
 
         st.divider()
+
+
+if __name__ == "__main__":
+    run()

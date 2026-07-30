@@ -226,3 +226,7 @@ def run(client: ReqPilotApiClient | None = None) -> None:
         st.button(
             "保存当前阶段", disabled=True, use_container_width=True, help="保存功能将在 10A-2 实现"
         )
+
+
+if __name__ == "__main__":
+    run()

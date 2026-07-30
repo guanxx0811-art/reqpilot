@@ -118,3 +118,7 @@ def run(client: ReqPilotApiClient | None = None) -> None:
     st.divider()
     if st.button("← 返回工作单列表", type="secondary"):
         st.switch_page("pages/work_order_list.py")
+
+
+if __name__ == "__main__":
+    run()
