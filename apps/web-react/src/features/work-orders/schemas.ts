@@ -129,6 +129,105 @@ export const documentVersionSimpleSchema = z.object({
   version_number: z.number().int().nullable().optional(),
 });
 
+// ── Phase 10A-3: Human Review ──
+
+export const editedContentSchema = z.object({
+  title: z.string().min(1, '标题不能为空'),
+  description: z.string().nullable().optional(),
+  requirement_type: z.string(),
+  user_role: z.string().nullable().optional(),
+  scenario: z.string().nullable().optional(),
+  expected_behavior: z.string().nullable().optional(),
+  business_rules: z.array(z.string()),
+  acceptance_criteria: z.array(z.string()),
+  risk_level: z.string(),
+  confidence: z.number().nullable().optional(),
+});
+// Response includes internal round-trip fields
+export const editedContentResponseSchema = editedContentSchema.extend({
+  id: z.string().nullable().optional(),
+  project_id: z.string().nullable().optional(),
+  requirement_id: z.string().nullable().optional(),
+  version_number: z.number().int().nullable().optional(),
+  review_run_id: z.string().nullable().optional(),
+});
+
+export const reviewDecisionEntrySchema = z.object({
+  requirement_id: z.string().uuid(),
+  decision: z.enum(['confirmed', 'confirmed_after_edit', 'clarification_required', 'rejected']),
+  edited_content: editedContentSchema.nullable().optional(),
+  clarification_note: z.string().max(2000).nullable().optional(),
+  rejection_reason: z.string().max(2000).nullable().optional(),
+  registry_action: z
+    .enum(['create_new', 'update_existing', 'no_longer_applicable'])
+    .nullable()
+    .optional(),
+  target_requirement_id: z.string().uuid().nullable().optional(),
+  comment: z.string().max(2000).nullable().optional(),
+});
+
+export const submitDecisionsRequestSchema = z.object({
+  submission_id: z.string().uuid(),
+  decisions: z.array(reviewDecisionEntrySchema).min(1),
+  actor_id: z.string().max(128).nullable().optional(),
+});
+
+export const submitDecisionsResponseSchema = z.object({
+  accepted_count: z.number().int(),
+  idempotent: z.boolean(),
+  work_order_status: z.string(),
+  work_order_phase: z.string(),
+});
+
+export const aiCandidateItemSchema = z.object({
+  requirement_id: z.string(),
+  origin_key: z.string(),
+  status: z.string(),
+  title: z.string(),
+  description: z.string().nullable(),
+  requirement_type: z.string(),
+});
+
+export const savedDecisionItemSchema = z.object({
+  requirement_id: z.string(),
+  decision: z.string(),
+  registry_action: z.string().nullable().optional(),
+  target_requirement_id: z.string().nullable().optional(),
+  clarification_note: z.string().nullable().optional(),
+  rejection_reason: z.string().nullable().optional(),
+  comment: z.string().nullable().optional(),
+  edited_content: editedContentResponseSchema.nullable().optional(),
+  decided_at: z.string().nullable().optional(),
+});
+
+export const reviewDetailSchema = z.object({
+  phase: z.string(),
+  status: z.string(),
+  current_review_run_id: z.string().nullable(),
+  ai_candidates: z.array(aiCandidateItemSchema),
+  saved_decisions: z.array(savedDecisionItemSchema),
+});
+
+export const registrationResultSchema = z.object({
+  confirmed_count: z.number().int(),
+  confirmed_after_edit_count: z.number().int(),
+  clarification_required_count: z.number().int(),
+  rejected_count: z.number().int(),
+  create_new_count: z.number().int(),
+  update_existing_count: z.number().int(),
+  no_longer_applicable_count: z.number().int(),
+  failed_entries: z.array(z.record(z.string(), z.unknown())),
+  work_order_status: z.string(),
+  work_order_phase: z.string(),
+});
+
+export const registrationSummarySchema = z.object({
+  phase: z.string(),
+  status: z.string(),
+  current_review_run_id: z.string().nullable(),
+  counts: z.record(z.string(), z.number().int()),
+});
+
 export type WorkOrder = z.infer<typeof workOrderSchema>;
 export type WorkOrderFamilyGroup = z.infer<typeof workOrderFamilyGroupSchema>;
 export type CreateWorkOrderInput = z.infer<typeof createWorkOrderSchema>;
@@ -139,3 +238,12 @@ export type AIReviewDetail = z.infer<typeof aiReviewDetailSchema>;
 export type RequirementResult = z.infer<typeof requirementResultSchema>;
 export type EvidenceItem = z.infer<typeof evidenceItemSchema>;
 export type DocumentVersionSimple = z.infer<typeof documentVersionSimpleSchema>;
+export type EditedContent = z.infer<typeof editedContentSchema>;
+export type ReviewDecisionEntry = z.infer<typeof reviewDecisionEntrySchema>;
+export type SubmitDecisionsRequest = z.infer<typeof submitDecisionsRequestSchema>;
+export type SubmitDecisionsResponse = z.infer<typeof submitDecisionsResponseSchema>;
+export type AICandidateItem = z.infer<typeof aiCandidateItemSchema>;
+export type SavedDecisionItem = z.infer<typeof savedDecisionItemSchema>;
+export type ReviewDetail = z.infer<typeof reviewDetailSchema>;
+export type RegistrationResult = z.infer<typeof registrationResultSchema>;
+export type RegistrationSummary = z.infer<typeof registrationSummarySchema>;

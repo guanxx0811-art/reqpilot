@@ -113,3 +113,70 @@ export async function submitForHumanReview(
   );
   return workOrderSchema.parse(raw);
 }
+
+// ── Phase 10A-3: Human Review ──
+import {
+  reviewDetailSchema,
+  submitDecisionsResponseSchema,
+  registrationResultSchema,
+  registrationSummarySchema,
+} from './schemas';
+import type {
+  ReviewDetail,
+  SubmitDecisionsRequest,
+  SubmitDecisionsResponse,
+  RegistrationResult,
+  RegistrationSummary,
+} from './schemas';
+
+export async function fetchReviewDetail(
+  projectId: string,
+  workOrderId: string,
+): Promise<ReviewDetail> {
+  const raw = await apiClient.get<unknown>(
+    `/projects/${projectId}/work-orders/${workOrderId}/review-detail`,
+  );
+  return reviewDetailSchema.parse(raw);
+}
+
+export async function saveReviewDecisions(
+  projectId: string,
+  workOrderId: string,
+  request: SubmitDecisionsRequest,
+): Promise<SubmitDecisionsResponse> {
+  const raw = await apiClient.post<unknown>(
+    `/projects/${projectId}/work-orders/${workOrderId}/review-decisions`,
+    request,
+  );
+  return submitDecisionsResponseSchema.parse(raw);
+}
+
+export async function completeReview(
+  projectId: string,
+  workOrderId: string,
+): Promise<RegistrationResult> {
+  const raw = await apiClient.post<unknown>(
+    `/projects/${projectId}/work-orders/${workOrderId}/complete-review`,
+  );
+  return registrationResultSchema.parse(raw);
+}
+
+export async function retryRegistration(
+  projectId: string,
+  workOrderId: string,
+): Promise<RegistrationResult> {
+  const raw = await apiClient.post<unknown>(
+    `/projects/${projectId}/work-orders/${workOrderId}/retry-registration`,
+  );
+  return registrationResultSchema.parse(raw);
+}
+
+export async function fetchRegistrationResult(
+  projectId: string,
+  workOrderId: string,
+): Promise<RegistrationSummary> {
+  const raw = await apiClient.get<unknown>(
+    `/projects/${projectId}/work-orders/${workOrderId}/registration-result`,
+  );
+  return registrationSummarySchema.parse(raw);
+}

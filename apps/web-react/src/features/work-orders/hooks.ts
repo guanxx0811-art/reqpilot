@@ -9,6 +9,11 @@ import {
   getAIReviewDetail,
   updateAIResults,
   submitForHumanReview,
+  fetchReviewDetail,
+  saveReviewDecisions,
+  completeReview,
+  retryRegistration,
+  fetchRegistrationResult,
 } from './api';
 import type {
   CreateWorkOrderInput,
@@ -122,5 +127,64 @@ export function useSubmitForHumanReview(projectId: string, woId: string) {
       qc.setQueryData(workOrderKey(projectId, woId), wo);
       qc.invalidateQueries({ queryKey: workOrdersKey(projectId) });
     },
+  });
+}
+
+// ── Phase 10A-3: Human Review Hooks ──
+const reviewDetailKey = (projectId: string, woId: string) =>
+  ['reviewDetail', projectId, woId] as const;
+const registrationResultKey = (projectId: string, woId: string) =>
+  ['registrationResult', projectId, woId] as const;
+
+export function useReviewDetail(projectId: string | undefined, woId: string | undefined) {
+  return useQuery({
+    queryKey: reviewDetailKey(projectId!, woId!),
+    queryFn: () => fetchReviewDetail(projectId!, woId!),
+    enabled: !!projectId && !!woId,
+  });
+}
+
+export function useSaveReviewDecisions(projectId: string, woId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (request: Parameters<typeof saveReviewDecisions>[2]) =>
+      saveReviewDecisions(projectId, woId, request),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: reviewDetailKey(projectId, woId) });
+      qc.invalidateQueries({ queryKey: workOrderKey(projectId, woId) });
+      qc.invalidateQueries({ queryKey: workOrdersKey(projectId) });
+    },
+  });
+}
+
+export function useCompleteReview(projectId: string, woId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => completeReview(projectId, woId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: workOrderKey(projectId, woId) });
+      qc.invalidateQueries({ queryKey: workOrdersKey(projectId) });
+      qc.invalidateQueries({ queryKey: registrationResultKey(projectId, woId) });
+      qc.invalidateQueries({ queryKey: reviewDetailKey(projectId, woId) });
+    },
+  });
+}
+
+export function useRetryRegistration(projectId: string, woId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => retryRegistration(projectId, woId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: workOrderKey(projectId, woId) });
+      qc.invalidateQueries({ queryKey: registrationResultKey(projectId, woId) });
+    },
+  });
+}
+
+export function useRegistrationResult(projectId: string | undefined, woId: string | undefined) {
+  return useQuery({
+    queryKey: registrationResultKey(projectId!, woId!),
+    queryFn: () => fetchRegistrationResult(projectId!, woId!),
+    enabled: !!projectId && !!woId,
   });
 }
