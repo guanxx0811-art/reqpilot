@@ -743,6 +743,107 @@ class ReqPilotApiClient:
         data = self._handle_response(response, 200)
         return WorkOrderInfo.from_response(data)
 
+    def save_document_preparation(
+        self,
+        project_id: UUID,
+        work_order_id: UUID,
+        name: str | None = None,
+        original_requirement: str | None = None,
+        user_business_version: str | None = None,
+        background: str | None = None,
+        ai_review_goal: str | None = None,
+        document_versions: list[dict[str, str]] | None = None,
+    ) -> WorkOrderInfo:
+        body: dict[str, object] = {}
+        if name is not None:
+            body["name"] = name
+        if original_requirement is not None:
+            body["original_requirement"] = original_requirement
+        if user_business_version is not None:
+            body["user_business_version"] = user_business_version
+        if background is not None:
+            body["background"] = background
+        if ai_review_goal is not None:
+            body["ai_review_goal"] = ai_review_goal
+        if document_versions is not None:
+            body["document_versions"] = [
+                {"document_id": e["document_id"], "document_version_id": e["document_version_id"]}
+                for e in document_versions
+            ]
+        response = self._patch(f"/projects/{project_id}/work-orders/{work_order_id}", body)
+        data = self._handle_response(response, 200)
+        return WorkOrderInfo.from_response(data)
+
+    def start_ai_review(self, project_id: UUID, work_order_id: UUID) -> AIReviewStartInfo:
+        response = self._post(f"/projects/{project_id}/work-orders/{work_order_id}/ai-reviews")
+        data = self._handle_response(response, 201)
+        return AIReviewStartInfo.from_response(data)
+
+    def list_ai_reviews(self, project_id: UUID, work_order_id: UUID) -> list[AIReviewInfo]:
+        response = self._get(f"/projects/{project_id}/work-orders/{work_order_id}/ai-reviews")
+        items = self._parse_list_response(response, 200)
+        return [AIReviewInfo.from_response(item) for item in items]
+
+    def get_ai_review_detail(
+        self, project_id: UUID, work_order_id: UUID, review_run_id: UUID
+    ) -> AIReviewDetail:
+        response = self._get(
+            f"/projects/{project_id}/work-orders/{work_order_id}/ai-reviews/{review_run_id}"
+        )
+        data = self._handle_response(response, 200)
+        return AIReviewDetail.from_response(data)
+
+    def update_ai_results(
+        self,
+        project_id: UUID,
+        work_order_id: UUID,
+        review_run_id: UUID,
+        requirements: list[dict[str, object]],
+    ) -> None:
+        response = self._patch(
+            f"/projects/{project_id}/work-orders/{work_order_id}"
+            f"/ai-reviews/{review_run_id}/results",
+            body={"requirements": requirements},
+        )
+        self._handle_response(response, 200)
+
+    def select_review_run(
+        self, project_id: UUID, work_order_id: UUID, review_run_id: UUID
+    ) -> WorkOrderInfo:
+        response = self._post(
+            f"/projects/{project_id}/work-orders/{work_order_id}/ai-reviews/{review_run_id}/select"
+        )
+        data = self._handle_response(response, 200)
+        return WorkOrderInfo.from_response(data)
+
+    def submit_for_human_review(self, project_id: UUID, work_order_id: UUID) -> WorkOrderInfo:
+        response = self._post(
+            f"/projects/{project_id}/work-orders/{work_order_id}/submit-human-review"
+        )
+        data = self._handle_response(response, 200)
+        return WorkOrderInfo.from_response(data)
+
+    def get_work_order_document_versions(
+        self, project_id: UUID, work_order_id: UUID
+    ) -> list[dict[str, object]]:
+        response = self._get(
+            f"/projects/{project_id}/work-orders/{work_order_id}/document-versions"
+        )
+        items = self._parse_list_response(response, 200)
+        result: list[dict[str, object]] = []
+        for item in items:
+            d = _require_dict(item)
+            result.append(
+                {
+                    "document_id": str(_require_str(d.get("document_id"))),
+                    "document_version_id": str(_require_str(d.get("document_version_id"))),
+                    "filename": _require_opt_str(d.get("filename")),
+                    "document_type": _require_opt_str(d.get("document_type")),
+                    "version_number": _require_opt_int(d.get("version_number")),
+                }
+            )
+        return result
+
     # ── Requirements ──
 
     def list_requirements(
@@ -1047,6 +1148,91 @@ class WorkOrderFamilyGroup:
             status=_require_str(d.get("status")),
             updated_at=_require_str(d.get("updated_at")),
             versions=tuple(WorkOrderInfo.from_response(v) for v in versions_raw),
+        )
+
+
+# ── AI Review DTO (Phase 10A-2) ──
+
+
+@dataclass(frozen=True, slots=True)
+class AIReviewStartInfo:
+    review_run_id: UUID
+    workflow_execution_id: UUID
+    review_run_status: str
+    workflow_status: str
+    requirements_count: int
+
+    @classmethod
+    def from_response(cls, item: object) -> AIReviewStartInfo:
+        d = _require_dict(item)
+        return cls(
+            review_run_id=_require_uuid(d.get("review_run_id")),
+            workflow_execution_id=_require_uuid(d.get("workflow_execution_id")),
+            review_run_status=_require_str(d.get("review_run_status")),
+            workflow_status=_require_str(d.get("workflow_status")),
+            requirements_count=_require_int(d.get("requirements_count")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class AIReviewInfo:
+    review_run_id: UUID
+    status: str
+    workflow_execution_id: UUID | None
+    workflow_status: str | None
+    review_goal: str | None
+    created_at: str
+    completed_at: str | None
+    is_current: bool
+    requirements_count: int
+
+    @classmethod
+    def from_response(cls, item: object) -> AIReviewInfo:
+        d = _require_dict(item)
+        return cls(
+            review_run_id=_require_uuid(d.get("review_run_id")),
+            status=_require_str(d.get("status")),
+            workflow_execution_id=_require_opt_uuid(d.get("workflow_execution_id")),
+            workflow_status=_require_opt_str(d.get("workflow_status")),
+            review_goal=_require_opt_str(d.get("review_goal")),
+            created_at=_require_str(d.get("created_at")),
+            completed_at=_require_opt_str(d.get("completed_at")),
+            is_current=_require_bool(d.get("is_current")),
+            requirements_count=_require_int(d.get("requirements_count")),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class AIReviewDetail:
+    review_run_id: UUID
+    status: str
+    workflow_execution_id: UUID | None
+    workflow_status: str | None
+    review_goal: str | None
+    created_at: str
+    completed_at: str | None
+    source_document_versions: tuple[dict[str, object], ...]
+    requirements: tuple[dict[str, object], ...]
+
+    @classmethod
+    def from_response(cls, data: object) -> AIReviewDetail:
+        d = _require_dict(data)
+        src_raw = d.get("source_document_versions")
+        if not isinstance(src_raw, list):
+            raise UnexpectedResponse()
+        req_raw = d.get("requirements")
+        if not isinstance(req_raw, list):
+            raise UnexpectedResponse()
+        return cls(
+            review_run_id=_require_uuid(d.get("review_run_id")),
+            status=_require_str(d.get("status")),
+            workflow_execution_id=_require_opt_uuid(d.get("workflow_execution_id")),
+            workflow_status=_require_opt_str(d.get("workflow_status")),
+            review_goal=_require_opt_str(d.get("review_goal")),
+            created_at=_require_str(d.get("created_at")),
+            completed_at=_require_opt_str(d.get("completed_at")),
+            source_document_versions=tuple(_require_dict(s) for s in src_raw),
+            requirements=tuple(_require_dict(r) for r in req_raw),
         )
 
 
