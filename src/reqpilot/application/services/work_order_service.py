@@ -125,3 +125,87 @@ class WorkOrderService:
         if wo is None:
             raise NotFoundError(f"WorkOrder {work_order_id} 不存在")
         return wo
+
+    def re_review(self, project_id: UUID, work_order_id: UUID) -> WorkOrder:
+        """从已完成的有效 WorkOrder 创建重评审版本。
+
+        规则：
+        - 源 WorkOrder 必须是已完成 (COMPLETED)
+        - 源 WorkOrder 必须是该 family 的当前有效版本
+        - 同一 family 不能有未完成版本（DB 约束保证）
+        - 新版本 workflow_version = max(现有版本号) + 1
+        - 继承：name, original_requirement, user_business_version, background, ai_review_goal
+        """
+        from reqpilot.domain.errors import ConflictError
+
+        source = self._repo.get_by_id(project_id, work_order_id)
+        if source is None:
+            raise NotFoundError(f"WorkOrder {work_order_id} 不存在")
+
+        if source.status is not WorkOrderStatus.COMPLETED:
+            raise ConflictError("只有已完成的 WorkOrder 可以重新评审")
+
+        # 检查是否为当前有效版本
+        all_in_family = [
+            w for w in self._repo.list_by_project(project_id)
+            if w.family_id == source.family_id
+        ]
+        completed = [w for w in all_in_family if w.status is WorkOrderStatus.COMPLETED]
+        if not completed:
+            raise ConflictError("没有有效的已完成版本")
+        completed.sort(key=lambda w: w.workflow_version, reverse=True)
+        if completed[0].id != source.id:
+            raise ConflictError("只有当前有效版本可以重新评审")
+
+        next_version = self._repo.get_next_workflow_version(source.family_id)
+
+        new_wo = WorkOrder(
+            id=uuid4(),
+            project_id=project_id,
+            family_id=source.family_id,
+            workflow_version=next_version,
+            name=source.name,
+            original_requirement=source.original_requirement,
+            user_business_version=source.user_business_version,
+            background=source.background,
+            ai_review_goal=source.ai_review_goal,
+            source_work_order_id=source.id,
+            phase=WorkOrderPhase.DOCUMENT_PREPARATION,
+            status=WorkOrderStatus.DRAFT,
+        )
+        return self._repo.create(new_wo)
+
+    def get_family_versions(self, project_id: UUID, family_id: UUID) -> list[WorkOrder]:
+        """获取同一版本族的所有版本（workflow_version DESC）。"""
+        all_wos = self._repo.list_by_project(project_id)
+        family_versions = [w for w in all_wos if w.family_id == family_id]
+        family_versions.sort(key=lambda w: w.workflow_version, reverse=True)
+        if not family_versions:
+            raise NotFoundError(f"Family {family_id} 不存在或无版本")
+        return family_versions
+
+    def get_previous_version_reference(
+        self, project_id: UUID, work_order_id: UUID
+    ) -> dict[str, object]:
+        """获取上版参考快照——只读。"""
+        wo = self._repo.get_by_id(project_id, work_order_id)
+        if wo is None:
+            raise NotFoundError(f"WorkOrder {work_order_id} 不存在")
+        if wo.source_work_order_id is None:
+            raise NotFoundError("该版本无来源版本")
+
+        source = self._repo.get_by_id(project_id, wo.source_work_order_id)
+        if source is None:
+            raise NotFoundError(f"来源 WorkOrder {wo.source_work_order_id} 不存在")
+
+        return {
+            "source_work_order_id": str(source.id),
+            "source_workflow_version": source.workflow_version,
+            "source_name": source.name,
+            "source_user_business_version": source.user_business_version,
+            "source_phase": source.phase.value,
+            "source_status": source.status.value,
+            "source_original_requirement": source.original_requirement,
+            "source_background": source.background,
+            "source_ai_review_goal": source.ai_review_goal,
+        }

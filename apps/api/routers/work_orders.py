@@ -147,6 +147,69 @@ def get_work_order(
 
 
 # ═══════════════════════════════════════════════════════════
+# Phase 10A-4 端点：重新评审与版本族
+# ═══════════════════════════════════════════════════════════
+
+
+@router.post(
+    "/{work_order_id}/re-review",
+    response_model=WorkOrderRead,
+    status_code=201,
+    responses=_ERROR_RESPONSES,
+)
+def re_review_work_order(
+    project_id: UUID,
+    work_order_id: UUID,
+    service: Annotated[WorkOrderService, Depends(get_work_order_service)],
+) -> WorkOrderRead:
+    """从已完成有效版本创建重新评审——生成新的 workflow_version。"""
+    try:
+        wo = service.re_review(project_id, work_order_id)
+        return _wo_to_read(wo)
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@router.get(
+    "/families/{family_id}/versions",
+    response_model=list[WorkOrderRead],
+    responses=_ERROR_RESPONSES,
+)
+def get_family_versions(
+    project_id: UUID,
+    family_id: UUID,
+    service: Annotated[WorkOrderService, Depends(get_work_order_service)],
+) -> list[WorkOrderRead]:
+    """获取同一版本族的所有版本。"""
+    try:
+        versions = service.get_family_versions(project_id, family_id)
+        return [_wo_to_read(v) for v in versions]
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+@router.get(
+    "/{work_order_id}/previous-version-reference",
+    response_model=dict,
+    responses=_ERROR_RESPONSES,
+)
+def get_previous_version_reference(
+    project_id: UUID,
+    work_order_id: UUID,
+    service: Annotated[WorkOrderService, Depends(get_work_order_service)],
+) -> dict:
+    """获取上版参考快照——只读。"""
+    try:
+        return service.get_previous_version_reference(project_id, work_order_id)
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+# ═══════════════════════════════════════════════════════════
 # Phase 10A-2 端点：文档准备
 # ═══════════════════════════════════════════════════════════
 
