@@ -26,6 +26,9 @@ from reqpilot.infrastructure.database.models.review_decision import ReviewDecisi
 from reqpilot.infrastructure.database.models.review_run import ReviewRunRecord
 from reqpilot.infrastructure.database.models.review_run_source import ReviewRunSourceRecord
 from reqpilot.infrastructure.database.models.work_order import WorkOrderRecord
+from reqpilot.infrastructure.database.models.work_order_document_version import (
+    WorkOrderDocumentVersionRecord,
+)
 from reqpilot.infrastructure.database.models.workflow_execution import (
     ReviewWorkflowExecutionRecord,
 )
@@ -51,5 +54,6 @@ __all__ = [
     "ReviewRunRecord",
     "ReviewRunSourceRecord",
     "ReviewWorkflowExecutionRecord",
+    "WorkOrderDocumentVersionRecord",
     "WorkOrderRecord",
 ]

@@ -42,6 +42,9 @@ from reqpilot.infrastructure.database.repositories.review_decision_repository im
 from reqpilot.infrastructure.database.repositories.review_run_repository import (
     SqlAlchemyReviewRunRepository,
 )
+from reqpilot.infrastructure.database.repositories.work_order_repository import (
+    SqlAlchemyWorkOrderRepository,
+)
 from reqpilot.infrastructure.database.repositories.workflow_execution_repository import (
     SqlAlchemyWorkflowExecutionRepository,
 )
@@ -65,11 +68,13 @@ class SqlAlchemyUnitOfWork:
         self._issues: SqlAlchemyIssueRepository | None = None
         self._analysis_decisions: SqlAlchemyAnalysisDecisionRepository | None = None
         self._action_items: SqlAlchemyActionItemRepository | None = None
+        self._work_orders: SqlAlchemyWorkOrderRepository | None = None
         self._model_calls: SqlAlchemyModelCallRepository | None = None
 
     def __enter__(self) -> SqlAlchemyUnitOfWork:
         self._session = self._session_factory()
         assert self._session is not None
+        self._work_orders = SqlAlchemyWorkOrderRepository(self._session)
         self._document_versions = SqlAlchemyDocumentVersionRepository(self._session)
         self._chunks = SqlAlchemyChunkRepository(self._session)
         self._documents = SqlAlchemyDocumentRepository(self._session)
@@ -95,6 +100,7 @@ class SqlAlchemyUnitOfWork:
             self._session.rollback()
             self._session.close()
             self._session = None
+            self._work_orders = None
             self._document_versions = None
             self._chunks = None
             self._documents = None
@@ -107,7 +113,13 @@ class SqlAlchemyUnitOfWork:
             self._issues = None
             self._analysis_decisions = None
             self._action_items = None
+            self._work_orders = None
             self._model_calls = None
+
+    @property
+    def work_orders(self) -> SqlAlchemyWorkOrderRepository:
+        assert self._work_orders is not None
+        return self._work_orders
 
     @property
     def document_versions(self) -> SqlAlchemyDocumentVersionRepository:

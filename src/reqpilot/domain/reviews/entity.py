@@ -73,6 +73,7 @@ class ReviewRun:
 
     project_id: UUID
     id: UUID = field(default_factory=uuid4)
+    work_order_id: UUID | None = None
     review_goal: str | None = None
     status: ReviewRunStatus = ReviewRunStatus.PENDING
     processing_token: UUID | None = None
@@ -89,6 +90,11 @@ class ReviewRun:
             raise ValueError("project_id 必须为 UUID")
         if not isinstance(self.id, UUID):
             raise ValueError("id 必须为 UUID")
+
+        # ── work_order_id ──
+        if self.work_order_id is not None:
+            if not isinstance(self.work_order_id, UUID):
+                raise ValueError("work_order_id 必须为 UUID 或 None")
 
         if self.review_goal is not None:
             goal = self.review_goal.strip()
@@ -156,12 +162,19 @@ class ReviewRun:
         _assert_timezone_aware(self.updated_at, "updated_at")
 
     @classmethod
-    def for_create(cls, *, project_id: UUID, review_goal: str | None = None) -> ReviewRun:
+    def for_create(
+        cls,
+        *,
+        project_id: UUID,
+        review_goal: str | None = None,
+        work_order_id: UUID | None = None,
+    ) -> ReviewRun:
         """创建 PENDING ReviewRun 的工厂方法——仅允许 PENDING 且无 lease/错误。"""
         return cls(
             project_id=project_id,
             status=ReviewRunStatus.PENDING,
             review_goal=review_goal,
+            work_order_id=work_order_id,
             processing_token=None,
             processing_started_at=None,
             started_at=None,

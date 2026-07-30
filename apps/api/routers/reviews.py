@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from apps.api.dependencies import get_review_workflow_service, get_uow_factory
+from apps.api.dependencies import SessionDep, get_review_workflow_service, get_uow_factory
 from reqpilot.application.review.retry_review_execution_service import (
     RetryExecutionInput,
     RetryReviewExecutionService,
@@ -19,7 +19,6 @@ from reqpilot.application.review.review_workflow_service import (
 from reqpilot.domain.errors import ConflictError, NotFoundError, ValidationError
 from reqpilot.domain.reviews.review_decision import HumanReviewDecision
 from reqpilot.domain.reviews.workflow_execution import WorkflowExecutionStatus
-from apps.api.dependencies import SessionDep
 from reqpilot.infrastructure.database.models.review_run import ReviewRunRecord
 
 # ── ReviewRun 列表（只读）──

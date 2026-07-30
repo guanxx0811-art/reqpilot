@@ -6,12 +6,15 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from reqpilot.domain.enums import WorkOrderPhase, WorkOrderStatus
 from reqpilot.domain.work_orders.entity import WorkOrder
 from reqpilot.infrastructure.database.models.work_order import WorkOrderRecord
+from reqpilot.infrastructure.database.models.work_order_document_version import (
+    WorkOrderDocumentVersionRecord,
+)
 
 
 class SqlAlchemyWorkOrderRepository:
@@ -85,6 +88,38 @@ class SqlAlchemyWorkOrderRepository:
         record.updated_at = datetime.now(UTC)
         self._session.flush()
         return _to_entity(record)
+
+    def replace_document_versions(
+        self,
+        project_id: UUID,
+        work_order_id: UUID,
+        entries: list[tuple[UUID, UUID]],
+    ) -> None:
+        # 删除旧关联
+        stmt = delete(WorkOrderDocumentVersionRecord).where(
+            WorkOrderDocumentVersionRecord.work_order_id == work_order_id
+        )
+        self._session.execute(stmt)
+        # 插入新关联
+        for doc_id, dv_id in entries:
+            self._session.add(
+                WorkOrderDocumentVersionRecord(
+                    work_order_id=work_order_id,
+                    document_id=doc_id,
+                    document_version_id=dv_id,
+                )
+            )
+        self._session.flush()
+
+    def get_document_version_ids(
+        self, project_id: UUID, work_order_id: UUID
+    ) -> list[tuple[UUID, UUID]]:
+        stmt = select(
+            WorkOrderDocumentVersionRecord.document_id,
+            WorkOrderDocumentVersionRecord.document_version_id,
+        ).where(WorkOrderDocumentVersionRecord.work_order_id == work_order_id)
+        rows = self._session.execute(stmt).all()
+        return [(row[0], row[1]) for row in rows]
 
 
 def _to_entity(record: WorkOrderRecord) -> WorkOrder:

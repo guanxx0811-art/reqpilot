@@ -1,4 +1,4 @@
-"""WorkOrder API router。"""
+"""WorkOrder API router——Phase 10A-1 + 10A-2 endpoints。"""
 
 from __future__ import annotations
 
@@ -7,17 +7,37 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from apps.api.dependencies import get_work_order_service
+from apps.api.dependencies import get_work_order_ai_service, get_work_order_service
 from apps.api.schemas.work_order import (
     WorkOrderCreate,
     WorkOrderFamilyGroupRead,
     WorkOrderRead,
 )
+from apps.api.schemas.work_order_ai import (
+    AIReviewDetailResponse,
+    AIReviewListItem,
+    DocumentPreparationUpdate,
+    DocumentVersionSimpleInfo,
+    RequirementResult,
+    SourceDocumentVersion,
+    StartAIReviewResponse,
+    UpdateAIResultsRequest,
+)
+from reqpilot.application.services.work_order_ai_service import (
+    SaveDocumentPreparationInput,
+)
 from reqpilot.application.services.work_order_service import WorkOrderService
-from reqpilot.domain.errors import NotFoundError, ValidationError
+from reqpilot.domain.errors import ConflictError, NotFoundError, ValidationError
 from reqpilot.domain.work_orders.entity import WorkOrder
 
 router = APIRouter(prefix="/projects/{project_id}/work-orders", tags=["work_orders"])
+
+_ERROR_RESPONSES: dict[int | str, dict[str, object]] = {
+    404: {"description": "Not Found"},
+    409: {"description": "Conflict"},
+    422: {"description": "Validation Error"},
+    503: {"description": "Service Unavailable"},
+}
 
 
 def _wo_to_read(wo: WorkOrder) -> WorkOrderRead:
@@ -38,6 +58,11 @@ def _wo_to_read(wo: WorkOrder) -> WorkOrderRead:
         created_at=wo.created_at,  # type: ignore[arg-type]
         updated_at=wo.updated_at,  # type: ignore[arg-type]
     )
+
+
+# ═══════════════════════════════════════════════════════════
+# Phase 10A-1 端点
+# ═══════════════════════════════════════════════════════════
 
 
 @router.post("", response_model=WorkOrderRead, status_code=201)
@@ -98,3 +123,300 @@ def get_work_order(
         return _wo_to_read(wo)
     except NotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+# ═══════════════════════════════════════════════════════════
+# Phase 10A-2 端点：文档准备
+# ═══════════════════════════════════════════════════════════
+
+
+@router.patch(
+    "/{work_order_id}",
+    response_model=WorkOrderRead,
+    responses=_ERROR_RESPONSES,
+)
+def save_document_preparation(
+    project_id: UUID,
+    work_order_id: UUID,
+    body: DocumentPreparationUpdate,
+    service: Annotated[WorkOrderService, Depends(get_work_order_service)],
+    ai_service: Annotated[object, Depends(get_work_order_ai_service)],
+) -> WorkOrderRead:
+    """保存文档准备阶段输入——不推进阶段。"""
+    try:
+        entries = None
+        if body.document_versions is not None:
+            entries = [(e.document_id, e.document_version_id) for e in body.document_versions]
+
+        input = SaveDocumentPreparationInput(
+            project_id=project_id,
+            work_order_id=work_order_id,
+            name=body.name,
+            original_requirement=body.original_requirement,
+            user_business_version=body.user_business_version,
+            background=body.background,
+            ai_review_goal=body.ai_review_goal,
+            document_version_entries=entries,
+        )
+        from reqpilot.application.services.work_order_ai_service import WorkOrderAIService
+
+        assert isinstance(ai_service, WorkOrderAIService)
+        wo = ai_service.save_document_preparation(input)
+        return _wo_to_read(wo)
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@router.get(
+    "/{work_order_id}/document-versions",
+    response_model=list[DocumentVersionSimpleInfo],
+    responses=_ERROR_RESPONSES,
+)
+def get_work_order_document_versions(
+    project_id: UUID,
+    work_order_id: UUID,
+    ai_service: Annotated[object, Depends(get_work_order_ai_service)],
+) -> list[DocumentVersionSimpleInfo]:
+    """获取工作单关联的文档版本列表。"""
+    try:
+        from reqpilot.application.services.work_order_ai_service import WorkOrderAIService
+
+        assert isinstance(ai_service, WorkOrderAIService)
+        versions = ai_service.get_document_versions(project_id, work_order_id)
+        return [
+            DocumentVersionSimpleInfo(
+                document_id=str(v["document_id"]),
+                document_version_id=str(v["document_version_id"]),
+                filename=v.get("filename"),
+                document_type=v.get("document_type"),
+                version_number=v.get("version_number"),
+            )
+            for v in versions
+        ]
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+# ═══════════════════════════════════════════════════════════
+# Phase 10A-2 端点：AI 评审
+# ═══════════════════════════════════════════════════════════
+
+
+@router.post(
+    "/{work_order_id}/ai-reviews",
+    response_model=StartAIReviewResponse,
+    status_code=201,
+    responses=_ERROR_RESPONSES,
+)
+def start_ai_review(
+    project_id: UUID,
+    work_order_id: UUID,
+    ai_service: Annotated[object, Depends(get_work_order_ai_service)],
+) -> StartAIReviewResponse:
+    """提交并开始 AI 评审——创建 ReviewRun + WorkflowExecution + fake 执行。"""
+    try:
+        from reqpilot.application.services.work_order_ai_service import WorkOrderAIService
+
+        assert isinstance(ai_service, WorkOrderAIService)
+        result = ai_service.start_ai_review(project_id, work_order_id)
+        return StartAIReviewResponse(
+            review_run_id=result.review_run_id,
+            workflow_execution_id=result.workflow_execution_id,
+            review_run_status=result.review_run_status,
+            workflow_status=result.workflow_status,
+            requirements_count=result.requirements_count,
+        )
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@router.get(
+    "/{work_order_id}/ai-reviews",
+    response_model=list[AIReviewListItem],
+    responses=_ERROR_RESPONSES,
+)
+def list_ai_reviews(
+    project_id: UUID,
+    work_order_id: UUID,
+    ai_service: Annotated[object, Depends(get_work_order_ai_service)],
+) -> list[AIReviewListItem]:
+    """列出工作单的所有 AI 评审（含当前及历史）。"""
+    try:
+        from reqpilot.application.services.work_order_ai_service import WorkOrderAIService
+
+        assert isinstance(ai_service, WorkOrderAIService)
+        reviews = ai_service.list_ai_reviews(project_id, work_order_id)
+        return [
+            AIReviewListItem(
+                review_run_id=r.review_run_id,
+                status=r.status,
+                workflow_execution_id=r.workflow_execution_id,
+                workflow_status=r.workflow_status,
+                review_goal=r.review_goal,
+                created_at=r.created_at,
+                completed_at=r.completed_at,
+                is_current=r.is_current,
+                requirements_count=r.requirements_count,
+            )
+            for r in reviews
+        ]
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+@router.get(
+    "/{work_order_id}/ai-reviews/{review_run_id}",
+    response_model=AIReviewDetailResponse,
+    responses=_ERROR_RESPONSES,
+)
+def get_ai_review_detail(
+    project_id: UUID,
+    work_order_id: UUID,
+    review_run_id: UUID,
+    ai_service: Annotated[object, Depends(get_work_order_ai_service)],
+) -> AIReviewDetailResponse:
+    """获取单个 AI 评审详情——含文档快照和需求列表。"""
+    try:
+        from reqpilot.application.services.work_order_ai_service import WorkOrderAIService
+
+        assert isinstance(ai_service, WorkOrderAIService)
+        detail = ai_service.get_ai_review_detail(project_id, work_order_id, review_run_id)
+        return AIReviewDetailResponse(
+            review_run_id=detail.review_run_id,
+            status=detail.status,
+            workflow_execution_id=detail.workflow_execution_id,
+            workflow_status=detail.workflow_status,
+            review_goal=detail.review_goal,
+            created_at=detail.created_at,
+            completed_at=detail.completed_at,
+            source_document_versions=[
+                SourceDocumentVersion(
+                    document_id=str(s["document_id"]),
+                    document_version_id=str(s["document_version_id"]),
+                    ordinal=s.get("ordinal", 0) if isinstance(s.get("ordinal"), int) else 0,
+                    filename=s.get("filename"),
+                )
+                for s in detail.source_document_versions
+            ],
+            requirements=[
+                RequirementResult(
+                    requirement_id=str(r["requirement_id"]),
+                    origin_key=str(r["origin_key"]),
+                    title=str(r["title"]),
+                    description=str(r["description"]) if r.get("description") else None,
+                    requirement_type=str(r["requirement_type"]),
+                    user_role=str(r["user_role"]) if r.get("user_role") else None,
+                    scenario=str(r["scenario"]) if r.get("scenario") else None,
+                    expected_behavior=str(r["expected_behavior"])
+                    if r.get("expected_behavior")
+                    else None,
+                    business_rules=(  # type: ignore[call-overload]
+                        list(r["business_rules"])  # type: ignore[call-overload]
+                        if isinstance(r.get("business_rules"), list)
+                        else []
+                    ),
+                    acceptance_criteria=(  # type: ignore[call-overload]
+                        list(r["acceptance_criteria"])  # type: ignore[call-overload]
+                        if isinstance(r.get("acceptance_criteria"), list)
+                        else []
+                    ),
+                    risk_level=str(r["risk_level"]),
+                    confidence=float(r["confidence"]) if r.get("confidence") is not None else None,  # type: ignore[arg-type]
+                    status=str(r["status"]),
+                )
+                for r in detail.requirements
+            ],
+        )
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+@router.patch(
+    "/{work_order_id}/ai-reviews/{review_run_id}/results",
+    response_model=dict[str, str],
+    responses=_ERROR_RESPONSES,
+)
+def update_ai_results(
+    project_id: UUID,
+    work_order_id: UUID,
+    review_run_id: UUID,
+    body: UpdateAIResultsRequest,
+    ai_service: Annotated[object, Depends(get_work_order_ai_service)],
+) -> dict[str, str]:
+    """保存人工编辑后的 AI 结果。"""
+    try:
+        from reqpilot.application.services.work_order_ai_service import WorkOrderAIService
+
+        assert isinstance(ai_service, WorkOrderAIService)
+        ai_service.update_ai_results(project_id, work_order_id, review_run_id, body.requirements)
+        return {"status": "ok"}
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@router.post(
+    "/{work_order_id}/ai-reviews/{review_run_id}/select",
+    response_model=WorkOrderRead,
+    responses=_ERROR_RESPONSES,
+)
+def select_review_run(
+    project_id: UUID,
+    work_order_id: UUID,
+    review_run_id: UUID,
+    ai_service: Annotated[object, Depends(get_work_order_ai_service)],
+) -> WorkOrderRead:
+    """选择当前有效 ReviewRun。"""
+    try:
+        from reqpilot.application.services.work_order_ai_service import WorkOrderAIService
+
+        assert isinstance(ai_service, WorkOrderAIService)
+        wo = ai_service.select_review_run(project_id, work_order_id, review_run_id)
+        return _wo_to_read(wo)
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+# ═══════════════════════════════════════════════════════════
+# Phase 10A-2 端点：提交人工审核
+# ═══════════════════════════════════════════════════════════
+
+
+@router.post(
+    "/{work_order_id}/submit-human-review",
+    response_model=WorkOrderRead,
+    responses=_ERROR_RESPONSES,
+)
+def submit_for_human_review(
+    project_id: UUID,
+    work_order_id: UUID,
+    ai_service: Annotated[object, Depends(get_work_order_ai_service)],
+) -> WorkOrderRead:
+    """提交人工审核——锁定文档准备和 AI 评审阶段。"""
+    try:
+        from reqpilot.application.services.work_order_ai_service import WorkOrderAIService
+
+        assert isinstance(ai_service, WorkOrderAIService)
+        wo = ai_service.submit_for_human_review(project_id, work_order_id)
+        return _wo_to_read(wo)
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e

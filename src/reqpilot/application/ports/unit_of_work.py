@@ -26,10 +26,14 @@ from reqpilot.domain.reviews.review_decision_repository import (
 from reqpilot.domain.reviews.workflow_execution_repository import (
     WorkflowExecutionRepository,
 )
+from reqpilot.domain.work_orders.repository import WorkOrderRepository
 
 
 class UnitOfWork(Protocol):
     """短事务工作单元。"""
+
+    @property
+    def work_orders(self) -> WorkOrderRepository: ...
 
     @property
     def document_versions(self) -> DocumentVersionRepository: ...

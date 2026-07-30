@@ -464,3 +464,18 @@ def get_work_order_service(
     from reqpilot.application.services.work_order_service import WorkOrderService
 
     return WorkOrderService(wo_repo, project_repo)
+
+
+def get_work_order_ai_service(
+    session: SessionDep,
+) -> Any:
+    """构造 WorkOrderAIService——Phase 10A-2 AI 评审编排。"""
+    from reqpilot.application.services.work_order_ai_service import WorkOrderAIService
+    from reqpilot.infrastructure.database.repositories.document_version_repository import (
+        SqlAlchemyDocumentVersionRepository,
+    )
+
+    return WorkOrderAIService(
+        uow_factory=get_uow_factory(),
+        version_repo=SqlAlchemyDocumentVersionRepository(session),
+    )

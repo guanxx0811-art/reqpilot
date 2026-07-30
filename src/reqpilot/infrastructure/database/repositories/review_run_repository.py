@@ -57,6 +57,7 @@ class SqlAlchemyReviewRunRepository:
         record = ReviewRunRecord(
             id=run.id,
             project_id=run.project_id,
+            work_order_id=run.work_order_id,
             review_goal=run.review_goal,
             status=run.status.value,
         )
@@ -85,6 +86,18 @@ class SqlAlchemyReviewRunRepository:
         )
         record = self._session.execute(stmt).scalar_one_or_none()
         return _review_run_to_entity(record) if record else None
+
+    def list_by_work_order(self, project_id: UUID, work_order_id: UUID) -> list[ReviewRun]:
+        stmt = (
+            select(ReviewRunRecord)
+            .where(
+                ReviewRunRecord.project_id == project_id,
+                ReviewRunRecord.work_order_id == work_order_id,
+            )
+            .order_by(ReviewRunRecord.created_at.desc())
+        )
+        records = self._session.execute(stmt).scalars().all()
+        return [_review_run_to_entity(r) for r in records]
 
     def list_by_project(
         self, project_id: UUID, limit: int = 50, offset: int = 0
@@ -408,6 +421,7 @@ def _review_run_to_entity(record: ReviewRunRecord) -> ReviewRun:
     return ReviewRun(
         id=record.id,
         project_id=record.project_id,
+        work_order_id=record.work_order_id,
         review_goal=record.review_goal,
         status=ReviewRunStatus(record.status),
         processing_token=record.processing_token,
