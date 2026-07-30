@@ -1,6 +1,6 @@
 # Phase 10A-4 Backend Checkpoint
 
-> 状态: 后端开发完成，等待 React 接入与 Phase 10A-5 联合验收
+> 状态: Phase 10A-4 后端已完成。等待 React 接入与 Phase 10A-5 联合验收。
 
 ## Commits
 
@@ -9,12 +9,16 @@
 | `7f9990f` | feat: add work order re-review versioning |
 | `e890ae3` | feat: add safe work order voiding |
 | `bc8d476` | feat: add work order edit locking infrastructure |
+| `2af9c70` | feat: complete work order edit lock and concurrency |
+| `30d57a8` | docs: seal phase 10A-4 backend contracts |
+| `c99ea49` | fix: complete work order lifecycle concurrency and recovery |
 
 ## Migrations
 
 | Revision | Description |
 |----------|-------------|
 | 0013 | row_version + work_order_edit_locks table |
+| 0014 | work_order_save_requests table (request_id idempotency) |
 
 ## Implemented
 
@@ -77,10 +81,17 @@
 
 ## Test Coverage
 
-- Re-review: 7 tests passed
-- Void: 6 tests passed
-- Phase 10A-3 regression: 22 tests passed
-- **Total verified: 35 tests (0 failed, 0 errors)**
+- Edit lock + concurrency: 8 tests
+- Row version + lock: 3 tests
+- Request idempotency: 2 tests
+- Worker cancellation: 2 tests
+- Lifecycle + prev-ref: 2 tests
+- Re-review: 7 tests
+- Void: 6 tests
+- Phase 10A-3 core chain: 6 tests
+- Phase 10A-3 API: 16 tests
+- **Final: Phase 10A-4: 19 + 13 = 32 tests, Phase 10A-3: 6 + 16 = 22 tests**
+- **All: 54 tests passed, 0 failed, 0 errors, 0 skipped, 0 deselected**
 
 ## Known Limitations
 
