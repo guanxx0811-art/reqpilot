@@ -28,18 +28,23 @@ def upgrade() -> None:
         sa.Column("request_id", sa.Uuid, nullable=False),
         sa.Column("payload_fingerprint", sa.String(64), nullable=False),
         sa.Column("saved_row_version", sa.Integer, nullable=False),
-        sa.Column("saved_at", sa.DateTime(timezone=True), nullable=False,
-                   server_default=sa.func.current_timestamp()),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False,
-                   server_default=sa.func.current_timestamp()),
-        sa.UniqueConstraint("project_id", "work_order_id", "request_id",
-                            name="wosr_request_unique"),
-        sa.ForeignKeyConstraint(
-            ["project_id"], ["projects.id"], name="wosr_project_id_fkey"
+        sa.Column(
+            "saved_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.func.current_timestamp(),
         ),
-        sa.ForeignKeyConstraint(
-            ["work_order_id"], ["work_orders.id"], name="wosr_work_order_fkey"
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.func.current_timestamp(),
         ),
+        sa.UniqueConstraint(
+            "project_id", "work_order_id", "request_id", name="wosr_request_unique"
+        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], name="wosr_project_id_fkey"),
+        sa.ForeignKeyConstraint(["work_order_id"], ["work_orders.id"], name="wosr_work_order_fkey"),
         sa.Index("wosr_request_idx", "project_id", "work_order_id", "request_id"),
     )
 

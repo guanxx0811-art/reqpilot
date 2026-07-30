@@ -37,12 +37,8 @@ class WorkOrderSaveRequestRecord(Base):
     )
 
     __table_args__ = (
-        UniqueConstraint(
-            "project_id", "work_order_id", "request_id", name="wosr_request_unique"
-        ),
+        UniqueConstraint("project_id", "work_order_id", "request_id", name="wosr_request_unique"),
         ForeignKeyConstraint(["project_id"], ["projects.id"], name="wosr_project_id_fkey"),
-        ForeignKeyConstraint(
-            ["work_order_id"], ["work_orders.id"], name="wosr_work_order_fkey"
-        ),
+        ForeignKeyConstraint(["work_order_id"], ["work_orders.id"], name="wosr_work_order_fkey"),
         Index("wosr_request_idx", "project_id", "work_order_id", "request_id"),
     )

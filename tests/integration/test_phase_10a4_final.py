@@ -139,10 +139,15 @@ class TestEditLockConcurrent:
         from reqpilot.infrastructure.database.models.work_order_edit_lock import (
             WorkOrderEditLockRecord,
         )
-        locks = db_session.query(WorkOrderEditLockRecord).filter(
-            WorkOrderEditLockRecord.work_order_id == wid,
-            WorkOrderEditLockRecord.released_at.is_(None),
-        ).all()
+
+        locks = (
+            db_session.query(WorkOrderEditLockRecord)
+            .filter(
+                WorkOrderEditLockRecord.work_order_id == wid,
+                WorkOrderEditLockRecord.released_at.is_(None),
+            )
+            .all()
+        )
         assert len(locks) == 1
 
 
@@ -158,14 +163,22 @@ class TestRowVersion:
             uow_factory=uow_factory,
             version_repo=SqlAlchemyDocumentVersionRepository(db_session),
         )
-        wo1 = ai_svc.save_document_preparation(SaveDocumentPreparationInput(
-            project_id=pid, work_order_id=wid, name="v1",
-        ))
+        wo1 = ai_svc.save_document_preparation(
+            SaveDocumentPreparationInput(
+                project_id=pid,
+                work_order_id=wid,
+                name="v1",
+            )
+        )
         assert wo1.row_version == 2  # starts at 1, first save → 2
 
-        wo2 = ai_svc.save_document_preparation(SaveDocumentPreparationInput(
-            project_id=pid, work_order_id=wid, name="v2",
-        ))
+        wo2 = ai_svc.save_document_preparation(
+            SaveDocumentPreparationInput(
+                project_id=pid,
+                work_order_id=wid,
+                name="v2",
+            )
+        )
         assert wo2.row_version == 3
 
     def test_stale_row_version_409(self, db_session: Session, uow_factory):
@@ -177,15 +190,23 @@ class TestRowVersion:
             version_repo=SqlAlchemyDocumentVersionRepository(db_session),
         )
         # First save
-        ai_svc.save_document_preparation(SaveDocumentPreparationInput(
-            project_id=pid, work_order_id=wid, name="v1",
-        ))
+        ai_svc.save_document_preparation(
+            SaveDocumentPreparationInput(
+                project_id=pid,
+                work_order_id=wid,
+                name="v1",
+            )
+        )
         # Try with stale version
         with pytest.raises(ConflictError, match="row_version 不匹配"):
-            ai_svc.save_document_preparation(SaveDocumentPreparationInput(
-                project_id=pid, work_order_id=wid, name="v2",
-                expected_row_version=1,
-            ))
+            ai_svc.save_document_preparation(
+                SaveDocumentPreparationInput(
+                    project_id=pid,
+                    work_order_id=wid,
+                    name="v2",
+                    expected_row_version=1,
+                )
+            )
 
     def test_wrong_lock_token_409(self, db_session: Session, uow_factory):
         pid = _ensure_project(db_session)
@@ -200,10 +221,14 @@ class TestRowVersion:
             version_repo=SqlAlchemyDocumentVersionRepository(db_session),
         )
         with pytest.raises(ConflictError, match="lock_token"):
-            ai_svc.save_document_preparation(SaveDocumentPreparationInput(
-                project_id=pid, work_order_id=wid, name="v1",
-                lock_token=str(uuid4()),
-            ))
+            ai_svc.save_document_preparation(
+                SaveDocumentPreparationInput(
+                    project_id=pid,
+                    work_order_id=wid,
+                    name="v1",
+                    lock_token=str(uuid4()),
+                )
+            )
 
 
 # ── Request ID Idempotency ──
@@ -219,14 +244,24 @@ class TestRequestIdIdempotency:
             uow_factory=uow_factory,
             version_repo=SqlAlchemyDocumentVersionRepository(db_session),
         )
-        wo1 = ai_svc.save_document_preparation(SaveDocumentPreparationInput(
-            project_id=pid, work_order_id=wid, name="v1", request_id=req_id,
-        ))
+        wo1 = ai_svc.save_document_preparation(
+            SaveDocumentPreparationInput(
+                project_id=pid,
+                work_order_id=wid,
+                name="v1",
+                request_id=req_id,
+            )
+        )
         rv1 = wo1.row_version
         # Same request_id, same payload → idempotent
-        wo2 = ai_svc.save_document_preparation(SaveDocumentPreparationInput(
-            project_id=pid, work_order_id=wid, name="v1", request_id=req_id,
-        ))
+        wo2 = ai_svc.save_document_preparation(
+            SaveDocumentPreparationInput(
+                project_id=pid,
+                work_order_id=wid,
+                name="v1",
+                request_id=req_id,
+            )
+        )
         assert wo2.row_version == rv1  # no increment on idempotent
 
     def test_same_request_id_different_payload_409(self, db_session: Session, uow_factory):
@@ -238,13 +273,23 @@ class TestRequestIdIdempotency:
             uow_factory=uow_factory,
             version_repo=SqlAlchemyDocumentVersionRepository(db_session),
         )
-        ai_svc.save_document_preparation(SaveDocumentPreparationInput(
-            project_id=pid, work_order_id=wid, name="v1", request_id=req_id,
-        ))
+        ai_svc.save_document_preparation(
+            SaveDocumentPreparationInput(
+                project_id=pid,
+                work_order_id=wid,
+                name="v1",
+                request_id=req_id,
+            )
+        )
         with pytest.raises(ConflictError, match="request_id 已存在"):
-            ai_svc.save_document_preparation(SaveDocumentPreparationInput(
-                project_id=pid, work_order_id=wid, name="different_payload", request_id=req_id,
-            ))
+            ai_svc.save_document_preparation(
+                SaveDocumentPreparationInput(
+                    project_id=pid,
+                    work_order_id=wid,
+                    name="different_payload",
+                    request_id=req_id,
+                )
+            )
 
 
 # ── Worker Cancellation ──
