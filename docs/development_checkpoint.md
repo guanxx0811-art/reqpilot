@@ -5,12 +5,14 @@
 ## Git 基线
 
 - 当前分支：`phase-10a-requirement-work-order`。
-- 当前 HEAD：`89eec34`（Phase 10A-2 完成）。
+- 当前 HEAD：`594e4a4`（Phase 10A-2 后端已封板）。
 - Phase 10A-1 基线：`2a8572a`。
 - Phase 10A-2 commits：
   - `5953297` feat: connect work orders to AI review execution
   - `f6233ae` feat: add editable AI review results and submit to human review
   - `89eec34` feat: add Phase 10A-2 core chain integration tests
+  - `c704225` fix: align fake AI results with work order input
+  - `594e4a4` chore: keep Streamlit work order UI usable
 - 未配置 remote，未执行 push。
 
 ## Phase 9.5 状态
@@ -66,17 +68,19 @@ Phase 9.5：Local UAT & Product Adjustment，**已封板**。
 
 - Phase 10：需求工作单与 AI 需求助手，**实施中**。
 - Phase 10A-1（工作单基础）：已完成，基线 `2a8572a`。
-- Phase 10A-2（核心完整流程）：已完成，基线 `89eec34`（3 commits）。
+- Phase 10A-2（核心完整流程）：**后端已完成，正式前端待 React 集成**，基线 `594e4a4`。
   - 迁移 0009：新增 `work_order_id` 列（review_runs）+ `work_order_document_versions` 链接表。
-  - WorkOrderAIService：文档准备保存、AI 评审创建（fake 6 条需求）、结果编辑、ReviewRun 选择、提交人工审核。
-  - API：7 个新端点（PATCH 保存、POST 启动 AI、GET 列表/详情、PATCH 编辑结果、POST 选择有效 Run、POST 提交人工审核）。
-  - Streamlit：工作单详情页重写，文档准备阶段可编辑字段+关联文档版本，AI 评审阶段可查看/编辑结果、切换有效 ReviewRun、重新评审、提交人工审核。
-  - 集成测试：14 tests passed（fake 执行，不调用真实模型）。
-  - 工作单从文档准备 → AI 评审 → 人工审核的全链路可走通。
+  - WorkOrderAIService：文档准备保存、AI 评审创建（fake 结果基于输入生成）、结果编辑、ReviewRun 选择、提交人工审核。
+  - Fake worker：通过 durable queue claim 机制异步执行，生成 3 类候选（核心需求/验收标准/待澄清项），Evidence 来源真实标识。
+  - API：7 个端点（PATCH 保存、POST 启动 AI、GET 列表/详情、PATCH 编辑结果、POST 选择有效 Run、POST 提交人工审核）。
+  - 集成测试：20 tests passed（fake 执行，不调用真实模型）。
+  - 全链路可走通：创建工作单 → 保存文档准备 → 关联 DocumentVersion → ReviewRun + WorkflowExecution → durable queue → fake worker → Requirement/RequirementVersion/Evidence → 编辑 AI 结果 → 选择有效 ReviewRun → 提交人工审核。
+  - Streamlit 工作单 UI 即日起冻结，仅修复页面无法启动/无法调用 API/无法触发核心流程/展示数据与 API 不一致四类阻塞性问题。
 - Phase 10 设计规格：`docs/product/ReqPilot_Phase10_Requirement_Work_Order_AI_Assistant_Design_v1.md`。
 - Phase 10 拆分为 10A（需求工作单与流程编排）、10B（AI 需求助手基础版）、10C（AI 建议安全应用）。
 - Phase 10A 进一步拆分为 5 个开发批次：10A-1（工作单基础）→ 10A-2（核心完整流程）→ 10A-3（审核与需求登记）→ 10A-4（生命周期与整合）→ 10A-5（集中封板）。
-- Phase 10A 测试策略：每批只运行直接相关测试，禁止每批全量 pytest；10A-2 后一次核心链路集成测试；10A-5 一次全量质量门和浏览器 UAT；禁止真实模型调用，统一使用 stub/fake。
+- Phase 10A 后端测试策略：每批只运行直接相关测试，禁止每批全量 pytest；禁止真实模型调用，统一使用 stub/fake。
+- Phase 10A-3 后端实施计划：`docs/development/phase_10a_3_backend_plan.md`。
 - Phase 11（原 Phase 10）：GitHub Publication & Release，重编号为 Phase 11，仍仅规划。
 
 ### 人工测试待办
@@ -121,6 +125,6 @@ Phase 9：Release Preparation，已完成（自动化部分）。产品截图等
 
 ## 下一步
 
-- 完成 Phase 9.5 人工 UAT。
-- 根据 UAT 发现决定是否进入修复批次。
-- Phase 9.5 封板后启动 Phase 10A：需求工作单与流程编排。
+- Phase 10A-2 后端已封板，正式前端待 React 集成。
+- Phase 10A-3 后端实施计划已完成：`docs/development/phase_10a_3_backend_plan.md`。
+- 进入 Phase 10A-3 后端开发：人工审核任务 + 需求登记。
