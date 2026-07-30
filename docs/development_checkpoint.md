@@ -65,9 +65,9 @@ Phase 9.5：Local UAT & Product Adjustment，**进行中**。自动基线核验�
 - Phase 10：需求工作单与 AI 需求助手，**设计已完成，实施待 Phase 9.5 封板后启动**。
 - Phase 10 设计规格：`docs/product/ReqPilot_Phase10_Requirement_Work_Order_AI_Assistant_Design_v1.md`。
 - Phase 10 拆分为 10A（需求工作单与流程编排）、10B（AI 需求助手基础版）、10C（AI 建议安全应用）。
+- Phase 10A 进一步拆分为 5 个开发批次：10A-1（工作单基础）→ 10A-2（核心完整流程）→ 10A-3（审核与需求登记）→ 10A-4（生命周期与整合）→ 10A-5（集中封板）。
+- Phase 10A 测试策略：每批只运行直接相关测试，禁止每批全量 pytest；10A-2 后一次核心链路集成测试；10A-5 一次全量质量门和浏览器 UAT；禁止真实模型调用，统一使用 stub/fake。
 - Phase 11（原 Phase 10）：GitHub Publication & Release，重编号为 Phase 11，仍仅规划。
-- Remote 仍为空。
-- 不开始条件：Phase 9.5 未完成、人工 UAT 未通过、存在未解决 Blocker/Major。
 
 ### 人工测试待办
 
