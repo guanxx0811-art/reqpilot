@@ -4,6 +4,8 @@ import { ProjectCenterPage } from '@/features/projects/pages/ProjectCenterPage';
 import { DocumentManagerPage } from '@/features/documents/pages/DocumentManagerPage';
 import { AIReviewPage } from '@/features/reviews/pages/AIReviewPage';
 import { EvaluationDashboardPage } from '@/features/evaluation/pages/EvaluationDashboardPage';
+import { WorkOrderListPage } from '@/features/work-orders/pages/WorkOrderListPage';
+import { WorkOrderDetailPage } from '@/features/work-orders/pages/WorkOrderDetailPage';
 import { MigrationPlaceholder } from '@/pages/MigrationPlaceholder';
 
 export function AppRouter() {
@@ -15,8 +17,9 @@ export function AppRouter() {
         <Route path="/documents" element={<DocumentManagerPage />} />
         <Route path="/ai-reviews" element={<AIReviewPage />} />
         <Route path="/evaluation" element={<EvaluationDashboardPage />} />
+        <Route path="/work-orders" element={<WorkOrderListPage />} />
+        <Route path="/work-orders/:workOrderId" element={<WorkOrderDetailPage />} />
         <Route path="/ai-assistant" element={<MigrationPlaceholder title="AI 需求助手" />} />
-        <Route path="/work-orders" element={<MigrationPlaceholder title="需求工作单" hasBackendSupport />} />
         <Route path="/human-reviews" element={<MigrationPlaceholder title="人工审核任务" />} />
         <Route path="/requirements" element={<MigrationPlaceholder title="需求登记表" />} />
         <Route path="*" element={<MigrationPlaceholder title="未知页面" />} />

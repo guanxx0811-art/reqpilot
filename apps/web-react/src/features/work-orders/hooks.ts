@@ -1,0 +1,126 @@
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  fetchWorkOrders,
+  fetchWorkOrder,
+  createWorkOrder,
+  saveDocumentPreparation,
+  startAIReview,
+  listAIReviews,
+  getAIReviewDetail,
+  updateAIResults,
+  submitForHumanReview,
+} from './api';
+import type {
+  CreateWorkOrderInput,
+  DocumentPreparationUpdate,
+} from './schemas';
+
+const workOrdersKey = (projectId: string) => ['workOrders', projectId] as const;
+const workOrderKey = (projectId: string, woId: string) => ['workOrder', projectId, woId] as const;
+const aiReviewsKey = (projectId: string, woId: string) =>
+  ['aiReviews', projectId, woId] as const;
+const aiReviewDetailKey = (projectId: string, woId: string, rrId: string) =>
+  ['aiReviewDetail', projectId, woId, rrId] as const;
+
+export function useWorkOrders(projectId: string | undefined) {
+  return useQuery({
+    queryKey: workOrdersKey(projectId!),
+    queryFn: () => fetchWorkOrders(projectId!),
+    enabled: !!projectId,
+    staleTime: 15_000,
+  });
+}
+
+export function useWorkOrder(projectId: string | undefined, woId: string | undefined) {
+  return useQuery({
+    queryKey: workOrderKey(projectId!, woId!),
+    queryFn: () => fetchWorkOrder(projectId!, woId!),
+    enabled: !!projectId && !!woId,
+  });
+}
+
+export function useCreateWorkOrder(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateWorkOrderInput) => createWorkOrder(projectId, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: workOrdersKey(projectId) }),
+  });
+}
+
+export function useSaveDocumentPreparation(projectId: string, woId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (fields: DocumentPreparationUpdate) =>
+      saveDocumentPreparation(projectId, woId, fields),
+    onSuccess: (wo) => {
+      qc.setQueryData(workOrderKey(projectId, woId), wo);
+      qc.invalidateQueries({ queryKey: workOrdersKey(projectId) });
+    },
+  });
+}
+
+export function useStartAIReview(projectId: string, woId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => startAIReview(projectId, woId),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: workOrderKey(projectId, woId) });
+      qc.invalidateQueries({ queryKey: aiReviewsKey(projectId, woId) });
+    },
+  });
+}
+
+export function useAIReviews(projectId: string | undefined, woId: string | undefined) {
+  return useQuery({
+    queryKey: aiReviewsKey(projectId!, woId!),
+    queryFn: () => listAIReviews(projectId!, woId!),
+    enabled: !!projectId && !!woId,
+    refetchInterval: (query) => {
+      const reviews = query.state.data;
+      if (!reviews || reviews.length === 0) return false;
+      const hasRunning = reviews.some(
+        (r) => r.workflow_status === 'queued' || r.workflow_status === 'running',
+      );
+      return hasRunning ? 3000 : false;
+    },
+  });
+}
+
+export function useAIReviewDetail(
+  projectId: string | undefined,
+  woId: string | undefined,
+  rrId: string | undefined,
+) {
+  return useQuery({
+    queryKey: aiReviewDetailKey(projectId!, woId!, rrId!),
+    queryFn: () => getAIReviewDetail(projectId!, woId!, rrId!),
+    enabled: !!projectId && !!woId && !!rrId,
+  });
+}
+
+export function useUpdateAIResults(projectId: string, woId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      reviewRunId,
+      requirements,
+    }: {
+      reviewRunId: string;
+      requirements: unknown[];
+    }) => updateAIResults(projectId, woId, reviewRunId, requirements),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: aiReviewsKey(projectId, woId) });
+    },
+  });
+}
+
+export function useSubmitForHumanReview(projectId: string, woId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => submitForHumanReview(projectId, woId),
+    onSuccess: (wo) => {
+      qc.setQueryData(workOrderKey(projectId, woId), wo);
+      qc.invalidateQueries({ queryKey: workOrdersKey(projectId) });
+    },
+  });
+}
