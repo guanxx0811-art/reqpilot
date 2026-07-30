@@ -67,6 +67,17 @@ class SqlAlchemyWorkOrderEditLockRepository:
 
     def release(self, work_order_id: UUID, lock_token: UUID) -> None:
         now = datetime.now(UTC)
+        # Check if already released with same token (idempotent)
+        existing = self._session.execute(
+            select(WorkOrderEditLockRecord).where(
+                WorkOrderEditLockRecord.work_order_id == work_order_id,
+                WorkOrderEditLockRecord.lock_token == lock_token,
+                WorkOrderEditLockRecord.released_at.isnot(None),
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            return  # idempotent: already released with same token
+
         stmt = (
             update(WorkOrderEditLockRecord)
             .where(
@@ -78,6 +89,7 @@ class SqlAlchemyWorkOrderEditLockRepository:
         )
         result = self._session.execute(stmt)
         if result.rowcount == 0:
+            # No matching active lock — wrong token or already released by other
             raise ConflictError("lock_token 不匹配或锁已释放/过期")
 
 

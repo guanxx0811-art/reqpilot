@@ -14,6 +14,12 @@ from apps.api.dependencies import (
     get_work_order_review_service,
     get_work_order_service,
 )
+from apps.api.schemas.edit_lock import (
+    EditLockAcquireQuery,
+    EditLockGetQuery,
+    EditLockHeartbeatQuery,
+    EditLockReleaseQuery,
+)
 from apps.api.schemas.work_order import (
     WorkOrderCreate,
     WorkOrderFamilyGroupRead,
@@ -355,8 +361,8 @@ def get_cancellation_status(
 def acquire_edit_lock(
     project_id: UUID,
     work_order_id: UUID,
+    query: Annotated[EditLockAcquireQuery, Depends()],
     lock_service: Annotated[object, Depends(get_work_order_edit_lock_service)],
-    client_session_id: str = "",
 ) -> dict:
     """获取编辑锁。"""
     try:
@@ -365,7 +371,7 @@ def acquire_edit_lock(
         )
 
         assert isinstance(lock_service, WorkOrderEditLockService)
-        info = lock_service.acquire(project_id, work_order_id, client_session_id)
+        info = lock_service.acquire(project_id, work_order_id, query.client_session_id)
         return _lock_info_to_dict(info)
     except NotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
@@ -383,8 +389,8 @@ def acquire_edit_lock(
 def get_edit_lock(
     project_id: UUID,
     work_order_id: UUID,
+    query: Annotated[EditLockGetQuery, Depends()],
     lock_service: Annotated[object, Depends(get_work_order_edit_lock_service)],
-    client_session_id: str = "",
 ) -> dict:
     """查询编辑锁状态。"""
     try:
@@ -393,7 +399,7 @@ def get_edit_lock(
         )
 
         assert isinstance(lock_service, WorkOrderEditLockService)
-        info = lock_service.get(project_id, work_order_id, client_session_id)
+        info = lock_service.get(project_id, work_order_id, query.client_session_id)
         return _lock_info_to_dict(info)
     except NotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
@@ -407,9 +413,8 @@ def get_edit_lock(
 def heartbeat_edit_lock(
     project_id: UUID,
     work_order_id: UUID,
+    query: Annotated[EditLockHeartbeatQuery, Depends()],
     lock_service: Annotated[object, Depends(get_work_order_edit_lock_service)],
-    client_session_id: str = "",
-    lock_token: str = "",
 ) -> dict:
     """编辑锁心跳续期。"""
     try:
@@ -419,7 +424,7 @@ def heartbeat_edit_lock(
 
         assert isinstance(lock_service, WorkOrderEditLockService)
         info = lock_service.heartbeat(
-            project_id, work_order_id, client_session_id, UUID(lock_token)
+            project_id, work_order_id, query.client_session_id, query.lock_token
         )
         return _lock_info_to_dict(info)
     except (NotFoundError, ValueError) as e:
@@ -436,23 +441,26 @@ def heartbeat_edit_lock(
 def release_edit_lock(
     project_id: UUID,
     work_order_id: UUID,
+    query: Annotated[EditLockReleaseQuery, Depends()],
     lock_service: Annotated[object, Depends(get_work_order_edit_lock_service)],
-    client_session_id: str = "",
-    lock_token: str = "",
 ) -> dict:
-    """释放编辑锁。"""
+    """释放编辑锁。幂等 DELETE：重复释放返回 200。"""
     try:
         from reqpilot.application.services.work_order_edit_lock_service import (
             WorkOrderEditLockService,
         )
 
         assert isinstance(lock_service, WorkOrderEditLockService)
-        info = lock_service.release(project_id, work_order_id, client_session_id, UUID(lock_token))
+        info = lock_service.release(
+            project_id, work_order_id, query.client_session_id, query.lock_token
+        )
         return _lock_info_to_dict(info)
-    except (NotFoundError, ValueError) as e:
+    except NotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     except ConflictError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
 
 def _get_edit_lock_status(lock_service, project_id, work_order_id) -> dict | None:
