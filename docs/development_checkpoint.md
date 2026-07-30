@@ -4,11 +4,13 @@
 
 ## Git 基线
 
-- 当前分支：`phase-9-5-local-uat`。
-- 当前 HEAD：`6ca0c43`（parent：`198b78b`）。
-- Phase 8 final chain：`7d783b3` → `542897d`。
-- Phase 9 final commit：`021d621`。
-- Phase 9.5 UAT 台账：`docs/uat_issue_register.md`。
+- 当前分支：`phase-10a-requirement-work-order`。
+- 当前 HEAD：`89eec34`（Phase 10A-2 完成）。
+- Phase 10A-1 基线：`2a8572a`。
+- Phase 10A-2 commits：
+  - `5953297` feat: connect work orders to AI review execution
+  - `f6233ae` feat: add editable AI review results and submit to human review
+  - `89eec34` feat: add Phase 10A-2 core chain integration tests
 - 未配置 remote，未执行 push。
 
 ## Phase 9.5 状态
@@ -62,7 +64,15 @@ Phase 9.5：Local UAT & Product Adjustment，**已封板**。
 
 ### Phase 10 状态
 
-- Phase 10：需求工作单与 AI 需求助手，**设计已完成，实施待 Phase 9.5 封板后启动**。
+- Phase 10：需求工作单与 AI 需求助手，**实施中**。
+- Phase 10A-1（工作单基础）：已完成，基线 `2a8572a`。
+- Phase 10A-2（核心完整流程）：已完成，基线 `89eec34`（3 commits）。
+  - 迁移 0009：新增 `work_order_id` 列（review_runs）+ `work_order_document_versions` 链接表。
+  - WorkOrderAIService：文档准备保存、AI 评审创建（fake 6 条需求）、结果编辑、ReviewRun 选择、提交人工审核。
+  - API：7 个新端点（PATCH 保存、POST 启动 AI、GET 列表/详情、PATCH 编辑结果、POST 选择有效 Run、POST 提交人工审核）。
+  - Streamlit：工作单详情页重写，文档准备阶段可编辑字段+关联文档版本，AI 评审阶段可查看/编辑结果、切换有效 ReviewRun、重新评审、提交人工审核。
+  - 集成测试：14 tests passed（fake 执行，不调用真实模型）。
+  - 工作单从文档准备 → AI 评审 → 人工审核的全链路可走通。
 - Phase 10 设计规格：`docs/product/ReqPilot_Phase10_Requirement_Work_Order_AI_Assistant_Design_v1.md`。
 - Phase 10 拆分为 10A（需求工作单与流程编排）、10B（AI 需求助手基础版）、10C（AI 建议安全应用）。
 - Phase 10A 进一步拆分为 5 个开发批次：10A-1（工作单基础）→ 10A-2（核心完整流程）→ 10A-3（审核与需求登记）→ 10A-4（生命周期与整合）→ 10A-5（集中封板）。
