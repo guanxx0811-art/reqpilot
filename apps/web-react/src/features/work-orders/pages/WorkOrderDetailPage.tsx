@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Button, Steps, Form, Input, Card, Tag, Space, Table, Alert,
-  Divider, Descriptions, App, Spin, Row, Col, Statistic,
+  Divider, Descriptions, App, Spin, Row, Col, Statistic, Select,
   Collapse, Typography,
 } from 'antd';
 import {
@@ -20,7 +20,8 @@ import {
   useRetryRegistration, useRegistrationResult,
 } from '../hooks';
 import { useWorkOrderLifecycle, usePreviousVersionRef, useWorkOrderEditLock, useReReview, useVoidWorkOrder } from '../lifecycle-hooks';
-import { useRequestId, buildWriteContext, classifyConflict } from '../write-context';
+import { useRequestId, requireWriteContext, WriteBlockedError, classifyConflict } from '../write-context';
+import { useUpdateAIResults } from '../hooks';
 import { LoadingState } from '@/components/LoadingState';
 import { ErrorState } from '@/components/ErrorState';
 import { EmptyState } from '@/components/EmptyState';
@@ -109,10 +110,9 @@ export function WorkOrderDetailPage() {
 
   const currentStep = PHASE_ORDER.indexOf(wo.phase);
 
-  // Helper: build concurrency payload from current lifecycle + edit lock state
+  // Helper: build concurrency payload — MUST have valid write context (hard guard)
   const getConcurrency = () => {
-    const ctx = buildWriteContext(lifecycle?.row_version, editLock.lockToken);
-    if (!ctx) return undefined;
+    const ctx = requireWriteContext(lifecycle?.row_version, editLock.lockToken, canEdit);
     return { expected_row_version: ctx.expectedRowVersion, lock_token: ctx.lockToken };
   };
 
@@ -121,10 +121,12 @@ export function WorkOrderDetailPage() {
     const fields = { name: formValues.name, original_requirement: formValues.original_requirement, user_business_version: formValues.user_business_version || undefined, background: formValues.background || undefined, ai_review_goal: formValues.ai_review_goal || undefined };
     const fingerprint = JSON.stringify(fields);
     try {
-      await saveMutation.mutateAsync({ fields, concurrency: { ...getConcurrency(), request_id: getRequestId(fingerprint) } });
+      const cc = getConcurrency();
+      await saveMutation.mutateAsync({ fields, concurrency: { ...cc, request_id: getRequestId(fingerprint) } });
       clearRequestId();
       message.success('保存成功'); setEditMode(false);
     } catch (e: unknown) {
+      if (e instanceof WriteBlockedError) { message.warning(e.message); return; }
       if (e instanceof Error) {
         const conflict = classifyConflict(e);
         message.error(conflict.userMessage);
@@ -140,9 +142,11 @@ export function WorkOrderDetailPage() {
       const fields = { name: formValues.name, original_requirement: formValues.original_requirement, user_business_version: formValues.user_business_version || undefined, background: formValues.background || undefined, ai_review_goal: formValues.ai_review_goal || undefined };
       const fingerprint = JSON.stringify(fields);
       try {
-        await saveMutation.mutateAsync({ fields, concurrency: { ...getConcurrency(), request_id: getRequestId(fingerprint) } });
+        const cc = getConcurrency();
+        await saveMutation.mutateAsync({ fields, concurrency: { ...cc, request_id: getRequestId(fingerprint) } });
         clearRequestId(); setEditMode(false);
       } catch (e: unknown) {
+        if (e instanceof WriteBlockedError) { message.warning(e.message); return; }
         if (e instanceof Error) { message.error(classifyConflict(e).userMessage); return; }
         message.error('保存失败'); return;
       }
@@ -276,7 +280,7 @@ export function WorkOrderDetailPage() {
               <Descriptions column={1} size="small" style={{ marginBottom: 16 }}><Descriptions.Item label="原始需求"><pre style={{ whiteSpace: 'pre-wrap', margin: 0, fontFamily: 'inherit', fontSize: 13 }}>{wo.original_requirement}</pre></Descriptions.Item></Descriptions>
               <Divider />
               {inPhase('ai_review') && wo.status !== 'completed' && wo.status !== 'ai_review_pending_confirmation' && (<div style={{ textAlign: 'center', padding: '40px 0' }}><Spin size="large" tip={wo.status.includes('queued') ? '排队中…' : 'AI 正在分析需求…'}><div style={{ padding: 30 }} /></Spin></div>)}
-              {(aiReviewDetail && aiReviewDetail.requirements.length > 0) && <ReadOnlyAIResults reviewDetail={aiReviewDetail} />}
+              {(aiReviewDetail && aiReviewDetail.requirements.length > 0) && <ReadOnlyAIResults reviewDetail={aiReviewDetail} projectId={projectId} workOrderId={workOrderId ?? ''} canEdit={canEdit} editLock={editLock} lifecycle={lifecycle} onRefetch={async () => { await refetch(); }} />}
               {inPhase('ai_review') && (wo.status === 'completed' || wo.status === 'ai_review_pending_confirmation') && (<><Divider /><Button type="primary" icon={<SendOutlined />} onClick={handleSubmitHuman} loading={submitMutation.isPending}>提交人工审核</Button></>)}
             </Card>
           ),
@@ -285,7 +289,7 @@ export function WorkOrderDetailPage() {
       {/* Phase 3 */}
       {wo.phase === 'human_review' && (
         <Card title={<span style={{ fontWeight: 600 }}>{label.workOrderPhase('human_review')}</span>} styles={{ body: { padding: 20 } }}>
-          <HumanReviewPhase projectId={projectId} workOrderId={workOrderId ?? ''} aiDetail={aiReviewDetail} onRefresh={() => refetch()} />
+          <HumanReviewPhase projectId={projectId} workOrderId={workOrderId ?? ''} aiDetail={aiReviewDetail} onRefresh={async () => { await refetch(); }} />
         </Card>
       )}
 
@@ -299,8 +303,64 @@ export function WorkOrderDetailPage() {
   );
 }
 
-function ReadOnlyAIResults({ reviewDetail }: { reviewDetail: AIReviewDetail }) {
+function ReadOnlyAIResults({ reviewDetail, projectId, workOrderId, canEdit, editLock, lifecycle, onRefetch }: {
+  reviewDetail: AIReviewDetail;
+  projectId: string; workOrderId: string;
+  canEdit: boolean;
+  editLock: { lockToken: string | null; isOwner: boolean };
+  lifecycle: { row_version: number } | null | undefined;
+  onRefetch: () => Promise<void>;
+}) {
+  const { message: msg } = App.useApp();
+  const updateAIMutation = useUpdateAIResults(projectId, workOrderId);
+  const [editingReqId, setEditingReqId] = useState<string | null>(null);
+  const [editFormValues, setEditFormValues] = useState<Record<string, Record<string, string>>>({});
+
   if (reviewDetail.requirements.length === 0) return <EmptyState title="暂无候选需求" />;
+
+  const canEditAI = canEdit && editLock.isOwner && !!editLock.lockToken;
+
+  const handleSaveAIEdit = async (reqId: string) => {
+    const formData = editFormValues[reqId];
+    if (!formData) return;
+    try {
+      const cc = requireWriteContext(lifecycle?.row_version, editLock.lockToken, canEdit);
+      const updatedReqs = reviewDetail.requirements.map(r => {
+        if (r.requirement_id === reqId) {
+          return {
+            requirement_id: reqId,
+            title: formData.title || r.title,
+            description: formData.description ?? r.description,
+            requirement_type: formData.requirement_type || r.requirement_type,
+            user_role: formData.user_role ?? r.user_role,
+            scenario: formData.scenario ?? r.scenario,
+            expected_behavior: formData.expected_behavior ?? r.expected_behavior,
+            business_rules: r.business_rules,
+            acceptance_criteria: r.acceptance_criteria,
+            risk_level: r.risk_level,
+            confidence: r.confidence,
+            origin_key: r.origin_key,
+            status: r.status,
+            evidence: r.evidence,
+          };
+        }
+        return r;
+      });
+      await updateAIMutation.mutateAsync({
+        reviewRunId: reviewDetail.review_run_id,
+        requirements: updatedReqs,
+        concurrency: { expected_row_version: cc.expectedRowVersion, lock_token: cc.lockToken },
+      });
+      msg.success('AI 结果已保存');
+      setEditingReqId(null);
+      // Sync authoritative row_version: refetch WorkOrder detail
+      await onRefetch();
+    } catch (e: unknown) {
+      if (e instanceof WriteBlockedError) { msg.warning(e.message); return; }
+      if (e instanceof Error) { msg.error(classifyConflict(e).userMessage); } else { msg.error('保存失败'); }
+    }
+  };
+
   return (
     <Table dataSource={reviewDetail.requirements} rowKey="requirement_id" size="small" pagination={false}
       columns={[
@@ -308,34 +368,54 @@ function ReadOnlyAIResults({ reviewDetail }: { reviewDetail: AIReviewDetail }) {
         { title: '标题', dataIndex: 'title', key: 'title', ellipsis: true },
         { title: '风险', dataIndex: 'risk_level', key: 'risk', width: 80, render: (v: string) => <Tag color={v === 'high' || v === 'critical' ? 'error' : v === 'medium' ? 'warning' : 'default'}>{label.risk(v)}</Tag> },
         { title: 'Evidence', dataIndex: 'evidence', key: 'ev', width: 80, render: (ev: unknown[]) => (ev ?? []).length },
+        ...(canEditAI ? [{ title: '操作', key: 'actions', width: 80, render: (_: unknown, r: { requirement_id: string }) => (
+          editingReqId === r.requirement_id
+            ? <Space size={4}><Button size="small" type="primary" onClick={() => handleSaveAIEdit(r.requirement_id)} loading={updateAIMutation.isPending}>保存</Button><Button size="small" onClick={() => setEditingReqId(null)}>取消</Button></Space>
+            : <Button size="small" onClick={() => { setEditingReqId(r.requirement_id); setEditFormValues(prev => ({ ...prev, [r.requirement_id]: {} })); }}>编辑</Button>
+        )}] : []),
       ]}
       expandable={{ expandedRowRender: (r) => (
         <div style={{ padding: 12 }}>
-          <Descriptions size="small" column={2}>
-            <Descriptions.Item label="描述" span={2}>{r.description || '—'}</Descriptions.Item>
-            <Descriptions.Item label="用户角色">{r.user_role || '—'}</Descriptions.Item>
-            <Descriptions.Item label="场景">{r.scenario || '—'}</Descriptions.Item>
-            <Descriptions.Item label="业务规则" span={2}>{r.business_rules.length > 0 ? r.business_rules.map((br, i) => <Tag key={i}>{br}</Tag>) : '—'}</Descriptions.Item>
-            <Descriptions.Item label="验收标准" span={2}>{r.acceptance_criteria.length > 0 ? r.acceptance_criteria.map((a, i) => <div key={i}>• {a}</div>) : '—'}</Descriptions.Item>
-          </Descriptions>
-          {r.evidence.length > 0 && (<><Divider style={{ margin: '8px 0' }} /><strong style={{ fontSize: 12 }}>Evidence ({r.evidence.length})</strong>{r.evidence.map(ev => (<div key={ev.evidence_id} style={{ marginTop: 6, padding: '6px 10px', backgroundColor: 'var(--rp-secondary-purple-bg)', borderRadius: 6, fontSize: 12 }}><div style={{ color: 'var(--rp-hint)' }}>{ev.reference}</div><div>{ev.text_snippet}</div></div>))}</>)}
+          {editingReqId === r.requirement_id ? (
+            <Form layout="vertical" size="small">
+              <Form.Item label="标题"><Input value={editFormValues[r.requirement_id]?.title ?? r.title} onChange={e => setEditFormValues(prev => ({ ...prev, [r.requirement_id]: { ...prev[r.requirement_id], title: e.target.value } }))} /></Form.Item>
+              <Form.Item label="描述"><Input.TextArea value={editFormValues[r.requirement_id]?.description ?? r.description ?? ''} onChange={e => setEditFormValues(prev => ({ ...prev, [r.requirement_id]: { ...prev[r.requirement_id], description: e.target.value } }))} rows={2} /></Form.Item>
+              <Form.Item label="需求类型"><Select value={editFormValues[r.requirement_id]?.requirement_type ?? r.requirement_type} onChange={v => setEditFormValues(prev => ({ ...prev, [r.requirement_id]: { ...prev[r.requirement_id], requirement_type: v } }))} options={['functional','business_rule','permission','non_functional','data','integration'].map(t => ({ value: t, label: label.requirementType(t) }))} /></Form.Item>
+              <Form.Item label="用户角色"><Input value={editFormValues[r.requirement_id]?.user_role ?? r.user_role ?? ''} onChange={e => setEditFormValues(prev => ({ ...prev, [r.requirement_id]: { ...prev[r.requirement_id], user_role: e.target.value } }))} /></Form.Item>
+              <Form.Item label="场景"><Input.TextArea value={editFormValues[r.requirement_id]?.scenario ?? r.scenario ?? ''} onChange={e => setEditFormValues(prev => ({ ...prev, [r.requirement_id]: { ...prev[r.requirement_id], scenario: e.target.value } }))} rows={2} /></Form.Item>
+              <Form.Item label="期望行为"><Input.TextArea value={editFormValues[r.requirement_id]?.expected_behavior ?? r.expected_behavior ?? ''} onChange={e => setEditFormValues(prev => ({ ...prev, [r.requirement_id]: { ...prev[r.requirement_id], expected_behavior: e.target.value } }))} rows={2} /></Form.Item>
+            </Form>
+          ) : (
+            <>
+              <Descriptions size="small" column={2}>
+                <Descriptions.Item label="描述" span={2}>{r.description || '—'}</Descriptions.Item>
+                <Descriptions.Item label="用户角色">{r.user_role || '—'}</Descriptions.Item>
+                <Descriptions.Item label="场景">{r.scenario || '—'}</Descriptions.Item>
+                <Descriptions.Item label="业务规则" span={2}>{r.business_rules.length > 0 ? r.business_rules.map((br, i) => <Tag key={i}>{br}</Tag>) : '—'}</Descriptions.Item>
+                <Descriptions.Item label="验收标准" span={2}>{r.acceptance_criteria.length > 0 ? r.acceptance_criteria.map((a, i) => <div key={i}>• {a}</div>) : '—'}</Descriptions.Item>
+              </Descriptions>
+              {r.evidence.length > 0 && (<><Divider style={{ margin: '8px 0' }} /><strong style={{ fontSize: 12 }}>Evidence ({r.evidence.length})</strong>{r.evidence.map(ev => (<div key={ev.evidence_id} style={{ marginTop: 6, padding: '6px 10px', backgroundColor: 'var(--rp-secondary-purple-bg)', borderRadius: 6, fontSize: 12 }}><div style={{ color: 'var(--rp-hint)' }}>{ev.reference}</div><div>{ev.text_snippet}</div></div>))}</>)}
+            </>
+          )}
         </div>
       )}}
     />
   );
 }
 
-function HumanReviewPhase({ projectId, workOrderId, aiDetail, onRefresh }: { projectId: string; workOrderId: string; aiDetail: AIReviewDetail | undefined; onRefresh: () => void }) {
+function HumanReviewPhase({ projectId, workOrderId, aiDetail, onRefresh }: { projectId: string; workOrderId: string; aiDetail: AIReviewDetail | undefined; onRefresh: () => Promise<void> }) {
   const { message } = App.useApp();
   const { data: reviewDetail, isLoading: rdLoading } = useReviewDetail(projectId, workOrderId);
   const saveDecisionsMutation = useSaveReviewDecisions(projectId, workOrderId);
   const completeMutation = useCompleteReview(projectId, workOrderId);
   const { data: rLifecycle } = useWorkOrderLifecycle(projectId, workOrderId);
   const rEditLock = useWorkOrderEditLock(projectId, workOrderId, rLifecycle?.can_edit ?? false);
-  const reviewConcurrency = (() => {
-    const ctx = buildWriteContext(rLifecycle?.row_version, rEditLock.lockToken);
-    return ctx ? { expected_row_version: ctx.expectedRowVersion, lock_token: ctx.lockToken } : undefined;
-  })();
+
+  // Hard guard for review decisions concurrency
+  const getReviewConcurrency = () => {
+    const ctx = requireWriteContext(rLifecycle?.row_version, rEditLock.lockToken, rLifecycle?.can_edit ?? false);
+    return { expected_row_version: ctx.expectedRowVersion, lock_token: ctx.lockToken };
+  };
   const [decisions, setDecisions] = useState<Record<string, { decision: string; registry_action: string | null; target_requirement_id: string | null; edited_content: Record<string, unknown> | null; clarification_note: string; rejection_reason: string }>>({});
   const submissionIdRef = useRef(uuidv4());
   const [saveTime, setSaveTime] = useState<string | null>(null);
@@ -374,14 +454,23 @@ function HumanReviewPhase({ projectId, workOrderId, aiDetail, onRefresh }: { pro
       comment: undefined,
     }));
     if (entries.length === 0) { message.warning('没有需要保存的决定'); return; }
+    // Hard guard: block request if write context is invalid
+    let cc: { expected_row_version: number; lock_token: string };
+    try { cc = getReviewConcurrency(); } catch (e: unknown) {
+      if (e instanceof WriteBlockedError) { message.warning(e.message); } else { message.error('无法保存'); }
+      return;
+    }
     try {
       const result = await saveDecisionsMutation.mutateAsync({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         request: { submission_id: submissionIdRef.current, decisions: entries as any },
-        concurrency: reviewConcurrency,
+        concurrency: cc,
       });
       setSaveTime(dayjs().format('HH:mm:ss'));
       message.success(result.idempotent ? '决定已保存（幂等）' : `已保存 ${result.accepted_count} 条决定`);
+      // Sync authoritative row_version: refetch WorkOrder detail
+      // (review decisions response does not include row_version)
+      await onRefresh();
     } catch (e: unknown) {
       if (e instanceof Error) {
         const conflict = classifyConflict(e);
@@ -402,7 +491,8 @@ function HumanReviewPhase({ projectId, workOrderId, aiDetail, onRefresh }: { pro
       const result = await completeMutation.mutateAsync();
       message.success(`审核完成！已登记 ${result.create_new_count + result.update_existing_count + result.no_longer_applicable_count} 条需求`);
       if (result.failed_entries.length > 0) message.warning(`${result.failed_entries.length} 条登记失败`);
-      onRefresh();
+      // Sync authoritative row_version + lifecycle after completion
+      await onRefresh();
     } catch { message.error('完成审核失败'); }
   };
 

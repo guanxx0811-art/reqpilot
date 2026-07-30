@@ -21,6 +21,35 @@ export function buildWriteContext(
   return { expectedRowVersion: rowVersion, lockToken };
 }
 
+/**
+ * Hard write guard — throws if write context cannot be built.
+ * Callers MUST use this before invoking any write mutation.
+ * A thrown WriteBlockedError means the frontend must NOT send the HTTP request.
+ */
+export class WriteBlockedError extends Error {
+  constructor(public readonly reason: string) {
+    super(`写入被阻断：${reason}`);
+    this.name = 'WriteBlockedError';
+  }
+}
+
+export function requireWriteContext(
+  rowVersion: number | undefined,
+  lockToken: string | null,
+  canEdit: boolean,
+): WorkOrderWriteContext {
+  if (!canEdit) {
+    throw new WriteBlockedError('当前工作单不可编辑（已完成、已取消或只读状态）。');
+  }
+  if (rowVersion == null) {
+    throw new WriteBlockedError('缺少 row_version。');
+  }
+  if (!lockToken) {
+    throw new WriteBlockedError('缺少编辑锁，请先获取编辑权限。');
+  }
+  return { expectedRowVersion: rowVersion, lockToken };
+}
+
 // ── Request ID Hook ──
 
 export function useRequestId() {
@@ -76,12 +105,14 @@ export function classifyConflict(error: Error): ConflictResult {
       userMessage: '当前编辑锁已失效或由其他会话持有，页面已切换为只读。',
     };
   }
-  if (SUBMISSION_ID_KEYWORDS.some(k => msg.includes(k)) && REQUEST_ID_KEYWORDS.some(k => msg.includes(k))) {
+  // request_id conflict: detected by request_id keywords (does NOT require submission_id)
+  if (REQUEST_ID_KEYWORDS.some(k => msg.includes(k)) && !SUBMISSION_ID_KEYWORDS.some(k => msg.includes(k))) {
     return {
       type: 'request_id_conflict',
       userMessage: '本次请求标识已对应其他内容，请重新发起保存。',
     };
   }
+  // submission_id conflict (may also contain request_id keywords)
   if (SUBMISSION_ID_KEYWORDS.some(k => msg.includes(k))) {
     return {
       type: 'submission_id_conflict',

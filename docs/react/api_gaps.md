@@ -90,3 +90,35 @@
 **前端当前降级方式**: 仅展示 `current_version` 数字，不展示历史版本列表和 superseded 关系。
 
 **是否阻塞**: 否。
+
+---
+
+## 4. AI 结果编辑 response 未返回权威 row_version
+
+**页面**: WorkOrder 详情阶段二 — AI 结果编辑
+
+**当前 endpoint**: `PATCH /projects/{project_id}/work-orders/{work_order_id}/ai-reviews/{review_run_id}/results`
+
+**缺失能力**: 成功响应 `{"status": "ok", "row_version": "<expected>"}` 仅回显前端传入的 `expected_row_version`，不是保存后的真实 `row_version`。
+
+**前端当前降级方式**: 保存成功后通过 `refetch` WorkOrder detail 获取权威 `row_version`，在 refetch 完成前禁止下一次写入。
+
+**推荐后端契约**: 写操作 response 中统一返回最新的 `row_version`（如 `WorkOrderRead` 中的实际值）。
+
+**是否阻塞**: 否。
+
+---
+
+## 5. 人工审核决定 response 未返回 WorkOrder row_version
+
+**页面**: WorkOrder 详情阶段三 — 人工审核决定保存
+
+**当前 endpoint**: `POST /projects/{project_id}/work-orders/{work_order_id}/review-decisions`
+
+**缺失能力**: `SubmitDecisionsResponse` 不包含 `row_version` 字段。
+
+**前端当前降级方式**: 保存成功后通过 `refetch` WorkOrder detail 获取权威 `row_version`。
+
+**推荐后端契约**: `SubmitDecisionsResponse` 增加 `row_version: int` 字段。
+
+**是否阻塞**: 否。

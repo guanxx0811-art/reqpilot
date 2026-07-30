@@ -25,8 +25,8 @@ describe('buildWriteContext', () => {
 
 describe('classifyConflict', () => {
   function makeError(msg: string, httpStatus = 409): Error {
-    const err = new Error(msg);
-    (err as Record<string, unknown>).httpStatus = httpStatus;
+    const err = new Error(msg) as Error & { httpStatus?: number };
+    err.httpStatus = httpStatus;
     return err;
   }
 
@@ -58,8 +58,8 @@ describe('classifyConflict', () => {
     expect(result.userMessage).toContain('submission_id');
   });
 
-  it('classifies request_id conflict (both submission and request keywords)', () => {
-    const result = classifyConflict(makeError('request_id payload fingerprint mismatch with submission_id'));
+  it('classifies request_id conflict from request_id+payload keywords (without submission_id)', () => {
+    const result = classifyConflict(makeError('request_id payload fingerprint mismatch'));
     expect(result.type).toBe('request_id_conflict');
     expect(result.userMessage).toContain('请求标识');
   });
