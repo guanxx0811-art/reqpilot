@@ -227,6 +227,12 @@ def get_work_order_lifecycle(
             "can_re_review": can_re_review,
             "can_void": can_void,
             "readonly_reason": None if can_edit else f"状态为 {wo.status.value}",
+            "edit_lock": _get_edit_lock_status(lock_service, project_id, work_order_id),
+            "cancellation": _get_cancellation_info(service, project_id, work_order_id),
+            "current_review_run": (
+                str(wo.current_review_run_id) if wo.current_review_run_id else None
+            ),
+            "registration_summary": None,
             "stage_permissions": stage_permissions,
             "previous_version_reference_available": wo.source_work_order_id is not None,
             "created_at": wo.created_at.isoformat() if wo.created_at else None,
@@ -447,6 +453,26 @@ def release_edit_lock(
         raise HTTPException(status_code=409, detail=str(e)) from e
 
 
+def _get_edit_lock_status(lock_service, project_id, work_order_id) -> dict | None:
+    try:
+        from reqpilot.application.services.work_order_edit_lock_service import (
+            WorkOrderEditLockService,
+        )
+        info = lock_service.get(project_id, work_order_id, "")
+        if isinstance(lock_service, WorkOrderEditLockService):
+            pass
+        return _lock_info_to_dict(info)
+    except Exception:
+        return None
+
+
+def _get_cancellation_info(service, project_id, work_order_id) -> dict | None:
+    try:
+        return service.get_cancellation_status(project_id, work_order_id)
+    except Exception:
+        return None
+
+
 def _lock_info_to_dict(info) -> dict:
     return {
         "work_order_id": str(info.work_order_id),
@@ -480,15 +506,11 @@ def save_document_preparation(
 ) -> WorkOrderRead:
     """保存文档准备阶段输入——不推进阶段。"""
     try:
-        # 10A-4: verify edit lock if provided
-        if body.lock_token:
-            pass
-
-
         entries = None
         if body.document_versions is not None:
             entries = [(e.document_id, e.document_version_id) for e in body.document_versions]
 
+        request_id = UUID(body.request_id) if body.request_id else None
         input = SaveDocumentPreparationInput(
             project_id=project_id,
             work_order_id=work_order_id,
@@ -498,6 +520,9 @@ def save_document_preparation(
             background=body.background,
             ai_review_goal=body.ai_review_goal,
             document_version_entries=entries,
+            expected_row_version=body.expected_row_version,
+            lock_token=body.lock_token,
+            request_id=request_id,
         )
         from reqpilot.application.services.work_order_ai_service import WorkOrderAIService
 

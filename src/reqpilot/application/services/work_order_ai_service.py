@@ -231,8 +231,11 @@ class SaveDocumentPreparationInput:
     user_business_version: str | None = None
     background: str | None = None
     ai_review_goal: str | None = None
-    # list of (document_id, document_version_id)
     document_version_entries: list[tuple[UUID, UUID]] | None = None
+    # 10A-4: concurrency
+    expected_row_version: int | None = None
+    lock_token: str | None = None
+    request_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,7 +294,14 @@ class WorkOrderAIService:
     # ── 文档准备阶段 ──
 
     def save_document_preparation(self, input: SaveDocumentPreparationInput) -> WorkOrder:
-        """保存文档准备阶段输入。不推进阶段，不创建 ReviewRun。"""
+        """保存文档准备阶段输入。不推进阶段，不创建 ReviewRun。
+
+        10A-4: row_version optimistic concurrency + request_id idempotency.
+        """
+        import hashlib
+        import json
+        from uuid import uuid4 as _uuid4
+
         uow = self._uow_factory()
         with uow:
             wo = uow.work_orders.get_by_id(input.project_id, input.work_order_id)
@@ -300,6 +310,50 @@ class WorkOrderAIService:
 
             if wo.phase is not WorkOrderPhase.DOCUMENT_PREPARATION:
                 raise ConflictError("当前阶段不是文档准备，无法保存")
+
+            # ── 10A-4: request_id idempotency ──
+            if input.request_id is not None:
+                raw = json.dumps({
+                    "name": input.name, "original_requirement": input.original_requirement,
+                    "user_business_version": input.user_business_version,
+                    "background": input.background, "ai_review_goal": input.ai_review_goal,
+                    "document_version_entries": (
+                        [(str(a), str(b)) for a, b in sorted(input.document_version_entries)]
+                        if input.document_version_entries else None
+                    ),
+                }, sort_keys=True)
+                fp = hashlib.sha256(raw.encode()).hexdigest()
+
+                from reqpilot.infrastructure.database.models.work_order_save_request import (
+                    WorkOrderSaveRequestRecord,
+                )
+                existing_req = uow._session.execute(
+                    __import__("sqlalchemy").select(WorkOrderSaveRequestRecord).where(
+                        WorkOrderSaveRequestRecord.project_id == input.project_id,
+                        WorkOrderSaveRequestRecord.work_order_id == input.work_order_id,
+                        WorkOrderSaveRequestRecord.request_id == input.request_id,
+                    )
+                ).scalar_one_or_none()
+                if existing_req:
+                    if existing_req.payload_fingerprint != fp:
+                        raise ConflictError("request_id 已存在但 payload 不同")
+                    return wo
+
+            # ── 10A-4: row_version verification ──
+            if input.expected_row_version is not None:
+                if input.expected_row_version != wo.row_version:
+                    raise ConflictError(
+                        f"row_version 不匹配: expected={input.expected_row_version}, "
+                        f"actual={wo.row_version}"
+                    )
+
+            # ── 10A-4: lock_token verification ──
+            if input.lock_token:
+                active_lock = uow.work_order_edit_locks.get_active_by_work_order(
+                    input.work_order_id
+                )
+                if active_lock is None or str(active_lock.lock_token) != input.lock_token:
+                    raise ConflictError("lock_token 不匹配或锁已过期")
 
             # 更新字段
             if input.name is not None:
@@ -318,12 +372,24 @@ class WorkOrderAIService:
 
             saved = uow.work_orders.update(wo)
 
+            # ── 10A-4: record save request (use same fp as check above) ──
+            if input.request_id is not None:
+                from reqpilot.infrastructure.database.models.work_order_save_request import (
+                    WorkOrderSaveRequestRecord,
+                )
+                uow._session.add(WorkOrderSaveRequestRecord(
+                    id=_uuid4(),
+                    project_id=input.project_id,
+                    work_order_id=input.work_order_id,
+                    request_id=input.request_id,
+                    payload_fingerprint=fp,
+                    saved_row_version=saved.row_version,
+                ))
+
             # 更新文档版本关联（全量替换）
             if input.document_version_entries is not None:
                 uow.work_orders.replace_document_versions(
-                    input.project_id,
-                    input.work_order_id,
-                    input.document_version_entries,
+                    input.project_id, input.work_order_id, input.document_version_entries,
                 )
 
             uow.commit()

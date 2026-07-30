@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 _LOCK_TTL = timedelta(minutes=10)
@@ -15,7 +15,7 @@ def generate_lock_token() -> UUID:
 
 
 def default_expires_at() -> datetime:
-    return datetime.now(datetime.UTC) + _LOCK_TTL
+    return datetime.now(UTC) + _LOCK_TTL
 
 
 @dataclass(slots=True)
@@ -25,8 +25,8 @@ class WorkOrderEditLock:
     client_session_id: str
     lock_token: UUID = field(default_factory=generate_lock_token)
     id: UUID = field(default_factory=uuid4)
-    acquired_at: datetime = field(default_factory=lambda: datetime.now(datetime.UTC))
-    heartbeat_at: datetime = field(default_factory=lambda: datetime.now(datetime.UTC))
+    acquired_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    heartbeat_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     expires_at: datetime = field(default_factory=default_expires_at)
     released_at: datetime | None = None
     created_at: datetime | None = None
@@ -49,9 +49,8 @@ class WorkOrderEditLock:
         if self.expires_at.tzinfo is None:
             raise ValueError("expires_at 必须为 timezone-aware")
 
-    @property
     def is_expired(self, now: datetime | None = None) -> bool:
-        now = now or datetime.now(datetime.UTC)
+        now = now or datetime.now(UTC)
         return now > self.expires_at
 
     @property
@@ -60,10 +59,10 @@ class WorkOrderEditLock:
 
     @property
     def is_active(self, now: datetime | None = None) -> bool:
-        return not self.is_released and not self.is_expired(now)
+        return not self.is_released and not self.is_expired(now=now)
 
     def heartbeat(self) -> WorkOrderEditLock:
-        now = datetime.now(datetime.UTC)
+        now = datetime.now(UTC)
         return WorkOrderEditLock(
             project_id=self.project_id,
             work_order_id=self.work_order_id,
