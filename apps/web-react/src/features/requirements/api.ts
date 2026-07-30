@@ -1,6 +1,16 @@
 import { apiClient } from '@/api/client';
-import { requirementSummarySchema, requirementDetailSchema } from './schemas';
-import type { RequirementSummary, RequirementDetail } from './schemas';
+import {
+  requirementSummarySchema,
+  requirementDetailSchema,
+  requirementVersionSummarySchema,
+  requirementVersionDetailSchema,
+} from './schemas';
+import type {
+  RequirementSummary,
+  RequirementDetail,
+  RequirementVersionSummary,
+  RequirementVersionDetail,
+} from './schemas';
 
 export async function fetchRequirements(
   projectId: string,
@@ -21,6 +31,29 @@ export async function fetchRequirementDetail(
   projectId: string,
   requirementId: string,
 ): Promise<RequirementDetail> {
-  const raw = await apiClient.get<unknown>(`/projects/${projectId}/requirements/${requirementId}`);
+  const raw = await apiClient.get<unknown>(
+    `/projects/${projectId}/requirements/${requirementId}`,
+  );
   return requirementDetailSchema.parse(raw);
+}
+
+export async function fetchRequirementVersions(
+  projectId: string,
+  requirementId: string,
+): Promise<RequirementVersionSummary[]> {
+  const raw = await apiClient.get<unknown[]>(
+    `/projects/${projectId}/requirements/${requirementId}/versions`,
+  );
+  return raw.map((item) => requirementVersionSummarySchema.parse(item));
+}
+
+export async function fetchRequirementVersionDetail(
+  projectId: string,
+  requirementId: string,
+  versionNumber: number,
+): Promise<RequirementVersionDetail> {
+  const raw = await apiClient.get<unknown>(
+    `/projects/${projectId}/requirements/${requirementId}/versions/${versionNumber}`,
+  );
+  return requirementVersionDetailSchema.parse(raw);
 }

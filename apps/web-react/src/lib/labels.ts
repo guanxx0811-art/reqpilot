@@ -61,6 +61,16 @@ const REGISTRY_ACTION_MAP: Record<string, string> = {
   no_longer_applicable: '本版本不再适用',
 };
 
+// ── Requirement Status ──
+const REQ_STATUS_MAP: Record<string, string> = {
+  draft: '草稿',
+  needs_clarification: '待澄清',
+  confirmed: '已确认',
+  rejected: '已拒绝',
+  superseded: '已取代',
+  implemented: '已实现',
+};
+
 function safeLabel(map: Record<string, string>, key: string, fallbackPrefix: string): string {
   return map[key] ?? `${fallbackPrefix}（${key}）`;
 }
@@ -69,6 +79,7 @@ export const label = {
   workOrderStatus: (key: string) => safeLabel(WO_STATUS_MAP, key, '未知状态'),
   workOrderPhase: (key: string) => safeLabel(WO_PHASE_MAP, key, '未知阶段'),
   requirementType: (key: string) => safeLabel(REQ_TYPE_MAP, key, '未知类型'),
+  requirementStatus: (key: string) => safeLabel(REQ_STATUS_MAP, key, '未知状态'),
   risk: (key: string) => safeLabel(RISK_MAP, key, '未知风险'),
   reviewDecision: (key: string) => safeLabel(DECISION_MAP, key, '未知决定'),
   registryAction: (key: string) => safeLabel(REGISTRY_ACTION_MAP, key, '未知操作'),
