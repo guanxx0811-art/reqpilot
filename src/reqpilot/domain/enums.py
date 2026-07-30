@@ -164,3 +164,56 @@ class ModelCallStatus(StrEnum):
 
     SUCCEEDED = "succeeded"
     FAILED = "failed"
+
+
+# ------------------------------------------------------------------ #
+# Phase 10A：需求工作单枚举
+# ------------------------------------------------------------------ #
+
+
+class WorkOrderPhase(StrEnum):
+    """需求工作单的业务阶段——描述用户当前所在业务节点。
+
+    阶段按顺序解锁：文档准备 → AI 需求评审 → 人工审核 → 需求登记。
+    """
+
+    DOCUMENT_PREPARATION = "document_preparation"
+    AI_REVIEW = "ai_review"
+    HUMAN_REVIEW = "human_review"
+    REQUIREMENT_REGISTRATION = "requirement_registration"
+
+
+class WorkOrderStatus(StrEnum):
+    """需求工作单的执行状态——描述当前阶段的执行或异常情况。
+
+    未完成状态（用于版本族唯一约束）：
+    draft / ai_review_queued / ai_review_running /
+    ai_review_pending_confirmation / awaiting_human_review /
+    human_review_in_progress / registration_in_progress /
+    registration_failed / cancelling / cancel_failed
+
+    终态：completed / cancelled
+    """
+
+    DRAFT = "draft"
+    AI_REVIEW_QUEUED = "ai_review_queued"
+    AI_REVIEW_RUNNING = "ai_review_running"
+    AI_REVIEW_PENDING_CONFIRMATION = "ai_review_pending_confirmation"
+    AWAITING_HUMAN_REVIEW = "awaiting_human_review"
+    HUMAN_REVIEW_IN_PROGRESS = "human_review_in_progress"
+    REGISTRATION_IN_PROGRESS = "registration_in_progress"
+    REGISTRATION_FAILED = "registration_failed"
+    COMPLETED = "completed"
+    CANCELLING = "cancelling"
+    CANCELLED = "cancelled"
+    CANCEL_FAILED = "cancel_failed"
+
+    @property
+    def is_terminal(self) -> bool:
+        """终态：已完成或已作废。"""
+        return self in (WorkOrderStatus.COMPLETED, WorkOrderStatus.CANCELLED)
+
+    @property
+    def is_incomplete(self) -> bool:
+        """未完成——用于版本族唯一约束判断。"""
+        return not self.is_terminal

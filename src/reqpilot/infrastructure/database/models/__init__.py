@@ -22,8 +22,13 @@ from reqpilot.infrastructure.database.models.requirement_version import Requirem
 from reqpilot.infrastructure.database.models.requirement_version_evidence import (
     RequirementVersionEvidenceRecord,
 )
+from reqpilot.infrastructure.database.models.review_decision import ReviewDecisionRecord
 from reqpilot.infrastructure.database.models.review_run import ReviewRunRecord
 from reqpilot.infrastructure.database.models.review_run_source import ReviewRunSourceRecord
+from reqpilot.infrastructure.database.models.work_order import WorkOrderRecord
+from reqpilot.infrastructure.database.models.workflow_execution import (
+    ReviewWorkflowExecutionRecord,
+)
 
 __all__ = [
     "ActionItemRecord",
@@ -42,6 +47,9 @@ __all__ = [
     "RequirementRecord",
     "RequirementVersionEvidenceRecord",
     "RequirementVersionRecord",
+    "ReviewDecisionRecord",
     "ReviewRunRecord",
     "ReviewRunSourceRecord",
+    "ReviewWorkflowExecutionRecord",
+    "WorkOrderRecord",
 ]

@@ -24,6 +24,7 @@ _EXPECTED_TABLES = {
     "review_run_sources",
     "review_runs",
     "review_workflow_executions",
+    "work_orders",
 }
 
 
