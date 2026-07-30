@@ -1,0 +1,49 @@
+/* ReqPilot Design Tokens — CSS Custom Properties */
+:root {
+  /* Background */
+  --rp-page-bg: #FAFAFC;
+  --rp-card-bg: #FFFFFF;
+  --rp-sidebar-bg: #FFFFFF;
+  --rp-secondary-purple-bg: #F9F5FF;
+  --rp-selected-menu-bg: #F4EBFF;
+
+  /* Brand Purple */
+  --rp-brand: #7F56D9;
+  --rp-brand-hover: #6941C6;
+  --rp-brand-active: #53389E;
+
+  /* Border */
+  --rp-purple-border: #E9D7FE;
+  --rp-normal-border: #EAECF0;
+
+  /* Text */
+  --rp-title: #101828;
+  --rp-body: #344054;
+  --rp-secondary: #667085;
+  --rp-hint: #98A2B3;
+
+  /* Status */
+  --rp-success: #17B26A;
+  --rp-processing: #7F56D9;
+  --rp-pending: #F79009;
+  --rp-failed: #F04438;
+  --rp-draft: #98A2B3;
+
+  /* Status Backgrounds */
+  --rp-success-bg: #ECFDF3;
+  --rp-processing-bg: #F4EBFF;
+  --rp-pending-bg: #FFFAEB;
+  --rp-failed-bg: #FEF3F2;
+  --rp-draft-bg: #F9FAFB;
+
+  /* Font */
+  --rp-font-sans: 'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --rp-font-mono: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+
+  /* Sizing */
+  --rp-radius-card: 10px;
+  --rp-radius-btn: 8px;
+  --rp-shadow-card: 0 1px 3px rgba(16, 24, 40, 0.06), 0 1px 2px rgba(16, 24, 40, 0.04);
+  --rp-max-width: 1440px;
+  --rp-sidebar-width: 240px;
+}
