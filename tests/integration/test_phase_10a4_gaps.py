@@ -63,10 +63,15 @@ class TestEditLockExpiry:
         from reqpilot.infrastructure.database.models.work_order_edit_lock import (
             WorkOrderEditLockRecord,
         )
-        r = db_session.query(WorkOrderEditLockRecord).filter(
-            WorkOrderEditLockRecord.work_order_id == w,
-            WorkOrderEditLockRecord.released_at.is_(None),
-        ).first()
+
+        r = (
+            db_session.query(WorkOrderEditLockRecord)
+            .filter(
+                WorkOrderEditLockRecord.work_order_id == w,
+                WorkOrderEditLockRecord.released_at.is_(None),
+            )
+            .first()
+        )
         r.expires_at = datetime.now(UTC) - timedelta(minutes=1)
         db_session.commit()
         r2 = svc.acquire(p, w, "session-b")
@@ -82,10 +87,15 @@ class TestEditLockExpiry:
         from reqpilot.infrastructure.database.models.work_order_edit_lock import (
             WorkOrderEditLockRecord,
         )
-        rec = db_session.query(WorkOrderEditLockRecord).filter(
-            WorkOrderEditLockRecord.work_order_id == w,
-            WorkOrderEditLockRecord.released_at.is_(None),
-        ).first()
+
+        rec = (
+            db_session.query(WorkOrderEditLockRecord)
+            .filter(
+                WorkOrderEditLockRecord.work_order_id == w,
+                WorkOrderEditLockRecord.released_at.is_(None),
+            )
+            .first()
+        )
         assert rec.expires_at > datetime.now(UTC)
 
 
@@ -117,12 +127,22 @@ class TestRequestIdConcurrent:
             uow_factory=uow_factory, version_repo=SqlAlchemyDocumentVersionRepository(db_session)
         )
         rid = uuid4()
-        a = svc.save_document_preparation(SaveDocumentPreparationInput(
-            project_id=p, work_order_id=w, name="X", request_id=rid,
-        ))
-        b = svc.save_document_preparation(SaveDocumentPreparationInput(
-            project_id=p, work_order_id=w, name="X", request_id=rid,
-        ))
+        a = svc.save_document_preparation(
+            SaveDocumentPreparationInput(
+                project_id=p,
+                work_order_id=w,
+                name="X",
+                request_id=rid,
+            )
+        )
+        b = svc.save_document_preparation(
+            SaveDocumentPreparationInput(
+                project_id=p,
+                work_order_id=w,
+                name="X",
+                request_id=rid,
+            )
+        )
         assert b.row_version == a.row_version
 
     def test_different_payload_409(self, db_session, uow_factory):
@@ -132,13 +152,23 @@ class TestRequestIdConcurrent:
             uow_factory=uow_factory, version_repo=SqlAlchemyDocumentVersionRepository(db_session)
         )
         rid = uuid4()
-        svc.save_document_preparation(SaveDocumentPreparationInput(
-            project_id=p, work_order_id=w, name="A", request_id=rid,
-        ))
+        svc.save_document_preparation(
+            SaveDocumentPreparationInput(
+                project_id=p,
+                work_order_id=w,
+                name="A",
+                request_id=rid,
+            )
+        )
         with pytest.raises(ConflictError, match="request_id"):
-            svc.save_document_preparation(SaveDocumentPreparationInput(
-                project_id=p, work_order_id=w, name="B", request_id=rid,
-            ))
+            svc.save_document_preparation(
+                SaveDocumentPreparationInput(
+                    project_id=p,
+                    work_order_id=w,
+                    name="B",
+                    request_id=rid,
+                )
+            )
 
 
 class TestWorkerCancellationConvergence:

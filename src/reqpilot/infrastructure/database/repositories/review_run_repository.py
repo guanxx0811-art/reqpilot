@@ -187,6 +187,21 @@ class SqlAlchemyReviewRunRepository:
         self._session.flush()
         return _review_run_to_entity(record)
 
+    def mark_cancelled(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+    ) -> ReviewRun:
+        record = self._get_for_update(project_id, review_run_id)
+        record.status = ReviewRunStatus.FAILED.value
+        record.error_code = "cancelled"
+        record.error_message = "WorkOrder cancelled"
+        record.processing_token = None
+        record.processing_started_at = None
+        record.completed_at = __import__("datetime").datetime.now(UTC)
+        self._session.flush()
+        return _review_run_to_entity(record)
+
     def resume_after_human_review(
         self,
         project_id: UUID,

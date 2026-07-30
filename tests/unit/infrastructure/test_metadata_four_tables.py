@@ -1,10 +1,14 @@
-"""ORM metadata 包含所有 Migration 0001–0006 业务表，且关键时间字段为 timestamptz。"""
+"""ORM metadata 包含所有 Migration 0001–0014 业务表，且关键时间字段为 timestamptz。"""
 
 from __future__ import annotations
 
 from reqpilot.infrastructure.database.models import Base
 
 _EXPECTED_TABLES = {
+    "work_order_edit_locks",
+    "work_order_review_decisions",
+    "work_order_review_submissions",
+    "work_order_save_requests",
     "action_items",
     "analysis_decision_issues",
     "analysis_decisions",
@@ -24,12 +28,17 @@ _EXPECTED_TABLES = {
     "review_run_sources",
     "review_runs",
     "review_workflow_executions",
+    "work_order_document_versions",
+    "work_order_edit_locks",
+    "work_order_review_decisions",
+    "work_order_review_submissions",
+    "work_order_save_requests",
     "work_orders",
 }
 
 
 def test_metadata_has_all_business_tables() -> None:
-    """验证 Base.metadata 包含 Migration 0001–0005 全部业务表。"""
+    """验证 Base.metadata 包含所有 Migration 业务表。"""
     names = set(Base.metadata.tables.keys())
     assert names == _EXPECTED_TABLES
 

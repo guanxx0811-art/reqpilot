@@ -334,7 +334,7 @@ class WorkOrderAIService:
                     WorkOrderSaveRequestRecord,
                 )
 
-                existing_req = uow._session.execute(
+                existing_req = uow._session.execute(  # type: ignore[attr-defined]
                     __import__("sqlalchemy")
                     .select(WorkOrderSaveRequestRecord)
                     .where(
@@ -376,7 +376,7 @@ class WorkOrderAIService:
                     WorkOrderSaveRequestRecord,
                 )
 
-                uow._session.add(
+                uow._session.add(  # type: ignore[attr-defined]
                     WorkOrderSaveRequestRecord(
                         id=_uuid4(),
                         project_id=input.project_id,
@@ -1047,7 +1047,13 @@ class WorkOrderAIService:
 # ── 10A-4 Concurrency Helper ──
 
 
-def _verify_concurrency(uow, wo, expected_row_version, lock_token, work_order_id):
+def _verify_concurrency(
+    uow: object,
+    wo: WorkOrder,
+    expected_row_version: int | None,
+    lock_token: str | None,
+    work_order_id: UUID,
+) -> None:
     """验证 row_version 和 lock_token——写入操作共用。"""
     if expected_row_version is not None:
         if expected_row_version != wo.row_version:
@@ -1055,6 +1061,6 @@ def _verify_concurrency(uow, wo, expected_row_version, lock_token, work_order_id
                 f"row_version 不匹配: expected={expected_row_version}, actual={wo.row_version}"
             )
     if lock_token:
-        active_lock = uow.work_order_edit_locks.get_active_by_work_order(work_order_id)
+        active_lock = uow.work_order_edit_locks.get_active_by_work_order(work_order_id)  # type: ignore[attr-defined]
         if active_lock is None or str(active_lock.lock_token) != lock_token:
             raise ConflictError("lock_token 不匹配或锁已过期")

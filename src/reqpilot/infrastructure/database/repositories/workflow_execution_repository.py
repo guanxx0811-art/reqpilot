@@ -334,6 +334,21 @@ class SqlAlchemyWorkflowExecutionRepository:
         self._session.flush()
         return _record_to_execution(record)
 
+    def mark_cancelled(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+    ) -> ReviewWorkflowExecution:
+
+        from reqpilot.domain.enums import WorkflowExecutionStatus
+
+        record = self._get_for_update(project_id, execution_id)
+        object.__setattr__(record, "status", WorkflowExecutionStatus.FAILED.value)
+        object.__setattr__(record, "error_code", "cancelled")
+        object.__setattr__(record, "error_message", "WorkOrder cancelled")
+        self._session.flush()
+        return _record_to_execution(record)
+
     def complete_running(
         self,
         project_id: UUID,

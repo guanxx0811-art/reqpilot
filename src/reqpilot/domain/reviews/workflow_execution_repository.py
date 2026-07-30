@@ -131,6 +131,14 @@ class WorkflowExecutionRepository(Protocol):
         """
         ...
 
+    def mark_cancelled(
+        self,
+        project_id: UUID,
+        execution_id: UUID,
+    ) -> ReviewWorkflowExecution:
+        """将执行标记为已取消。"""
+        ...
+
     def complete_running(
         self,
         project_id: UUID,

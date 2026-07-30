@@ -23,6 +23,14 @@ class ReviewRunRepository(Protocol):
 
     def list_sources(self, project_id: UUID, review_run_id: UUID) -> list[ReviewRunSource]: ...
 
+    def list_by_work_order(self, project_id: UUID, work_order_id: UUID) -> list[ReviewRun]: ...
+
+    def mark_cancelled(
+        self,
+        project_id: UUID,
+        review_run_id: UUID,
+    ) -> ReviewRun: ...
+
     def claim_for_execution(
         self,
         project_id: UUID,

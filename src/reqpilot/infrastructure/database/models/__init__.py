@@ -29,6 +29,18 @@ from reqpilot.infrastructure.database.models.work_order import WorkOrderRecord
 from reqpilot.infrastructure.database.models.work_order_document_version import (
     WorkOrderDocumentVersionRecord,
 )
+from reqpilot.infrastructure.database.models.work_order_edit_lock import (
+    WorkOrderEditLockRecord,
+)
+from reqpilot.infrastructure.database.models.work_order_review_decision import (
+    WorkOrderReviewDecisionRecord,
+)
+from reqpilot.infrastructure.database.models.work_order_review_submission import (
+    WorkOrderReviewSubmissionRecord,
+)
+from reqpilot.infrastructure.database.models.work_order_save_request import (
+    WorkOrderSaveRequestRecord,
+)
 from reqpilot.infrastructure.database.models.workflow_execution import (
     ReviewWorkflowExecutionRecord,
 )

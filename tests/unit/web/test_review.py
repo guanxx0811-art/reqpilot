@@ -526,27 +526,25 @@ class TestStateSync:
     def test_sync_review_run_empty(self):
         import streamlit as st
 
-        from apps.web.pages.ai_review import sync_review_run_state
+        from apps.web.pages.ai_review import _sync_selected_review_run
 
         st.session_state["current_review_run_id"] = str(_RID)
         st.session_state["current_workflow_execution_id"] = str(_WID)
         st.session_state["enqueue_request_id"] = "rid-1"
-        st.session_state["decision_submission_id"] = "sid-1"
-        result = sync_review_run_state("")
+        result = _sync_selected_review_run([])
         assert result is None
         assert "current_review_run_id" not in st.session_state
         assert "current_workflow_execution_id" not in st.session_state
         assert "enqueue_request_id" not in st.session_state
-        assert "decision_submission_id" not in st.session_state
 
     def test_sync_review_run_invalid(self):
         import streamlit as st
 
-        from apps.web.pages.ai_review import sync_review_run_state
+        from apps.web.pages.ai_review import _sync_selected_review_run
 
         st.session_state["current_review_run_id"] = str(_RID)
         st.session_state["current_workflow_execution_id"] = str(_WID)
-        result = sync_review_run_state("not-a-uuid")
+        result = _sync_selected_review_run([])
         assert result is None
         assert "current_review_run_id" not in st.session_state
         assert "current_workflow_execution_id" not in st.session_state
@@ -554,77 +552,121 @@ class TestStateSync:
     def test_sync_review_run_same(self):
         import streamlit as st
 
-        from apps.web.pages.ai_review import sync_review_run_state
+        from apps.web.api_client import ReviewRunSummaryInfo
+        from apps.web.pages.ai_review import _sync_selected_review_run
 
+        rr = ReviewRunSummaryInfo(
+            id=_RID,
+            project_id=_PID,
+            status="completed",
+            review_goal=None,
+            created_at="2026-01-01",
+            updated_at="2026-01-01",
+            started_at=None,
+            completed_at=None,
+        )
         st.session_state["current_review_run_id"] = str(_RID)
         st.session_state["current_workflow_execution_id"] = str(_WID)
-        result = sync_review_run_state(str(_RID))
+        result = _sync_selected_review_run([rr])
         assert result == _RID
         assert st.session_state["current_workflow_execution_id"] == str(_WID)
 
     def test_sync_review_run_switch(self):
         import streamlit as st
 
-        from apps.web.pages.ai_review import sync_review_run_state
+        from apps.web.api_client import ReviewRunSummaryInfo
+        from apps.web.pages.ai_review import _sync_selected_review_run
 
         st.session_state["current_review_run_id"] = str(_RID)
         st.session_state["current_workflow_execution_id"] = str(_WID)
         st.session_state["enqueue_request_id"] = "rid-1"
         new_rid = UUID("00000000-0000-0000-0000-000000000099")
-        result = sync_review_run_state(str(new_rid))
-        assert result == new_rid
-        assert st.session_state["current_review_run_id"] == str(new_rid)
+        rr = ReviewRunSummaryInfo(
+            id=new_rid,
+            project_id=_PID,
+            status="completed",
+            review_goal=None,
+            created_at="2026-01-01",
+            updated_at="2026-01-01",
+            started_at=None,
+            completed_at=None,
+        )
+        result = _sync_selected_review_run([rr])
+        assert result is None  # current id not in list → cleared
+        assert "current_review_run_id" not in st.session_state
         assert "current_workflow_execution_id" not in st.session_state
         assert "enqueue_request_id" not in st.session_state
 
     def test_sync_workflow_empty(self):
         import streamlit as st
 
-        from apps.web.pages.human_review import sync_workflow_state
+        from apps.web.pages.human_review import _sync_selected_review_run
 
-        st.session_state["current_workflow_execution_id"] = str(_WID)
+        st.session_state["current_review_run_id"] = str(_WID)
         st.session_state["decision_submission_id"] = "sid-1"
         st.session_state["human_review_evidence"] = "ev"
-        result = sync_workflow_state("")
+        result = _sync_selected_review_run([])
         assert result is None
-        assert "current_workflow_execution_id" not in st.session_state
+        assert "current_review_run_id" not in st.session_state
         assert "decision_submission_id" not in st.session_state
         assert "human_review_evidence" not in st.session_state
 
     def test_sync_workflow_invalid(self):
         import streamlit as st
 
-        from apps.web.pages.human_review import sync_workflow_state
+        from apps.web.pages.human_review import _sync_selected_review_run
 
-        st.session_state["current_workflow_execution_id"] = str(_WID)
+        st.session_state["current_review_run_id"] = str(_WID)
         st.session_state["decision_submission_id"] = "sid-1"
-        result = sync_workflow_state("not-a-uuid")
+        result = _sync_selected_review_run([])
         assert result is None
-        assert "current_workflow_execution_id" not in st.session_state
+        assert "current_review_run_id" not in st.session_state
         assert "decision_submission_id" not in st.session_state
 
     def test_sync_workflow_same(self):
         import streamlit as st
 
-        from apps.web.pages.human_review import sync_workflow_state
+        from apps.web.api_client import ReviewRunSummaryInfo
+        from apps.web.pages.human_review import _sync_selected_review_run
 
-        st.session_state["current_workflow_execution_id"] = str(_WID)
+        rr = ReviewRunSummaryInfo(
+            id=_WID,
+            project_id=_PID,
+            status="completed",
+            review_goal=None,
+            created_at="2026-01-01",
+            updated_at="2026-01-01",
+            started_at=None,
+            completed_at=None,
+        )
+        st.session_state["current_review_run_id"] = str(_WID)
         st.session_state["decision_submission_id"] = "sid-1"
-        result = sync_workflow_state(str(_WID))
+        result = _sync_selected_review_run([rr])
         assert result == _WID
         assert st.session_state["decision_submission_id"] == "sid-1"
 
     def test_sync_workflow_switch(self):
         import streamlit as st
 
-        from apps.web.pages.human_review import sync_workflow_state
+        from apps.web.api_client import ReviewRunSummaryInfo
+        from apps.web.pages.human_review import _sync_selected_review_run
 
-        st.session_state["current_workflow_execution_id"] = str(_WID)
+        st.session_state["current_review_run_id"] = str(_WID)
         st.session_state["decision_submission_id"] = "sid-1"
         new_wid = UUID("00000000-0000-0000-0000-000000000099")
-        result = sync_workflow_state(str(new_wid))
-        assert result == new_wid
-        assert st.session_state["current_workflow_execution_id"] == str(new_wid)
+        rr = ReviewRunSummaryInfo(
+            id=new_wid,
+            project_id=_PID,
+            status="completed",
+            review_goal=None,
+            created_at="2026-01-01",
+            updated_at="2026-01-01",
+            started_at=None,
+            completed_at=None,
+        )
+        result = _sync_selected_review_run([rr])
+        assert result is None  # current id not in list → cleared
+        assert "current_review_run_id" not in st.session_state
         assert "decision_submission_id" not in st.session_state
 
 
