@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Button, Steps, Form, Input, Card, Tag, Space, Table, Alert,
-  Divider, Descriptions, App, Spin, Radio, Select, Row, Col, Statistic,
+  Divider, Descriptions, App, Spin, Row, Col, Statistic,
   Collapse, Typography,
 } from 'antd';
 import {
@@ -26,6 +26,10 @@ import { StatusTag } from '@/components/StatusTag';
 import { label } from '@/lib/labels';
 import type { WorkOrder, AIReviewDetail, AICandidateItem } from '../schemas';
 import dayjs from 'dayjs';
+import {
+  DecisionRadioCards, RegistryActionSelect, TargetRequirementSelect,
+  AISuggestedTypeTag, FinalTypeSelect, RequirementTypeFields, VALID_FINAL_TYPES,
+} from '../components/ReviewDecisionCards';
 
 const { Text } = Typography;
 const PHASE_ORDER = ['document_preparation', 'ai_review', 'human_review', 'requirement_registration'];
@@ -37,11 +41,16 @@ function isDecisionComplete(d: { decision: string; registry_action: string | nul
       if (!d.registry_action) return false;
       if ((d.registry_action === 'update_existing' || d.registry_action === 'no_longer_applicable') && !d.target_requirement_id) return false;
       return true;
-    case 'confirmed_after_edit':
-      if (!d.edited_content || !(d.edited_content as Record<string, string>).title?.trim()) return false;
+    case 'confirmed_after_edit': {
+      const ec = d.edited_content as Record<string, string> | null;
+      if (!ec || !ec.title?.trim()) return false;
+      // Must have a valid final type
+      const finalType = ec.requirement_type;
+      if (!finalType || !(VALID_FINAL_TYPES as readonly string[]).includes(finalType)) return false;
       if (!d.registry_action) return false;
       if ((d.registry_action === 'update_existing' || d.registry_action === 'no_longer_applicable') && !d.target_requirement_id) return false;
       return true;
+    }
     case 'clarification_required':
       return !!(d.clarification_note?.trim());
     case 'rejected':
@@ -310,57 +319,160 @@ function HumanReviewPhase({ projectId, workOrderId, aiDetail, onRefresh }: { pro
 function CandidateReviewContent({ candidate, decision: d, onDecisionChange, projectId }: { candidate: AICandidateItem; decision?: { decision: string; registry_action: string | null; target_requirement_id: string | null; edited_content: Record<string, unknown> | null; clarification_note: string; rejection_reason: string }; onDecisionChange: (patch: Partial<{ decision: string; registry_action: string | null; target_requirement_id: string | null; edited_content: Record<string, unknown> | null; clarification_note: string; rejection_reason: string }>) => void; projectId: string; workOrderId: string }) {
   const { data: existingReqs } = useRequirements(projectId);
   const reqOptions = (existingReqs ?? []).map(r => ({ value: r.id, label: `${r.title || r.id.slice(0, 8)} (v${r.current_version})` }));
+  const ec = (d?.edited_content ?? {}) as Record<string, string>;
+
+  const handleDecisionChange = (v: string) => {
+    if (v === 'confirmed') {
+      onDecisionChange({ decision: v, registry_action: d?.registry_action ?? null, edited_content: null });
+    } else if (v === 'confirmed_after_edit') {
+      onDecisionChange({
+        decision: v,
+        registry_action: d?.registry_action ?? null,
+        edited_content: d?.edited_content ?? {
+          title: candidate.title,
+          description: candidate.description ?? '',
+          requirement_type: candidate.requirement_type === 'clarification' ? '' : candidate.requirement_type,
+          user_role: '',
+          scenario: '',
+          expected_behavior: '',
+          business_rules: [],
+          acceptance_criteria: [],
+          risk_level: 'medium',
+          confidence: null,
+        },
+      });
+    } else if (v === 'clarification_required') {
+      onDecisionChange({ decision: v, registry_action: null, edited_content: null });
+    } else if (v === 'rejected') {
+      onDecisionChange({ decision: v, registry_action: null, edited_content: null });
+    }
+  };
+
+  const aiType = candidate.requirement_type;
+  const finalType = d?.decision === 'confirmed_after_edit' ? (ec.requirement_type || '') : (d?.decision === 'confirmed' ? aiType : '');
+  const finalTypeChanged = d?.decision === 'confirmed_after_edit' && finalType && finalType !== aiType;
 
   return (
     <div style={{ padding: '12px 0' }}>
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ fontWeight: 500, fontSize: 13, marginBottom: 8, color: 'var(--rp-title)' }}>审核决定</div>
-        <Radio.Group value={d?.decision || undefined} onChange={e => { const v = e.target.value; onDecisionChange({ decision: v, registry_action: v === 'rejected' ? null : (d?.registry_action ?? null), edited_content: v === 'confirmed_after_edit' ? (d?.edited_content ?? { title: candidate.title, requirement_type: candidate.requirement_type }) : null }); }} optionType="button" buttonStyle="solid" size="middle">
-          <Radio.Button value="confirmed">{label.reviewDecision('confirmed')}</Radio.Button>
-          <Radio.Button value="confirmed_after_edit">{label.reviewDecision('confirmed_after_edit')}</Radio.Button>
-          <Radio.Button value="clarification_required">{label.reviewDecision('clarification_required')}</Radio.Button>
-          <Radio.Button value="rejected">{label.reviewDecision('rejected')}</Radio.Button>
-        </Radio.Group>
+      {/* 1. AI Candidate Summary */}
+      <div style={{ marginBottom: 12 }}>
+        <AISuggestedTypeTag type={aiType} />
+        {candidate.description && (
+          <div style={{ marginTop: 8, padding: '8px 12px', backgroundColor: '#FAFAFC', borderRadius: 6, fontSize: 13, color: 'var(--rp-secondary)' }}>
+            {candidate.description.slice(0, 300)}
+          </div>
+        )}
       </div>
 
+      {/* 2. Review Decision Radio Cards */}
+      <div style={{ marginBottom: 20 }}>
+        <div style={{ fontWeight: 500, fontSize: 13, marginBottom: 8, color: 'var(--rp-title)' }}>审核结论</div>
+        <DecisionRadioCards value={d?.decision} onChange={handleDecisionChange} />
+      </div>
+
+      {/* 3. Decision-specific content */}
+
+      {/* === confirmed === */}
+      {d?.decision === 'confirmed' && (
+        <div style={{ marginBottom: 20 }}>
+          <div style={{ padding: '8px 12px', backgroundColor: 'var(--rp-secondary-purple-bg)', borderRadius: 6, marginBottom: 16 }}>
+            <AISuggestedTypeTag type={aiType} />
+            <div style={{ fontSize: 12, color: 'var(--rp-secondary)', marginTop: 4 }}>最终需求类型与 AI 建议类型一致</div>
+            {aiType === 'clarification' && (
+              <Alert message="旧数据中 AI 建议类型为「待澄清项」，请使用「修改后确认」选择有效类型。" type="warning" showIcon style={{ marginTop: 8 }} />
+            )}
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--rp-secondary)', marginBottom: 16 }}>
+            当前 AI 内容只读。如需修改需求内容或类型，请点击下方按钮。
+          </div>
+          <Button type="link" size="small" onClick={() => handleDecisionChange('confirmed_after_edit')} style={{ padding: 0 }}>
+            修改需求内容或类型
+          </Button>
+        </div>
+      )}
+
+      {/* === confirmed_after_edit === */}
       {d?.decision === 'confirmed_after_edit' && (
-        <div style={{ marginBottom: 16, padding: 12, backgroundColor: '#FAFAFC', borderRadius: 6 }}>
-          <div style={{ fontWeight: 500, fontSize: 13, marginBottom: 8 }}>编辑内容</div>
-          <Form layout="vertical" size="small">
-            <Form.Item label="标题" required><Input value={(d.edited_content as Record<string, string>)?.title || ''} onChange={e => onDecisionChange({ edited_content: { ...(d.edited_content || {}), title: e.target.value } })} /></Form.Item>
-            <Form.Item label="描述"><Input.TextArea value={(d.edited_content as Record<string, string>)?.description || ''} onChange={e => onDecisionChange({ edited_content: { ...(d.edited_content || {}), description: e.target.value } })} rows={2} /></Form.Item>
-            <Form.Item label="需求类型"><Select value={(d.edited_content as Record<string, string>)?.requirement_type || 'functional'} onChange={v => onDecisionChange({ edited_content: { ...(d.edited_content || {}), requirement_type: v } })} options={['functional', 'business_rule', 'permission', 'non_functional', 'data', 'integration'].map(t => ({ value: t, label: label.requirementType(t) }))} /></Form.Item>
-            <Form.Item label="用户角色"><Input value={(d.edited_content as Record<string, string>)?.user_role || ''} onChange={e => onDecisionChange({ edited_content: { ...(d.edited_content || {}), user_role: e.target.value } })} /></Form.Item>
-            <Form.Item label="场景"><Input.TextArea value={(d.edited_content as Record<string, string>)?.scenario || ''} onChange={e => onDecisionChange({ edited_content: { ...(d.edited_content || {}), scenario: e.target.value } })} rows={2} /></Form.Item>
-            <Form.Item label="期望行为"><Input.TextArea value={(d.edited_content as Record<string, string>)?.expected_behavior || ''} onChange={e => onDecisionChange({ edited_content: { ...(d.edited_content || {}), expected_behavior: e.target.value } })} rows={2} /></Form.Item>
-          </Form>
-        </div>
-      )}
+        <div style={{ marginBottom: 20 }}>
+          <div style={{ padding: '12px', backgroundColor: '#FAFAFC', borderRadius: 8, marginBottom: 16 }}>
+            <AISuggestedTypeTag type={aiType} />
+            <div style={{ marginTop: 16 }}>
+              <FinalTypeSelect
+                value={finalType}
+                onChange={v => onDecisionChange({ edited_content: { ...(d.edited_content || {}), requirement_type: v } })}
+                aiSuggestedType={aiType}
+              />
+            </div>
+          </div>
 
-      {d?.decision === 'clarification_required' && (
-        <div style={{ marginBottom: 16 }}><Form.Item label="澄清说明" required help="该需求将记入需求登记表，并标记为待澄清。"><Input.TextArea value={d.clarification_note} onChange={e => onDecisionChange({ clarification_note: e.target.value })} rows={2} placeholder="说明需要澄清的内容…" maxLength={2000} /></Form.Item></div>
-      )}
-
-      {d?.decision === 'rejected' && (
-        <div style={{ marginBottom: 16 }}><Form.Item label="驳回原因" required help="该候选只保留审核记录，不会写入需求登记表。"><Input.TextArea value={d.rejection_reason} onChange={e => onDecisionChange({ rejection_reason: e.target.value })} rows={2} placeholder="说明驳回原因…" maxLength={2000} /></Form.Item></div>
-      )}
-
-      {d?.decision && d.decision !== 'rejected' && (
-        <div style={{ marginBottom: 16 }}>
-          <div style={{ fontWeight: 500, fontSize: 13, marginBottom: 8, color: 'var(--rp-title)' }}>登记动作</div>
-          <Radio.Group value={d.registry_action ?? undefined} onChange={e => onDecisionChange({ registry_action: e.target.value, target_requirement_id: null })} optionType="button" buttonStyle="solid" size="middle">
-            <Radio.Button value="create_new">{label.registryAction('create_new')}</Radio.Button>
-            <Radio.Button value="update_existing">{label.registryAction('update_existing')}</Radio.Button>
-            <Radio.Button value="no_longer_applicable">{label.registryAction('no_longer_applicable')}</Radio.Button>
-          </Radio.Group>
-          {(d.registry_action === 'update_existing' || d.registry_action === 'no_longer_applicable') && (
-            <div style={{ marginTop: 12 }}><Form.Item label="目标需求" required><Select showSearch value={d.target_requirement_id ?? undefined} onChange={v => onDecisionChange({ target_requirement_id: v })} options={reqOptions} placeholder="搜索并选择需求…" filterOption={(input, option) => (option?.label as string)?.toLowerCase().includes(input.toLowerCase())} style={{ width: '100%' }} /></Form.Item></div>
+          {finalType && (VALID_FINAL_TYPES as readonly string[]).includes(finalType) && (
+            <div style={{ marginBottom: 16, padding: '0 4px' }}>
+              {finalTypeChanged && (
+                <Alert message="最终需求类型已由人工审核调整。" type="info" showIcon style={{ marginBottom: 12 }} />
+              )}
+              <RequirementTypeFields
+                finalType={finalType}
+                editedContent={d.edited_content || {}}
+                onFieldChange={(patch) => onDecisionChange({ edited_content: { ...(d.edited_content || {}), ...patch } })}
+              />
+            </div>
           )}
-          {d.registry_action === 'no_longer_applicable' && <Alert message="不会删除历史需求，将创建新的版本记录表示本版本不再适用。" type="info" showIcon style={{ marginTop: 8 }} />}
+
+          {(!finalType || !(VALID_FINAL_TYPES as readonly string[]).includes(finalType)) && (
+            <Alert message="请选择一个有效的最终需求类型。" type="warning" showIcon style={{ marginBottom: 12 }} />
+          )}
         </div>
       )}
 
-      {!d?.decision && <div style={{ padding: '8px 0', color: 'var(--rp-secondary)', fontSize: 12 }}>请选择审核决定。AI 候选类型：{label.requirementType(candidate.requirement_type)}，状态：{candidate.status}</div>}
+      {/* === clarification_required === */}
+      {d?.decision === 'clarification_required' && (
+        <div style={{ marginBottom: 20 }}>
+          <Form.Item label="待澄清问题" required help="该需求将记入需求登记表，并标记为待澄清。">
+            <Input.TextArea value={d.clarification_note} onChange={e => onDecisionChange({ clarification_note: e.target.value })} rows={3} placeholder="说明需要澄清的问题…" maxLength={2000} />
+          </Form.Item>
+        </div>
+      )}
+
+      {/* === rejected === */}
+      {d?.decision === 'rejected' && (
+        <div style={{ marginBottom: 20 }}>
+          <Form.Item label="驳回原因" required help="该候选只保留审核记录，不会写入需求登记表。">
+            <Input.TextArea value={d.rejection_reason} onChange={e => onDecisionChange({ rejection_reason: e.target.value })} rows={3} placeholder="说明驳回原因…" maxLength={2000} />
+          </Form.Item>
+        </div>
+      )}
+
+      {/* 4. Registry Action — only for confirmed / confirmed_after_edit */}
+      {d?.decision && (d.decision === 'confirmed' || d.decision === 'confirmed_after_edit') && (
+        <div style={{ marginBottom: 20, padding: '12px', backgroundColor: '#FAFAFC', borderRadius: 8 }}>
+          <div style={{ fontWeight: 500, fontSize: 13, marginBottom: 12, color: 'var(--rp-title)' }}>登记方式</div>
+          <RegistryActionSelect
+            value={d.registry_action}
+            onChange={v => onDecisionChange({ registry_action: v, target_requirement_id: null })}
+          />
+
+          {(d.registry_action === 'update_existing' || d.registry_action === 'no_longer_applicable') && (
+            <TargetRequirementSelect
+              value={d.target_requirement_id}
+              onChange={v => onDecisionChange({ target_requirement_id: v })}
+              options={reqOptions}
+              fieldLabel={d.registry_action === 'update_existing' ? '需要更新的正式需求' : '需要标记为不再适用的正式需求'}
+              placeholder={d.registry_action === 'update_existing' ? '搜索并选择要更新的需求…' : '搜索并选择要标记的需求…'}
+            />
+          )}
+
+          {d.registry_action === 'no_longer_applicable' && (
+            <Alert message="不会删除历史需求，系统将创建新的需求版本记录。" type="info" showIcon style={{ marginTop: 12 }} />
+          )}
+        </div>
+      )}
+
+      {/* No decision yet */}
+      {!d?.decision && (
+        <div style={{ padding: '12px 0', color: 'var(--rp-secondary)', fontSize: 12 }}>
+          请选择审核结论。AI 建议需求类型：{aiType === 'clarification' ? '待澄清项（历史数据）' : label.requirementType(aiType)}
+        </div>
+      )}
     </div>
   );
 }
