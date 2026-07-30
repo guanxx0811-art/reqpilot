@@ -43,6 +43,7 @@ class WorkOrderReviewDecisionRecord(Base):
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     submission_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
+    payload_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     actor_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(

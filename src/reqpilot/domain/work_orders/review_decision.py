@@ -60,6 +60,8 @@ class WorkOrderReviewDecision:
     # 审核备注
     comment: str | None = None
     actor_id: str | None = None
+    # 幂等：payload 规范化指纹
+    payload_fingerprint: str = ""
     decided_at: datetime | None = None
     created_at: datetime | None = None
 

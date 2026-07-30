@@ -30,10 +30,7 @@ class SqlAlchemyWorkOrderReviewDecisionRepository:
         try:
             self._session.flush()
         except Exception as e:
-            if _is_unique_violation(e):
-                raise ConflictError(
-                    f"该 AI 候选已有审核决定，或 submission_id {decision.submission_id} 已存在"
-                ) from e
+            _handle_submission_conflict(self._session, decision, e)
             raise
         return _to_entity(record)
 
@@ -45,8 +42,7 @@ class SqlAlchemyWorkOrderReviewDecisionRepository:
         try:
             self._session.flush()
         except Exception as e:
-            if _is_unique_violation(e):
-                raise ConflictError("审核决定写入冲突：可能存在重复候选或 submission_id") from e
+            _handle_batch_submission_conflict(self._session, decisions, e)
             raise
         return [_to_entity(r) for r in records]
 
@@ -124,6 +120,7 @@ def _to_record(decision: WorkOrderReviewDecision) -> WorkOrderReviewDecisionReco
         target_requirement_id=decision.target_requirement_id,
         comment=decision.comment,
         submission_id=decision.submission_id,
+        payload_fingerprint=decision.payload_fingerprint,
         actor_id=decision.actor_id,
         decided_at=decision.decided_at,
     )
@@ -144,58 +141,68 @@ def _to_entity(record: WorkOrderReviewDecisionRecord) -> WorkOrderReviewDecision
         target_requirement_id=record.target_requirement_id,
         comment=record.comment,
         submission_id=record.submission_id,
+        payload_fingerprint=record.payload_fingerprint,
         actor_id=record.actor_id,
         decided_at=record.decided_at,
         created_at=record.created_at,
     )
 
 
+# ── Submission conflict handling ──
+
+
+def _handle_submission_conflict(
+    session: Session, decision: WorkOrderReviewDecision, exc: Exception
+) -> None:
+    """单条写入冲突：转换为 ConflictError。
+
+    注意：session 可能处于失败状态，不能再做查询。
+    指纹比较在 service 层完成。
+    """
+    if not _is_unique_violation(exc):
+        return
+    raise ConflictError(
+        f"唯一约束冲突：candidate={decision.requirement_id} submission_id={decision.submission_id}"
+    ) from exc
+
+
+def _handle_batch_submission_conflict(
+    session: Session, decisions: Sequence[WorkOrderReviewDecision], exc: Exception
+) -> None:
+    """批量写入冲突：转换为 ConflictError。"""
+    if not _is_unique_violation(exc):
+        return
+    ids = ", ".join(str(d.requirement_id)[:8] for d in decisions[:3])
+    raise ConflictError(f"批量写入唯一约束冲突：candidates=[{ids}...]") from exc
+
+
+# ── JSONB serialization ──
+
+
 def _version_to_dict(v: RequirementVersion | None) -> dict | None:
     if v is None:
         return None
-    from dataclasses import asdict
+    from reqpilot.domain.work_orders.edited_content_snapshot import EditedContentSnapshot
 
-    d = asdict(v)
-    # Convert UUID fields to strings for JSONB
-    for field_name in ("id", "project_id", "requirement_id", "review_run_id"):
-        if field_name in d and isinstance(d[field_name], UUID):
-            d[field_name] = str(d[field_name])
-    # Convert enums
-    if "requirement_type" in d and hasattr(d["requirement_type"], "value"):
-        d["requirement_type"] = d["requirement_type"].value
-    if "risk_level" in d and hasattr(d["risk_level"], "value"):
-        d["risk_level"] = d["risk_level"].value
-    # Convert datetime
-    if "created_at" in d and d["created_at"] is not None:
-        d["created_at"] = d["created_at"].isoformat()
-    return d
+    snapshot = EditedContentSnapshot.from_requirement_version(v)
+    result = snapshot.model_dump(mode="json")
+    # Remove None values after dump for cleaner JSONB
+    return {k: v for k, v in result.items() if v is not None}
 
 
 def _dict_to_version(d: dict | None) -> RequirementVersion | None:
     if d is None:
         return None
-    from reqpilot.domain.enums import RequirementType, RiskLevel
+    from uuid import UUID, uuid4
 
-    return RequirementVersion(
-        project_id=UUID(d["project_id"]),
-        requirement_id=UUID(d["requirement_id"]),
-        version_number=int(d["version_number"]),
-        title=str(d["title"]),
-        requirement_type=RequirementType(d["requirement_type"]),
-        id=UUID(d["id"]) if "id" in d else None,
-        review_run_id=UUID(d["review_run_id"]) if d.get("review_run_id") else None,
-        description=d.get("description"),
-        user_role=d.get("user_role"),
-        scenario=d.get("scenario"),
-        expected_behavior=d.get("expected_behavior"),
-        business_rules=tuple(d.get("business_rules", ())),
-        acceptance_criteria=tuple(d.get("acceptance_criteria", ())),
-        risk_level=RiskLevel(d.get("risk_level", "medium")),
-        confidence=float(d["confidence"]) if d.get("confidence") is not None else None,
-    )
+    from reqpilot.domain.work_orders.edited_content_snapshot import EditedContentSnapshot
+
+    snapshot = EditedContentSnapshot.model_validate(d)
+    pid = UUID(snapshot.project_id) if snapshot.project_id else uuid4()
+    rid = UUID(snapshot.requirement_id) if snapshot.requirement_id else uuid4()
+    return snapshot.to_requirement_version(project_id=pid, requirement_id=rid)
 
 
 def _is_unique_violation(exc: Exception) -> bool:
-    """检测 PostgreSQL unique constraint violation。"""
     msg = str(exc).lower()
     return "unique" in msg and ("violat" in msg or "duplicate" in msg)
