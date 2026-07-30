@@ -44,6 +44,7 @@ class TestReReview:
         wo = svc.create_work_order(project_id=pid, name="Test", original_requirement="req")
         # Manually set completed
         from reqpilot.infrastructure.database.models.work_order import WorkOrderRecord
+
         rec = db_session.query(WorkOrderRecord).filter(WorkOrderRecord.id == wo.id).first()
         rec.status = "completed"
         rec.phase = "requirement_registration"
@@ -72,6 +73,7 @@ class TestReReview:
 
         wo = svc.create_work_order(project_id=pid, name="Test", original_requirement="req")
         from reqpilot.infrastructure.database.models.work_order import WorkOrderRecord
+
         rec = db_session.query(WorkOrderRecord).filter(WorkOrderRecord.id == wo.id).first()
         rec.status = "completed"
         rec.phase = "requirement_registration"
@@ -93,6 +95,7 @@ class TestReReview:
 
         wo = svc.create_work_order(project_id=pid, name="Test", original_requirement="req")
         from reqpilot.infrastructure.database.models.work_order import WorkOrderRecord
+
         rec = db_session.query(WorkOrderRecord).filter(WorkOrderRecord.id == wo.id).first()
         rec.status = "completed"
         rec.phase = "requirement_registration"
@@ -107,10 +110,14 @@ class TestReReview:
         svc = _make_service(db_session)
         pid = _ensure_project(db_session)
 
-        wo = svc.create_work_order(project_id=pid, name="Test",
-                                    original_requirement="original",
-                                    user_business_version="v1.0")
+        wo = svc.create_work_order(
+            project_id=pid,
+            name="Test",
+            original_requirement="original",
+            user_business_version="v1.0",
+        )
         from reqpilot.infrastructure.database.models.work_order import WorkOrderRecord
+
         rec = db_session.query(WorkOrderRecord).filter(WorkOrderRecord.id == wo.id).first()
         rec.status = "completed"
         rec.phase = "requirement_registration"
@@ -120,7 +127,8 @@ class TestReReview:
         ref = svc.get_previous_version_reference(pid, rr.id)
         assert ref["source_workflow_version"] == 1
         assert ref["source_name"] == "Test"
-        assert ref["source_original_requirement"] == "original"
+        doc = ref.get("document_preparation", {})
+        assert doc.get("original_requirement") == "original"
         assert ref["source_user_business_version"] == "v1.0"
 
     def test_no_source_work_order_404(self, db_session: Session):

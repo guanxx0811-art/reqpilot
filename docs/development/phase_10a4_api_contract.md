@@ -1,7 +1,7 @@
 # Phase 10A-4 API Contract
 
 > 来源：FastAPI router `apps/api/routers/work_orders.py`
-> 最后更新：`bc8d476`
+> 最后更新：Phase 10A-4 后端验收修正完成
 
 ## New Endpoints
 

@@ -46,6 +46,7 @@ class TestVoid:
         pid = _ensure_project(db_session)
         wo = svc.create_work_order(project_id=pid, name="Test", original_requirement="req")
         from reqpilot.infrastructure.database.models.work_order import WorkOrderRecord
+
         rec = db_session.query(WorkOrderRecord).filter(WorkOrderRecord.id == wo.id).first()
         rec.status = "human_review_in_progress"
         rec.phase = "human_review"
@@ -59,6 +60,7 @@ class TestVoid:
         pid = _ensure_project(db_session)
         wo = svc.create_work_order(project_id=pid, name="Test", original_requirement="req")
         from reqpilot.infrastructure.database.models.work_order import WorkOrderRecord
+
         rec = db_session.query(WorkOrderRecord).filter(WorkOrderRecord.id == wo.id).first()
         rec.status = "completed"
         db_session.commit()
@@ -71,6 +73,7 @@ class TestVoid:
         pid = _ensure_project(db_session)
         wo = svc.create_work_order(project_id=pid, name="Test", original_requirement="req")
         from reqpilot.infrastructure.database.models.work_order import WorkOrderRecord
+
         rec = db_session.query(WorkOrderRecord).filter(WorkOrderRecord.id == wo.id).first()
         rec.status = "ai_review_running"
         rec.phase = "ai_review"
@@ -84,6 +87,7 @@ class TestVoid:
         pid = _ensure_project(db_session)
         wo = svc.create_work_order(project_id=pid, name="Test", original_requirement="req")
         from reqpilot.infrastructure.database.models.work_order import WorkOrderRecord
+
         rec = db_session.query(WorkOrderRecord).filter(WorkOrderRecord.id == wo.id).first()
         rec.status = "cancelled"
         db_session.commit()
