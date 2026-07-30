@@ -12,7 +12,7 @@ _PAGES_ROOT = Path(__file__).resolve().parents[3] / "apps" / "web" / "pages"
 
 class TestHomeNavigation:
     def test_seven_pages_configured(self):
-        """验证 st.Page 被调用 7 次，title 和路径精确匹配。"""
+        """验证 st.Page 被调用 6 次（Phase 9.5 封板：首页已从导航隐藏），title 和路径精确匹配。"""
         mock_page = MagicMock()
         mock_nav = MagicMock()
 
@@ -25,17 +25,16 @@ class TestHomeNavigation:
 
             main()
 
-        assert mock_page.call_count == 7, f"期望 7 次 st.Page，实际 {mock_page.call_count}"
+        assert mock_page.call_count == 6, f"期望 6 次 st.Page，实际 {mock_page.call_count}"
 
         calls = mock_page.call_args_list
 
-        # 首页：callable + title="首页" + default=True
-        assert calls[0].kwargs["title"] == "首页"
+        # 项目中心：文件路径 + title="项目中心" + default=True
+        assert calls[0].kwargs["title"] == "项目中心"
         assert calls[0].kwargs["default"] is True
 
-        # 其余 6 页：文件路径 + 中文 title
+        # 其余 5 页：文件路径 + 中文 title
         expected_files = [
-            "project_workspace.py",  # 项目中心
             "document_manager.py",  # 文档管理
             "ai_review.py",  # AI 需求评审
             "human_review.py",  # 人工审核
@@ -43,7 +42,6 @@ class TestHomeNavigation:
             "evaluation_dashboard.py",  # 评估看板
         ]
         expected_titles = [
-            "项目中心",
             "文档管理",
             "AI 需求评审",
             "人工审核",
@@ -71,7 +69,7 @@ class TestHomeNavigation:
         mock_nav.return_value.run.assert_called_once()
 
     def test_title_order_is_frozen(self):
-        """验证 title 顺序精确等于冻结列表。"""
+        """验证 title 顺序精确等于冻结列表（Phase 9.5 封板：首页已隐藏）。"""
         mock_page = MagicMock()
         mock_nav = MagicMock()
 
@@ -86,7 +84,6 @@ class TestHomeNavigation:
 
         titles = [c.kwargs["title"] for c in mock_page.call_args_list]
         assert titles == [
-            "首页",
             "项目中心",
             "文档管理",
             "AI 需求评审",
@@ -140,14 +137,13 @@ class TestHomeNavigation:
         assert list(pages_arg.keys()) == ["工作台", "需求流程", "分析"], (
             f"导航分组应为 ['工作台', '需求流程', '分析']，实际 {list(pages_arg.keys())}"
         )
-        assert len(pages_arg["工作台"]) == 2
+        # Phase 9.5 封板：首页已从导航隐藏，工作台仅含项目中心
+        assert len(pages_arg["工作台"]) == 1
         assert len(pages_arg["需求流程"]) == 4
         assert len(pages_arg["分析"]) == 1
 
-        # 验证 st.Page 仍被调用 7 次
-        assert mock_page.call_count == 7
+        # 验证 st.Page 调用 6 次（首页已移除）
+        assert mock_page.call_count == 6
         titles = [c.kwargs["title"] for c in mock_page.call_args_list]
-        expected = [
-            "首页", "项目中心", "文档管理", "AI 需求评审", "人工审核", "需求登记表", "评估看板"
-        ]
+        expected = ["项目中心", "文档管理", "AI 需求评审", "人工审核", "需求登记表", "评估看板"]
         assert titles == expected

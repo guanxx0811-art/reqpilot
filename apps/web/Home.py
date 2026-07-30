@@ -54,8 +54,7 @@ def _load_overview(client: ReqPilotApiClient) -> list[object] | None:
 def build_pages() -> dict[str, list[st.Page]]:
     return {
         "工作台": [
-            st.Page(render_home, title="首页", default=True),
-            st.Page(str(_PAGES_ROOT / "project_workspace.py"), title="项目中心"),
+            st.Page(str(_PAGES_ROOT / "project_workspace.py"), title="项目中心", default=True),
         ],
         "需求流程": [
             st.Page(str(_PAGES_ROOT / "document_manager.py"), title="文档管理"),
@@ -114,14 +113,16 @@ def render_home_no_project(client: ReqPilotApiClient) -> None:
                     from apps.web.pages.project_workspace import select_project
 
                     pid = getattr(o, "id", None)
-                    select_project({
-                        "id": str(pid) if pid else "",
-                        "name": name,
-                        "description": desc,
-                        "goal": getattr(o, "goal", None),
-                        "status": status,
-                        "tags": list(getattr(o, "tags", [])),
-                    })
+                    select_project(
+                        {
+                            "id": str(pid) if pid else "",
+                            "name": name,
+                            "description": desc,
+                            "goal": getattr(o, "goal", None),
+                            "status": status,
+                            "tags": list(getattr(o, "tags", [])),
+                        }
+                    )
                     st.rerun()
 
 

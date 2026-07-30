@@ -13,7 +13,7 @@
 
 ## Phase 9.5 状态
 
-Phase 9.5：Local UAT & Product Adjustment，**进行中**。自动基线核验已完成，人工 UAT 待执行。
+Phase 9.5：Local UAT & Product Adjustment，**已封板**。
 
 ### 自动核验结果
 

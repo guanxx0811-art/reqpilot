@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-- 当前阶段：Phase 9.5 Local UAT & Product Adjustment 封板中。Phase 9 自动化发布准备已完成。产品截图和远程发布步骤待人工执行。Phase 10A 设计已完成（`docs/product/ReqPilot_Phase10_Requirement_Work_Order_AI_Assistant_Design_v1.md`），实施待 Phase 9.5 封板后启动。
+- 当前阶段：Phase 9.5 Local UAT & Product Adjustment 已封板。Phase 9 自动化发布准备已完成。产品截图和远程发布步骤待人工执行。Phase 10A 设计已完成（`docs/product/ReqPilot_Phase10_Requirement_Work_Order_AI_Assistant_Design_v1.md`），实施待 Phase 9.5 封板后启动。
 - P5-B4-I6 最终验收基线：`09b783d`（分支 `phase-5-review-workflow`）。
 - P5-B5 最终验收基线：`203a710`（分支 `phase-5-review-workflow`，单次封板提交）。
 - Phase 6 最终封板基线：`35049d2`（分支 `phase-6-streamlit-ui`）。
@@ -564,7 +564,7 @@ Phase 9 状态：自动化发布准备完成，产品截图和远程发布步骤
 
 Phase 9.5 工作分支：`phase-9-5-local-uat`。
 
-Phase 9.5 状态：**进行中**。自动基线核验已完成，人工 UAT 待执行。
+Phase 9.5 状态：**已封板**。
 
 ### Phase 9.5 范围
 
@@ -617,9 +617,9 @@ Phase 9.5 状态：**进行中**。自动基线核验已完成，人工 UAT 待�
 
 Phase 9.5 定位为 **UI 与项目上下文基线**，封板时确认以下基线状态：
 
-- [x] 首页从导航隐藏（`st.navigation(position="hidden")` + 自定义侧边栏），首页代码保留不删除。
-- [x] 项目中心作为未选择项目时的主要入口。
-- [x] 不临时增加独立的 ReviewRun 创建按钮 —— 创建和执行能力统一进入 Phase 10A 需求工作单设计。
+- [x] 首页已从导航隐藏，项目中心为默认入口。
+- [x] ReviewRun 创建与需求工作单进入 Phase 10A，Phase 9.5 不再新增功能。
+- [x] Phase 9.5 正式封板，下一步为 Phase 10A-1 工作单基础。
 - [x] 统一导航与视觉基线已建立。
 - [x] 现有页面（文档管理、AI 评审记录、人工审核、需求登记表、评估看板）继续可用。
 
@@ -796,14 +796,10 @@ Phase 11 状态：**仅规划，未开始**。原 Phase 10（GitHub 发布）重
 
 ## 当前阻塞
 
-- Phase 9.5 本地 UAT 进行中，尚未发现 Blocker 级问题。
+- Phase 9.5 已封板。人工 UAT 通过，UI 与项目上下文基线确认。无 Blocker 级遗留问题。
 - Worker 因缺少 ZAI_API_KEY 无法启动（已知限制，非阻塞缺陷）。
 
 ## 下一步
 
-1. 完成 Phase 9.5 人工 UAT 测试（按照 `docs/local_uat_plan.md`）。
-2. 根据 UAT 发现决定是否进入修复批次。
-3. Phase 9.5 封板后，启动 Phase 10A：需求工作单与流程编排。
-4. Phase 10A 完成后进入 Phase 10B：AI 需求助手基础版。
-5. Phase 10B 完成后进入 Phase 10C：AI 建议安全应用。
-6. Phase 10 全部完成后，进入 Phase 11：GitHub Publication & Release。
+1. Phase 9.5 已封板，启动 Phase 10A：需求工作单与流程编排。
+2. Phase 10A-1 工作单基础为第一个开发批次。
