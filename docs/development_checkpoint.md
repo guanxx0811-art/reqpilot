@@ -62,7 +62,10 @@ Phase 9.5：Local UAT & Product Adjustment，**进行中**。自动基线核验�
 
 ### Phase 10 状态
 
-- Phase 10：GitHub Publication & Release，**仅规划，未开始**。
+- Phase 10：需求工作单与 AI 需求助手，**设计已完成，实施待 Phase 9.5 封板后启动**。
+- Phase 10 设计规格：`docs/product/ReqPilot_Phase10_Requirement_Work_Order_AI_Assistant_Design_v1.md`。
+- Phase 10 拆分为 10A（需求工作单与流程编排）、10B（AI 需求助手基础版）、10C（AI 建议安全应用）。
+- Phase 11（原 Phase 10）：GitHub Publication & Release，重编号为 Phase 11，仍仅规划。
 - Remote 仍为空。
 - 不开始条件：Phase 9.5 未完成、人工 UAT 未通过、存在未解决 Blocker/Major。
 
@@ -110,4 +113,4 @@ Phase 9：Release Preparation，已完成（自动化部分）。产品截图等
 
 - 完成 Phase 9.5 人工 UAT。
 - 根据 UAT 发现决定是否进入修复批次。
-- UAT 通过后进入 Phase 10：GitHub Publication & Release。
+- Phase 9.5 封板后启动 Phase 10A：需求工作单与流程编排。
