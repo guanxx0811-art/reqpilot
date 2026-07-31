@@ -27,7 +27,16 @@ from reqpilot.infrastructure.database.models.requirement_version_evidence import
 from reqpilot.infrastructure.database.models.review_decision import ReviewDecisionRecord
 from reqpilot.infrastructure.database.models.review_run import ReviewRunRecord
 from reqpilot.infrastructure.database.models.review_run_source import ReviewRunSourceRecord
+from reqpilot.infrastructure.database.models.session_context_selection import (
+    SessionContextSelectionRecord,
+)
 from reqpilot.infrastructure.database.models.skill_run import SkillRunRecord
+from reqpilot.infrastructure.database.models.structured_conclusion_item import (
+    StructuredConclusionItemRecord,
+)
+from reqpilot.infrastructure.database.models.structured_conclusion_revision import (
+    StructuredConclusionRevisionRecord,
+)
 from reqpilot.infrastructure.database.models.work_order import WorkOrderRecord
 from reqpilot.infrastructure.database.models.work_order_document_version import (
     WorkOrderDocumentVersionRecord,
@@ -71,7 +80,10 @@ __all__ = [
     "ReviewRunRecord",
     "ReviewRunSourceRecord",
     "ReviewWorkflowExecutionRecord",
+    "SessionContextSelectionRecord",
     "SkillRunRecord",
+    "StructuredConclusionItemRecord",
+    "StructuredConclusionRevisionRecord",
     "WorkOrderDocumentVersionRecord",
     "WorkOrderEditLockRecord",
     "WorkOrderRecord",

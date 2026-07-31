@@ -263,3 +263,98 @@ class SkillRunResultStatus(StrEnum):
     VALID = "valid"
     STALE = "stale"
     CANCELLED = "cancelled"
+
+
+# ------------------------------------------------------------------ #
+# Phase 10B1-B：结构化结论与上下文枚举
+# ------------------------------------------------------------------ #
+
+
+class ConclusionCategory(StrEnum):
+    """结构化结论维度。"""
+
+    USER_ROLE = "user_role"
+    USER_GOAL = "user_goal"
+    BUSINESS_VALUE = "business_value"
+    SCENARIO = "scenario"
+    IN_SCOPE = "in_scope"
+    OUT_OF_SCOPE = "out_of_scope"
+    BUSINESS_RULE = "business_rule"
+    EXCEPTION_PATH = "exception_path"
+    CONSTRAINT = "constraint"
+    DEPENDENCY = "dependency"
+    RISK = "risk"
+    ASSUMPTION = "assumption"
+    CLARIFICATION_QUESTION = "clarification_question"
+    DISCUSSION_CONCLUSION = "discussion_conclusion"
+    STORY_READINESS = "story_readiness"
+
+
+class ConclusionItemStatus(StrEnum):
+    """结构化结论条目状态。"""
+
+    CONFIRMED = "confirmed"
+    AI_SUGGESTED = "ai_suggested"
+    NEEDS_CLARIFICATION = "needs_clarification"
+
+
+class ConclusionRevisionStatus(StrEnum):
+    """结构化结论修订状态——proposed 待采纳、adopted 已采纳、rejected 已拒绝。"""
+
+    PROPOSED = "proposed"
+    ADOPTED = "adopted"
+    REJECTED = "rejected"
+
+
+class StructuredUpdateStatus(StrEnum):
+    """一轮结构化增量应用结果。"""
+
+    PENDING = "pending"
+    APPLIED = "applied"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+
+
+class ConclusionDeltaAction(StrEnum):
+    """单条结论增量操作类型。"""
+
+    ADD = "add"
+    PROPOSE_UPDATE = "propose_update"
+    PROPOSE_DELETE = "propose_delete"
+    MARK_CLARIFICATION = "mark_clarification"
+    RESOLVE_CLARIFICATION = "resolve_clarification"
+    NO_CHANGE = "no_change"
+
+
+class ChangeSource(StrEnum):
+    """结论修订来源。"""
+
+    AI_EXTRACTION = "ai_extraction"
+    USER_EDIT = "user_edit"
+    USER_CONFIRMATION = "user_confirmation"
+    USER_DISCARD = "user_discard"
+    CLARIFICATION_RESOLUTION = "clarification_resolution"
+    RETRY_EXTRACTION = "retry_extraction"
+
+
+class ContextResourceType(StrEnum):
+    """上下文资源类型。"""
+
+    PROJECT_DOCUMENT = "project_document"
+    REQUIREMENT_VERSION = "requirement_version"
+
+
+class ContextSelectionStatus(StrEnum):
+    """上下文选择状态。"""
+
+    ACTIVE = "active"
+    REMOVED = "removed"
+
+
+class SourceRefType(StrEnum):
+    """来源引用类型。"""
+
+    USER_MESSAGE = "user_message"
+    PROJECT_DOCUMENT = "project_document"
+    REQUIREMENT_VERSION = "requirement_version"
+    AI_INFERENCE = "ai_inference"

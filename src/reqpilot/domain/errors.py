@@ -182,3 +182,54 @@ class StaleSkillResultError(BrainstormError):
 
 class RequestIdPayloadConflictError(BrainstormError):
     """相同 request_id 但 payload fingerprint 不同。"""
+
+
+# Phase 10B1-B：结构化结论与上下文错误
+
+
+class TemporarySessionContextForbiddenError(BrainstormError):
+    """临时会话禁止添加项目上下文。"""
+
+
+class ContextResourceNotFoundError(BrainstormError):
+    """上下文资源不存在或无权访问。"""
+
+
+class ContextResourceProjectMismatchError(BrainstormError):
+    """上下文资源不属于会话绑定项目。"""
+
+
+class ContextAlreadySelectedError(BrainstormError):
+    """同一资源已被选择为默认上下文（active 状态）。"""
+
+
+class ContextNotSelectedError(BrainstormError):
+    """尝试移除未选择的上下文资源。"""
+
+
+class StructuredOutputInvalidError(BrainstormError):
+    """模型输出的结构化增量 Schema 或业务规则校验失败。"""
+
+
+class StructuredRetryNotAllowedError(BrainstormError):
+    """当前状态不允许结构化整理重试。"""
+
+
+class ConclusionNotFoundError(BrainstormError):
+    """结构化结论条目不存在。"""
+
+
+class ConclusionRevisionNotFoundError(BrainstormError):
+    """结论修订记录不存在。"""
+
+
+class ConfirmedConclusionOverwriteForbiddenError(BrainstormError):
+    """AI 不能直接覆盖已确认结论。"""
+
+
+class ConclusionRowVersionConflictError(BrainstormError):
+    """乐观锁冲突——并发修改检测到 row_version 不匹配。"""
+
+
+class RevisionAlreadyResolvedError(BrainstormError):
+    """修订记录已被采纳或拒绝，不可重复操作。"""
