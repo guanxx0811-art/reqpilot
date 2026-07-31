@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated, Any, cast
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from apps.api.dependencies import (
     get_story_generation_service,
@@ -29,9 +29,11 @@ from apps.api.schemas.brainstorm import (
     StoryVersionRead,
     UserStoryRead,
 )
+from apps.api.schemas.export_story import StoryExportRequest
 from reqpilot.application.services.story_generation_service import StoryGenerationService
 from reqpilot.application.services.story_lifecycle_service import StoryLifecycleService
 from reqpilot.application.services.story_refinement_service import StoryRefinementService
+from reqpilot.domain.brainstorm.export_document import UserStoryExportDocument
 from reqpilot.domain.brainstorm.story_entity import (
     GenerationBatch,
     UserStory,
@@ -517,3 +519,108 @@ def _batch_to_read(batch: GenerationBatch) -> GenerationBatchRead:
         assumptions_acknowledged=batch.assumptions_acknowledged,
         created_at=batch.created_at,
     )
+
+
+# ── Export ──
+
+
+@router.post("/sessions/{session_id}/user-stories/export")
+def export_stories(
+    session_id: UUID,
+    body: StoryExportRequest,
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
+) -> Response:
+    from reqpilot.application.exports.markdown_renderer import (
+        MarkdownUserStoryExportRenderer,
+    )
+    from reqpilot.application.exports.text_renderer import TextUserStoryExportRenderer
+    from reqpilot.application.exports.xlsx_renderer import XlsxUserStoryExportRenderer
+    from reqpilot.application.services.story_export_service import StoryExportService
+    from reqpilot.domain.errors import (
+        SessionNotFoundError,
+        StoryExportAdoptedVersionNotFoundError,
+        StoryExportAdoptedVersionRequiredError,
+        StoryExportDiscardedStoryError,
+        StoryExportEmptySelectionError,
+        StoryExportInvalidFormatError,
+        StoryExportInvalidScopeError,
+        StoryExportNoStoriesError,
+        StoryExportStoryNotFoundError,
+    )
+
+    svc = StoryExportService(uow_factory)
+    try:
+        document = svc.build_export_document(
+            session_id=session_id,
+            scope=body.scope,
+            format=body.format,
+            story_ids=body.story_ids if body.story_ids else None,
+        )
+    except StoryExportInvalidFormatError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except StoryExportInvalidScopeError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except StoryExportEmptySelectionError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except StoryExportNoStoriesError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except StoryExportStoryNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except StoryExportDiscardedStoryError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except StoryExportAdoptedVersionRequiredError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except StoryExportAdoptedVersionNotFoundError as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+    except SessionNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+
+    # 选择 Renderer
+    renderers: dict[str, object] = {
+        "markdown": MarkdownUserStoryExportRenderer(),
+        "txt": TextUserStoryExportRenderer(),
+        "xlsx": XlsxUserStoryExportRenderer(),
+    }
+    renderer = renderers[body.format]
+    rendered = renderer.render(document)  # type: ignore[attr-defined]
+
+    filename = _build_export_filename(document, rendered.extension)
+    content = rendered.content
+    if rendered.bom:
+        content = rendered.bom + content
+
+    headers: dict[str, str] = {
+        "Content-Disposition": _build_content_disposition(filename),
+        "Cache-Control": "no-store",
+    }
+    return Response(
+        content=content,
+        media_type=rendered.media_type,
+        headers=headers,
+    )
+
+
+def _build_export_filename(document: UserStoryExportDocument, extension: str) -> str:
+    """构建中文文件名 + ASCII fallback。"""
+    ts = document.generated_at.strftime("%Y%m%d-%H%M")
+    if document.project_name:
+        base = f"ReqPilot_{document.project_name}_用户故事_{ts}"
+    elif document.session_title:
+        base = f"ReqPilot_{document.session_title}_用户故事_{ts}"
+    else:
+        base = f"ReqPilot_临时会话_用户故事_{ts}"
+    # 清理 Windows 非法字符
+    safe = "".join(c for c in base if c not in r'\/:*?"<>|')
+    # 限制长度
+    if len(safe) > 200:
+        safe = safe[:200]
+    return safe + extension
+
+
+def _build_content_disposition(filename: str) -> str:
+    """构建 Content-Disposition header，含 filename* (RFC 5987)。"""
+    from urllib.parse import quote
+
+    ascii_fallback = "ReqPilot_user_stories_export" + filename[filename.rfind(".") :]
+    encoded = quote(filename, safe="")
+    return f"attachment; filename=\"{ascii_fallback}\"; filename*=UTF-8''{encoded}"
