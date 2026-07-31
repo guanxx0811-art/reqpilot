@@ -6,6 +6,8 @@ from reqpilot.infrastructure.database.models.analysis_decision_issue import (
     AnalysisDecisionIssueRecord,
 )
 from reqpilot.infrastructure.database.models.base import Base
+from reqpilot.infrastructure.database.models.brainstorm_message import BrainstormMessageRecord
+from reqpilot.infrastructure.database.models.brainstorm_session import BrainstormSessionRecord
 from reqpilot.infrastructure.database.models.document import DocumentRecord
 from reqpilot.infrastructure.database.models.document_chunk import DocumentChunkRecord
 from reqpilot.infrastructure.database.models.document_version import DocumentVersionRecord
@@ -25,6 +27,7 @@ from reqpilot.infrastructure.database.models.requirement_version_evidence import
 from reqpilot.infrastructure.database.models.review_decision import ReviewDecisionRecord
 from reqpilot.infrastructure.database.models.review_run import ReviewRunRecord
 from reqpilot.infrastructure.database.models.review_run_source import ReviewRunSourceRecord
+from reqpilot.infrastructure.database.models.skill_run import SkillRunRecord
 from reqpilot.infrastructure.database.models.work_order import WorkOrderRecord
 from reqpilot.infrastructure.database.models.work_order_document_version import (
     WorkOrderDocumentVersionRecord,
@@ -50,6 +53,8 @@ __all__ = [
     "AnalysisDecisionIssueRecord",
     "AnalysisDecisionRecord",
     "Base",
+    "BrainstormMessageRecord",
+    "BrainstormSessionRecord",
     "DocumentChunkRecord",
     "DocumentRecord",
     "DocumentVersionRecord",
@@ -66,6 +71,7 @@ __all__ = [
     "ReviewRunRecord",
     "ReviewRunSourceRecord",
     "ReviewWorkflowExecutionRecord",
+    "SkillRunRecord",
     "WorkOrderDocumentVersionRecord",
     "WorkOrderEditLockRecord",
     "WorkOrderRecord",

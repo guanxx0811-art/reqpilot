@@ -217,3 +217,49 @@ class WorkOrderStatus(StrEnum):
     def is_incomplete(self) -> bool:
         """未完成——用于版本族唯一约束判断。"""
         return not self.is_terminal
+
+
+# ------------------------------------------------------------------ #
+# Phase 10B1：AI 需求助手枚举
+# ------------------------------------------------------------------ #
+
+
+class BrainstormSessionMode(StrEnum):
+    """会话模式——临时探索或项目绑定。"""
+
+    EXPLORATORY = "exploratory"
+    PROJECT_BOUND = "project_bound"
+
+
+class BrainstormSessionStatus(StrEnum):
+    """会话状态。"""
+
+    ACTIVE = "active"
+    ARCHIVED = "archived"
+
+
+class BrainstormMessageRole(StrEnum):
+    """消息角色。"""
+
+    USER = "user"
+    ASSISTANT = "assistant"
+    SYSTEM = "system"
+
+
+class SkillRunStatus(StrEnum):
+    """Skill 执行状态。"""
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLATION_REQUESTED = "cancellation_requested"
+    CANCELLED = "cancelled"
+
+
+class SkillRunResultStatus(StrEnum):
+    """SkillRun 结果有效性。"""
+
+    VALID = "valid"
+    STALE = "stale"
+    CANCELLED = "cancelled"

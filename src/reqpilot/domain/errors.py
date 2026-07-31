@@ -133,3 +133,52 @@ class ModelSchemaValidationError(ModelGatewayError):
     - ModelInvalidOutputError：保留现有 Query Rewrite 业务内容不可用语义，
       表示模型输出在业务上无效（空白、超长等），而非 schema 不匹配。
     """
+
+
+# ------------------------------------------------------------------ #
+# Phase 10B1：AI 需求助手错误
+# ------------------------------------------------------------------ #
+
+
+class BrainstormError(DomainError):
+    """AI 需求助手领域错误基类。"""
+
+
+class SessionNotFoundError(BrainstormError):
+    """会话不存在或跨项目访问。"""
+
+
+class SessionProjectMismatchError(BrainstormError):
+    """会话 project_id 与请求 project_id 不匹配。"""
+
+
+class SessionAlreadyBoundError(BrainstormError):
+    """会话已绑定项目，不可再次绑定。"""
+
+
+class SessionArchivedError(BrainstormError):
+    """归档会话不可修改。"""
+
+
+class SkillNotRegisteredError(BrainstormError):
+    """Skill 未在 registry 中注册。"""
+
+
+class SkillRunAlreadyActiveError(BrainstormError):
+    """同一会话已有活跃 SkillRun。"""
+
+
+class SkillRunNotFoundError(BrainstormError):
+    """SkillRun 不存在。"""
+
+
+class SkillRunNotCancellableError(BrainstormError):
+    """SkillRun 当前状态不可取消。"""
+
+
+class StaleSkillResultError(BrainstormError):
+    """Skill 结果已被更新的 intent 取代。"""
+
+
+class RequestIdPayloadConflictError(BrainstormError):
+    """相同 request_id 但 payload fingerprint 不同。"""
