@@ -1,0 +1,87 @@
+.card {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--rp-normal-border);
+  font-size: 13px;
+}
+
+.card:last-child {
+  border-bottom: none;
+}
+
+.cardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.cardContent {
+  color: var(--rp-text, #333);
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.cardMeta {
+  font-size: 12px;
+  color: var(--rp-secondary);
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cardActions {
+  display: flex;
+  gap: 4px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.sourceRefs {
+  margin-top: 8px;
+  padding: 6px 10px;
+  background: var(--rp-page-bg, #f5f5f5);
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.sourceRef {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  color: var(--rp-secondary);
+}
+
+.sourceRefUnavailable {
+  color: var(--rp-tertiary, #999);
+  text-decoration: line-through;
+}
+
+.proposalBanner {
+  margin-top: 8px;
+  padding: 8px 10px;
+  background: #f4ebff;
+  border: 1px solid #d6bbfb;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.proposalLabel {
+  font-weight: 500;
+  color: var(--rp-purple, #7f56d9);
+  margin-bottom: 4px;
+}
+
+.proposalContent {
+  color: var(--rp-text, #333);
+  margin-bottom: 4px;
+  white-space: pre-wrap;
+}
+
+.proposalReason {
+  color: var(--rp-secondary);
+  font-style: italic;
+}

@@ -1,10 +1,13 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Result, Button } from 'antd';
+import { Result, Button, Tabs, Tooltip } from 'antd';
+import { ExportOutlined, SnippetsOutlined } from '@ant-design/icons';
 import { useSessions } from '../hooks';
 import { LoadingState } from '@/components/LoadingState';
 import { SessionSidebar } from '../components/SessionSidebar';
 import { ConversationPanel } from '../components/ConversationPanel';
+import { StructuredConclusionPanel } from '../components/StructuredConclusionPanel';
+import { ContextSelectionPanel } from '../components/ContextSelectionPanel';
 import styles from './AssistantPage.module.css';
 
 export function AssistantPage() {
@@ -96,18 +99,72 @@ export function AssistantPage() {
         )}
       </div>
 
-      {/* Analysis workspace (placeholder for Task 4) */}
+      {/* Analysis workspace */}
       <div className={styles.analysis}>
         {selectedSessionId ? (
           <div
             style={{
-              padding: 20,
-              color: 'var(--rp-secondary)',
-              fontSize: 13,
-              textAlign: 'center',
+              display: 'flex',
+              flexDirection: 'column',
+              height: '100%',
+              overflow: 'hidden',
             }}
           >
-            结构化结论和上下文选择面板将在 Task 4 中实现
+            <Tabs
+              defaultActiveKey="conclusions"
+              size="small"
+              style={{ flex: 1, display: 'flex', flexDirection: 'column' }}
+              tabBarStyle={{ padding: '0 16px', marginBottom: 0 }}
+              items={[
+                {
+                  key: 'conclusions',
+                  label: '结构化结论',
+                  children: (
+                    <div style={{ flex: 1, overflow: 'hidden', height: 'calc(100vh - 120px)' }}>
+                      <StructuredConclusionPanel sessionId={selectedSessionId} />
+                    </div>
+                  ),
+                },
+                {
+                  key: 'context',
+                  label: '上下文选择',
+                  children: (
+                    <div style={{ flex: 1, overflow: 'hidden', height: 'calc(100vh - 120px)' }}>
+                      <ContextSelectionPanel sessionId={selectedSessionId} />
+                    </div>
+                  ),
+                },
+              ]}
+            />
+            <div
+              style={{
+                padding: '8px 16px',
+                borderTop: '1px solid var(--rp-normal-border)',
+                display: 'flex',
+                gap: 8,
+              }}
+            >
+              <Tooltip title="后续阶段开放">
+                <Button
+                  size="small"
+                  icon={<ExportOutlined />}
+                  disabled
+                  style={{ flex: 1 }}
+                >
+                  导出
+                </Button>
+              </Tooltip>
+              <Tooltip title="后续阶段开放">
+                <Button
+                  size="small"
+                  icon={<SnippetsOutlined />}
+                  disabled
+                  style={{ flex: 1 }}
+                >
+                  创建工作单
+                </Button>
+              </Tooltip>
+            </div>
           </div>
         ) : null}
       </div>
