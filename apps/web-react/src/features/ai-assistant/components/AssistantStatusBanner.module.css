@@ -1,0 +1,30 @@
+.banner {
+  padding: 8px 16px;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--rp-normal-border);
+}
+
+.bannerWarning {
+  background: var(--rp-warning-bg, #fffbe6);
+  border-color: var(--rp-warning-border, #ffe58f);
+  color: var(--rp-warning-text, #ad6800);
+}
+
+.bannerError {
+  background: var(--rp-error-bg, #fff2f0);
+  border-color: var(--rp-error-border, #ffccc7);
+  color: var(--rp-error-text, #a8071a);
+}
+
+.bannerInfo {
+  background: var(--rp-info-bg, #e6f7ff);
+  border-color: var(--rp-info-border, #91d5ff);
+  color: var(--rp-info-text, #0050b3);
+}
+
+.retryButton {
+  margin-left: auto;
+}

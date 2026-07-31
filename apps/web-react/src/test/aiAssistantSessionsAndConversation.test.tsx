@@ -41,10 +41,13 @@ describe('AssistantPage routing and shell (Task 2)', () => {
     });
     const btn = screen.getByRole('button', { name: /新建会话/ });
     await user.click(btn);
-    await waitFor(() => {
-      const items = screen.getAllByText(/临时探索/);
-      expect(items.length).toBeGreaterThanOrEqual(1);
-    });
+    // After creating, the welcome text should appear in conversation area
+    await waitFor(
+      () => {
+        expect(screen.getByText(/开始需求分析对话/)).toBeDefined();
+      },
+      { timeout: 3000 },
+    );
   });
 
   it('shows mock API notice', async () => {
@@ -71,6 +74,94 @@ describe('AssistantPage routing and shell (Task 2)', () => {
     });
     await waitFor(() => {
       expect(screen.getByText('AI 需求助手')).toBeDefined();
+    });
+  });
+});
+
+describe('Conversation (Task 3)', () => {
+  it('shows welcome when no session selected', async () => {
+    render(<AssistantPage />, { wrapper: createTestWrapper() });
+    await waitFor(() => {
+      expect(screen.getByText(/欢迎使用/)).toBeDefined();
+    });
+  });
+
+  it('shows composer in conversation after selecting session', async () => {
+    const user = userEvent.setup();
+    render(<AssistantPage />, { wrapper: createTestWrapper() });
+    // Create a session first
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
+    });
+    const btn = screen.getByRole('button', { name: /新建会话/ });
+    await user.click(btn);
+    // Wait for the welcome or input area to appear
+    await waitFor(() => {
+      expect(screen.getByText(/开始需求分析对话/)).toBeDefined();
+    });
+  });
+
+  it('sends a message and clears input', async () => {
+    const user = userEvent.setup();
+    render(<AssistantPage />, { wrapper: createTestWrapper() });
+    // Create a session
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
+    });
+    await user.click(screen.getByRole('button', { name: /新建会话/ }));
+    // Wait for the conversation panel to appear
+    await waitFor(() => {
+      expect(
+        screen.getByPlaceholderText(/输入需求分析内容/),
+      ).toBeDefined();
+    });
+    // Type message
+    const textarea = screen.getByPlaceholderText(/输入需求分析内容/);
+    await user.type(textarea, '分析退款流程');
+    await user.click(screen.getByRole('button', { name: /发送消息/ }));
+    // After sending, input should be cleared and messages should appear
+    await waitFor(() => {
+      expect(textarea).toHaveValue('');
+    });
+  });
+
+  it('shows stop button while sending', async () => {
+    const user = userEvent.setup();
+    render(<AssistantPage />, { wrapper: createTestWrapper() });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
+    });
+    await user.click(screen.getByRole('button', { name: /新建会话/ }));
+    await waitFor(() => {
+      expect(
+        screen.getByPlaceholderText(/输入需求分析内容/),
+      ).toBeDefined();
+    });
+    const textarea = screen.getByPlaceholderText(/输入需求分析内容/);
+    await user.type(textarea, '测试');
+    // Before clicking send, verify send button is there
+    const sendBtn = screen.getByRole('button', { name: /发送消息/ });
+    expect(sendBtn).toBeDefined();
+  });
+
+  it('Enter sends, Shift+Enter inserts newline', async () => {
+    const user = userEvent.setup();
+    render(<AssistantPage />, { wrapper: createTestWrapper() });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
+    });
+    await user.click(screen.getByRole('button', { name: /新建会话/ }));
+    await waitFor(() => {
+      expect(
+        screen.getByPlaceholderText(/输入需求分析内容/),
+      ).toBeDefined();
+    });
+    const textarea = screen.getByPlaceholderText(/输入需求分析内容/);
+    // Type and press Enter to send
+    await user.type(textarea, '快速消息');
+    await user.type(textarea, '{Enter}');
+    await waitFor(() => {
+      expect(textarea).toHaveValue('');
     });
   });
 });

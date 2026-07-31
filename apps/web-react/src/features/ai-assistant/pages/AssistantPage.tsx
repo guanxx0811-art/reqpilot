@@ -4,7 +4,7 @@ import { Result, Button } from 'antd';
 import { useSessions } from '../hooks';
 import { LoadingState } from '@/components/LoadingState';
 import { SessionSidebar } from '../components/SessionSidebar';
-import { AssistantHeader } from '../components/AssistantHeader';
+import { ConversationPanel } from '../components/ConversationPanel';
 import styles from './AssistantPage.module.css';
 
 export function AssistantPage() {
@@ -81,29 +81,7 @@ export function AssistantPage() {
       {/* Conversation workspace */}
       <div className={styles.conversation}>
         {selectedSessionId ? (
-          <>
-            <AssistantHeader sessionId={selectedSessionId} />
-            <div
-              style={{
-                flex: 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--rp-secondary)',
-                fontSize: 14,
-              }}
-            >
-              <div style={{ textAlign: 'center' }}>
-                <p style={{ fontSize: 18, fontWeight: 500, color: 'var(--rp-title)' }}>
-                  开始需求分析对话
-                </p>
-                <p>在下方输入框中描述您的需求，AI 将帮助您分析</p>
-                <p style={{ fontSize: 12, color: 'var(--rp-secondary)' }}>
-                  （对话组件将在 Task 3 中实现）
-                </p>
-              </div>
-            </div>
-          </>
+          <ConversationPanel sessionId={selectedSessionId} />
         ) : (
           <div className={styles.welcome}>
             <div style={{ textAlign: 'center' }}>
