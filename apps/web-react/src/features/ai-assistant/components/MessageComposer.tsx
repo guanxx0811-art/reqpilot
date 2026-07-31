@@ -9,7 +9,11 @@ interface MessageComposerProps {
   disabled?: boolean;
   disabledReason?: string;
   autoFocus?: boolean;
+  placeholder?: string;
 }
+
+const DEFAULT_PLACEHOLDER =
+  '描述你想分析的需求，例如：我们需要优化退款审批流程……';
 
 export function MessageComposer({
   onSend,
@@ -18,9 +22,11 @@ export function MessageComposer({
   disabled = false,
   disabledReason,
   autoFocus = false,
+  placeholder = DEFAULT_PLACEHOLDER,
 }: MessageComposerProps) {
   const [value, setValue] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const composingRef = useRef(false);
 
   useEffect(() => {
     if (autoFocus && inputRef.current) {
@@ -30,6 +36,7 @@ export function MessageComposer({
   }, [autoFocus]);
 
   const handleSend = () => {
+    if (composingRef.current) return;
     const trimmed = value.trim();
     if (!trimmed || isSending || disabled) return;
     onSend(trimmed);
@@ -37,7 +44,7 @@ export function MessageComposer({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !composingRef.current) {
       e.preventDefault();
       handleSend();
     }
@@ -49,8 +56,14 @@ export function MessageComposer({
       value={value}
       onChange={(e) => setValue(e.target.value)}
       onKeyDown={handleKeyDown}
-      placeholder="输入需求分析内容，Enter 发送，Shift+Enter 换行"
-      autoSize={{ minRows: 1, maxRows: 5 }}
+      onCompositionStart={() => {
+        composingRef.current = true;
+      }}
+      onCompositionEnd={() => {
+        composingRef.current = false;
+      }}
+      placeholder={placeholder}
+      autoSize={{ minRows: 3, maxRows: 8 }}
       disabled={disabled || isSending}
       aria-label="输入需求分析内容"
     />

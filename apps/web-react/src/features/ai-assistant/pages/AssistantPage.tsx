@@ -94,9 +94,9 @@ export function AssistantPage() {
 
   return (
     <div className={styles.page}>
-      {/* Mock API notice */}
+      {/* Mock API notice — full-width top banner */}
       <div className={styles.mockNotice}>
-        ⚡ Mock API 演示 · 流式输出尚未实现
+        Mock API 演示 · 暂未接入真实后端和流式输出
       </div>
 
       {/* Session Drawer */}
@@ -114,10 +114,12 @@ export function AssistantPage() {
         />
       </Drawer>
 
-      {/* ── Main content area ── */}
-      <div className={hasSession ? styles.conversation : styles.conversationFull}>
-        {/* Header */}
-        <div className={styles.headerBar}>
+      {/* ── Main content row ── */}
+      <div className={styles.main}>
+        {/* Conversation column */}
+        <div className={hasSession ? styles.conversation : styles.conversationFull}>
+          {/* Header */}
+          <div className={styles.headerBar}>
           <div className={styles.headerLeft}>
             <Button
               type="text"
@@ -166,11 +168,11 @@ export function AssistantPage() {
         {hasSession && (
           <ConversationPanel sessionId={selectedSessionId!} />
         )}
-      </div>
+        </div>{/* conversation column */}
 
-      {/* ── Analysis panel (only with active session) ── */}
-      {hasSession && (
-        <div className={styles.analysis}>
+        {/* ── Analysis panel (only with active session, INSIDE main row) ── */}
+        {hasSession && (
+          <div className={styles.analysis}>
           <div
             style={{
               display: 'flex',
@@ -208,6 +210,7 @@ export function AssistantPage() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

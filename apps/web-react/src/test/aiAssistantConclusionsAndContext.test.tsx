@@ -60,10 +60,10 @@ describe('Accessibility (Task 5)', () => {
     await createAndSelectSession();
     await waitFor(() => {
       expect(
-        screen.getByPlaceholderText(/输入需求分析内容/),
+        screen.getByRole('textbox', { name: /输入需求分析内容/ }),
       ).toBeDefined();
     });
-    const textarea = screen.getByPlaceholderText(/输入需求分析内容/);
+    const textarea = screen.getByRole('textbox', { name: /输入需求分析内容/ });
     expect(textarea.getAttribute('aria-label')).toBe('输入需求分析内容');
   });
 
@@ -72,7 +72,7 @@ describe('Accessibility (Task 5)', () => {
     await waitFor(() => {
       expect(screen.getByText('开始梳理你的需求')).toBeDefined();
     });
-    const textarea = screen.getByPlaceholderText(/输入需求分析内容/);
+    const textarea = screen.getByRole('textbox', { name: /输入需求分析内容/ });
     expect(textarea.getAttribute('aria-label')).toBe('输入需求分析内容');
   });
 

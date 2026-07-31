@@ -22,7 +22,7 @@ describe('AssistantPage routing and shell (Task 2)', () => {
     });
     // Welcome composer should be present
     expect(
-      screen.getByPlaceholderText(/输入需求分析内容/),
+      screen.getByRole('textbox', { name: /输入需求分析内容/ }),
     ).toBeDefined();
   });
 
@@ -129,13 +129,44 @@ describe('Conversation (Task 3)', () => {
     await waitFor(
       () => {
         expect(
-          screen.getByPlaceholderText(/输入需求分析内容/),
+          screen.getByRole('textbox', { name: /输入需求分析内容/ }),
         ).toBeDefined();
       },
       { timeout: 3000 },
     );
     // Verify composer is available for typing
-    const textarea = screen.getByPlaceholderText(/输入需求分析内容/);
+    const textarea = screen.getByRole('textbox', { name: /输入需求分析内容/ });
     expect(textarea).toBeDefined();
+  });
+
+  it('welcome composer is a textarea (not single-line input)', async () => {
+    render(<AssistantPage />, { wrapper: createTestWrapper() });
+    await waitFor(() => {
+      expect(screen.getByText('开始梳理你的需求')).toBeDefined();
+    });
+    const textarea = screen.getByPlaceholderText(/描述你想分析的需求/);
+    expect(textarea.tagName).toBe('TEXTAREA');
+  });
+
+  it('empty content does not send', async () => {
+    render(<AssistantPage />, { wrapper: createTestWrapper() });
+    await waitFor(() => {
+      expect(screen.getByText('开始梳理你的需求')).toBeDefined();
+    });
+    // Send button should be disabled when textarea is empty
+    const sendBtn = screen.getByRole('button', { name: /发送消息/ });
+    expect(sendBtn).toBeDisabled();
+  });
+
+  it('no leftover session sidebar column in DOM', async () => {
+    render(<AssistantPage />, { wrapper: createTestWrapper() });
+    await waitFor(() => {
+      expect(screen.getByText('开始梳理你的需求')).toBeDefined();
+    });
+    // The mock notice is a full-width banner, not in a column
+    // The main content row should fill the available width
+    expect(screen.getByText(/Mock API 演示/)).toBeDefined();
+    // No old sidebar wrapper elements should exist
+    expect(document.querySelector('[class*="sidebar"]')).toBeNull();
   });
 });
