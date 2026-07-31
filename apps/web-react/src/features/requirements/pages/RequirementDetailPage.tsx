@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Descriptions, Tag, Table, Typography, Button, Space } from 'antd';
+import { Tag, Table, Typography, Button, Space } from 'antd';
 import { ArrowLeftOutlined, HistoryOutlined } from '@ant-design/icons';
 import { useProjectContext } from '@/features/projects/context';
 import { useRequirementDetail, useRequirementVersions, useRequirementVersionDetail } from '../hooks';
-import { PageHeader } from '@/components/PageHeader';
 import { LoadingState } from '@/components/LoadingState';
 import { EmptyState } from '@/components/EmptyState';
 import { ErrorState } from '@/components/ErrorState';
@@ -13,7 +12,35 @@ import { getStatusStyle } from '@/lib/statusStyles';
 import type { RequirementVersionSummary, EvidenceSummary } from '../schemas';
 import dayjs from 'dayjs';
 
-const { Text, Title } = Typography;
+const { Text } = Typography;
+
+// ── section style tokens ──
+const SECTION_GAP = 24;
+const SECTION_HEADER_BG = '#F8F6FF';
+const SECTION_HEADER_PADDING = '10px 16px';
+const SECTION_HEADER_RADIUS = '6px 6px 0 0';
+const SECTION_BODY_PADDING = '16px';
+
+const FIELD_LABEL_COLOR = '#6B7280';
+const FIELD_VALUE_COLOR = '#1F2937';
+const FIELD_GAP = 14;
+const LINE_HEIGHT = 1.6;
+
+function navigateToWorkOrder(
+  navigate: ReturnType<typeof useNavigate>,
+  workOrderId: string,
+  requirementId: string,
+  selectedVersion: number | null,
+) {
+  navigate(`/work-orders/${workOrderId}`, {
+    state: {
+      returnTo: `/requirements/${requirementId}`,
+      returnLabel: '返回需求详情',
+      requirementId,
+      requirementVersionId: selectedVersion ?? undefined,
+    },
+  });
+}
 
 export function RequirementDetailPage() {
   const { requirementId } = useParams<{ requirementId: string }>();
@@ -29,12 +56,11 @@ export function RequirementDetailPage() {
   }
 
   return (
-    <div style={{ maxWidth: 1200, margin: '0 auto', width: '100%' }}>
+    <div style={{ maxWidth: 960, margin: '0 auto', width: '100%' }}>
       <RequirementDetailContent
         projectId={projectId}
         requirementId={requirementId}
         onBack={() => navigate('/requirements')}
-        onNavigate={navigate}
       />
     </div>
   );
@@ -44,13 +70,12 @@ function RequirementDetailContent({
   projectId,
   requirementId,
   onBack,
-  onNavigate,
 }: {
   projectId: string;
   requirementId: string;
   onBack: () => void;
-  onNavigate: ReturnType<typeof useNavigate>;
 }) {
+  const navigate = useNavigate();
   const { data: detail, isLoading, isError, refetch } = useRequirementDetail(projectId, requirementId);
   const { data: versions, isLoading: vLoading } = useRequirementVersions(projectId, requirementId);
 
@@ -70,161 +95,169 @@ function RequirementDetailContent({
 
   return (
     <>
+      {/* ── back ── */}
       <div style={{ marginBottom: 16 }}>
         <Button type="text" icon={<ArrowLeftOutlined />} onClick={onBack}>
           返回需求登记表
         </Button>
       </div>
-      <PageHeader
-        title={detail.title ?? '需求详情'}
-        description={`${requirementId.slice(0, 12)}…  ·  ${getStatusStyle(detail.status).label}`}
-      />
 
-      {/* ── 当前状态摘要 ── */}
-      <Section title="当前状态摘要">
-        <Descriptions column={4} size="small" bordered>
-          <Descriptions.Item label="Requirement ID">
-            <Text code copyable={{ text: detail.id }}>
+      {/* ── page title ── */}
+      <div style={{ marginBottom: 20 }}>
+        <h2 style={{ margin: 0, color: 'var(--rp-title, #1F2937)', fontWeight: 600, fontSize: 20 }}>
+          {detail.title ?? '需求详情'}
+        </h2>
+        <Space size={8} style={{ marginTop: 4 }}>
+          <Text code style={{ fontSize: 12 }}>{requirementId.slice(0, 12)}…</Text>
+          <StatusTag value={detail.status} />
+          {isViewingHistory && <Tag color="orange">历史版本 v{selectedVersion}，只读</Tag>}
+        </Space>
+      </div>
+
+      {/* ── 1. 当前状态摘要 ── */}
+      <SectionHeader title="当前状态摘要" />
+      <SectionBody>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12 }}>
+          <Field label="Requirement ID">
+            <Text code copyable={{ text: detail.id }} style={{ fontSize: 12 }}>
               {detail.id.slice(0, 12)}…
             </Text>
-          </Descriptions.Item>
-          <Descriptions.Item label="当前状态">
+          </Field>
+          <Field label="当前状态">
             <StatusTag value={detail.status} />
-          </Descriptions.Item>
-          <Descriptions.Item label="当前有效版本">
+          </Field>
+          <Field label="当前有效版本">
             <Tag color="blue">v{detail.current_effective_version ?? detail.current_version}</Tag>
-          </Descriptions.Item>
-          <Descriptions.Item label="最新版本">
+          </Field>
+          <Field label="最新版本">
             <Tag>v{detail.latest_version}</Tag>
             {detail.latest_version !== detail.current_version && (
-              <Text type="secondary" style={{ marginLeft: 4, fontSize: 12 }}>
-                (有新版本)
-              </Text>
+              <Text type="secondary" style={{ marginLeft: 4, fontSize: 12 }}>(有新版本)</Text>
             )}
-          </Descriptions.Item>
-          <Descriptions.Item label="版本总数">{detail.total_versions}</Descriptions.Item>
-          <Descriptions.Item label="来源工作单">
+          </Field>
+          <Field label="版本总数">{detail.total_versions}</Field>
+          <Field label="来源工作单">
             {detail.source_work_order ? (
               <Button
                 type="link"
                 size="small"
-                onClick={() => onNavigate(`/work-orders/${detail.source_work_order!.work_order_id}`)}
-              >
-                {detail.source_work_order.work_order_name ?? detail.source_work_order.work_order_id.slice(0, 12)}…
-              </Button>
-            ) : (
-              '—'
-            )}
-          </Descriptions.Item>
-          <Descriptions.Item label="创建时间">
-            {detail.created_at ? dayjs(detail.created_at).format('YYYY-MM-DD HH:mm') : '—'}
-          </Descriptions.Item>
-          <Descriptions.Item label="Origin Key">
-            <Text code>{detail.origin_key}</Text>
-          </Descriptions.Item>
-        </Descriptions>
-        {isViewingHistory && (
-          <div style={{ marginTop: 8 }}>
-            <Tag color="orange">历史版本 v{selectedVersion}，只读</Tag>
-          </div>
-        )}
-      </Section>
-
-      {/* ── 当前有效需求内容 ── */}
-      <Section title={isViewingHistory ? `版本 v${selectedVersion} 内容` : '当前有效需求'}>
-        <Descriptions column={2} size="small" bordered>
-          <Descriptions.Item label="标题" span={2}>
-            {displayData.title || '(无标题)'}
-          </Descriptions.Item>
-          <Descriptions.Item label="类型">
-            <Tag>{displayData.requirement_type ? label.requirementType(displayData.requirement_type) : '—'}</Tag>
-          </Descriptions.Item>
-          <Descriptions.Item label="风险等级">
-            {displayData.risk_level ? (
-              <Tag
-                color={
-                  displayData.risk_level === 'high' || displayData.risk_level === 'critical'
-                    ? 'error'
-                    : displayData.risk_level === 'medium'
-                      ? 'warning'
-                      : 'default'
+                style={{ padding: 0 }}
+                onClick={() =>
+                  navigateToWorkOrder(navigate, detail.source_work_order!.work_order_id, requirementId, selectedVersion)
                 }
               >
-                {label.risk(displayData.risk_level)}
-              </Tag>
+                {detail.source_work_order.work_order_name ??
+                  detail.source_work_order.work_order_id.slice(0, 12) + '…'}
+              </Button>
             ) : (
-              '—'
+              <span style={{ color: FIELD_VALUE_COLOR }}>—</span>
             )}
-          </Descriptions.Item>
-          {displayData.description && (
-            <Descriptions.Item label="描述" span={2}>
-              {displayData.description}
-            </Descriptions.Item>
-          )}
-          {'user_role' in displayData && displayData.user_role && (
-            <Descriptions.Item label="用户角色">{displayData.user_role}</Descriptions.Item>
-          )}
-          {'scenario' in displayData && displayData.scenario && (
-            <Descriptions.Item label="场景">{displayData.scenario}</Descriptions.Item>
-          )}
-          {'expected_behavior' in displayData && displayData.expected_behavior && (
-            <Descriptions.Item label="期望行为" span={2}>
-              {displayData.expected_behavior}
-            </Descriptions.Item>
-          )}
-          {'confidence' in displayData && displayData.confidence !== null && displayData.confidence !== undefined && (
-            <Descriptions.Item label="置信度">
-              {(displayData.confidence * 100).toFixed(0)}%
-            </Descriptions.Item>
-          )}
-          <Descriptions.Item label="业务规则" span={2}>
-            {displayData.business_rules && displayData.business_rules.length > 0
-              ? displayData.business_rules.map((r: string, i: number) => <Tag key={i}>{r}</Tag>)
-              : '—'}
-          </Descriptions.Item>
-          <Descriptions.Item label="验收标准" span={2}>
-            {displayData.acceptance_criteria && displayData.acceptance_criteria.length > 0
-              ? displayData.acceptance_criteria.map((a: string, i: number) => (
-                  <div key={i}>• {a}</div>
-                ))
-              : '—'}
-          </Descriptions.Item>
-        </Descriptions>
-      </Section>
+          </Field>
+          <Field label="创建时间">
+            {detail.created_at ? dayjs(detail.created_at).format('YYYY-MM-DD HH:mm') : '—'}
+          </Field>
+          <Field label="Origin Key">
+            <Text code style={{ fontSize: 12 }}>{detail.origin_key}</Text>
+          </Field>
+        </div>
+      </SectionBody>
+
+      {/* ── 2. 当前有效需求 ── */}
+      <SectionHeader title={isViewingHistory ? `版本 v${selectedVersion} 内容` : '当前有效需求'} />
+      <SectionBody>
+        {/* inline meta row */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginBottom: FIELD_GAP, alignItems: 'center' }}>
+          <div>
+            <span style={{ color: FIELD_LABEL_COLOR, fontSize: 12 }}>类型</span>
+            <div style={{ marginTop: 2 }}>
+              <Tag>{displayData.requirement_type ? label.requirementType(displayData.requirement_type) : '—'}</Tag>
+            </div>
+          </div>
+          <div>
+            <span style={{ color: FIELD_LABEL_COLOR, fontSize: 12 }}>风险等级</span>
+            <div style={{ marginTop: 2 }}>
+              {displayData.risk_level ? (
+                <Tag
+                  color={
+                    displayData.risk_level === 'high' || displayData.risk_level === 'critical'
+                      ? 'error'
+                      : displayData.risk_level === 'medium'
+                        ? 'warning'
+                        : 'default'
+                  }
+                >
+                  {label.risk(displayData.risk_level)}
+                </Tag>
+              ) : (
+                <span style={{ color: FIELD_VALUE_COLOR }}>—</span>
+              )}
+            </div>
+          </div>
+          {'confidence' in displayData &&
+            displayData.confidence !== null &&
+            displayData.confidence !== undefined && (
+              <div>
+                <span style={{ color: FIELD_LABEL_COLOR, fontSize: 12 }}>置信度</span>
+                <div style={{ marginTop: 2, color: FIELD_VALUE_COLOR }}>
+                  {(displayData.confidence * 100).toFixed(0)}%
+                </div>
+              </div>
+            )}
+        </div>
+
+        {/* vertical fields */}
+        <VerticalField label="标题" value={displayData.title || undefined} />
+        <VerticalField label="描述" value={'description' in displayData ? (displayData as Record<string, unknown>).description as string | null | undefined : undefined} />
+        <VerticalField label="用户角色" value={'user_role' in displayData ? (displayData as Record<string, unknown>).user_role as string | null | undefined : undefined} />
+        <VerticalField label="场景" value={'scenario' in displayData ? (displayData as Record<string, unknown>).scenario as string | null | undefined : undefined} />
+        <VerticalField label="期望行为" value={'expected_behavior' in displayData ? (displayData as Record<string, unknown>).expected_behavior as string | null | undefined : undefined} />
+        <VerticalField
+          label="业务规则"
+          list={displayData.business_rules && displayData.business_rules.length > 0 ? displayData.business_rules : undefined}
+        />
+        <VerticalField
+          label="验收标准"
+          list={displayData.acceptance_criteria && displayData.acceptance_criteria.length > 0 ? displayData.acceptance_criteria : undefined}
+        />
+      </SectionBody>
 
       {/* ── Evidence ── */}
       {'evidence' in displayData && displayData.evidence && (displayData.evidence as EvidenceSummary[]).length > 0 && (
-        <Section title={`Evidence (${(displayData.evidence as EvidenceSummary[]).length})`}>
-          {(displayData.evidence as EvidenceSummary[]).map((ev: EvidenceSummary) => (
-            <div
-              key={ev.evidence_id}
-              style={{
-                marginBottom: 8,
-                padding: '8px 12px',
-                backgroundColor: 'var(--rp-secondary-purple-bg, #f9f5ff)',
-                borderRadius: 6,
-                fontSize: 12,
-              }}
-            >
-              <div style={{ color: 'var(--rp-hint, #98a2b3)', marginBottom: 4 }}>
-                {ev.reference} · {ev.relation}
+        <>
+          <SectionHeader title={`Evidence（${(displayData.evidence as EvidenceSummary[]).length}）`} />
+          <SectionBody>
+            {(displayData.evidence as EvidenceSummary[]).map((ev: EvidenceSummary) => (
+              <div
+                key={ev.evidence_id}
+                style={{
+                  marginBottom: 8,
+                  padding: '8px 12px',
+                  backgroundColor: '#F8F6FF',
+                  borderRadius: 6,
+                  fontSize: 12,
+                }}
+              >
+                <div style={{ color: '#98A2B3', marginBottom: 4 }}>
+                  {ev.reference} · {ev.relation}
+                </div>
+                <div style={{ color: FIELD_VALUE_COLOR }}>{ev.text_snippet}</div>
               </div>
-              <div>{ev.text_snippet}</div>
-            </div>
-          ))}
-        </Section>
+            ))}
+          </SectionBody>
+        </>
       )}
 
-      {/* ── 版本历史 ── */}
-      <Section
+      {/* ── 3. 版本历史 ── */}
+      <SectionHeader
         title={
           <Space>
             <HistoryOutlined />
             版本历史
-            {vLoading && <Text type="secondary">加载中…</Text>}
+            {vLoading && <Text type="secondary" style={{ fontSize: 12 }}>加载中…</Text>}
           </Space>
         }
-      >
+      />
+      <SectionBody>
         {!versions || versions.length === 0 ? (
           <Text type="secondary">暂无版本历史</Text>
         ) : (
@@ -237,59 +270,65 @@ function RequirementDetailContent({
               {
                 title: '版本',
                 dataIndex: 'version_number',
-                width: 80,
+                width: 70,
                 render: (v: number) => <Text strong>V{v}</Text>,
               },
               {
                 title: '标题',
                 dataIndex: 'title',
                 ellipsis: true,
+                render: (v: string) => <span style={{ color: FIELD_VALUE_COLOR }}>{v}</span>,
               },
               {
                 title: '类型',
                 dataIndex: 'requirement_type',
-                width: 110,
+                width: 100,
                 render: (v: string | null) => (v ? <Tag>{label.requirementType(v)}</Tag> : '—'),
               },
               {
                 title: '标记',
                 key: 'tags',
-                width: 200,
+                width: 170,
                 render: (_: unknown, r: RequirementVersionSummary) => (
                   <Space size={4} wrap>
                     {r.is_current_effective && <Tag color="blue">当前有效</Tag>}
                     {r.is_latest && <Tag color="green">最新</Tag>}
-                    {!r.is_current_effective && r.is_latest && <Tag>仅最新</Tag>}
+                    {!r.is_current_effective && !r.is_latest && (
+                      <Tag color="default">历史版本</Tag>
+                    )}
                   </Space>
                 ),
               },
               {
                 title: '来源工作单',
                 dataIndex: 'source_work_order',
-                width: 160,
+                width: 150,
                 render: (wo: RequirementVersionSummary['source_work_order']) =>
                   wo ? (
                     <Button
                       type="link"
                       size="small"
-                      onClick={() => onNavigate(`/work-orders/${wo.work_order_id}`)}
+                      style={{ padding: 0 }}
+                      onClick={() =>
+                        navigateToWorkOrder(navigate, wo.work_order_id, requirementId, selectedVersion)
+                      }
                     >
                       {wo.work_order_name ?? wo.work_order_id.slice(0, 12)}…
                     </Button>
                   ) : (
-                    '—'
+                    <span style={{ color: '#9CA3AF' }}>—</span>
                   ),
               },
               {
                 title: '创建时间',
                 dataIndex: 'created_at',
-                width: 150,
+                width: 140,
                 render: (v: string | null) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm') : '—'),
               },
               {
                 title: '操作',
                 key: 'actions',
-                width: 100,
+                width: 90,
                 render: (_: unknown, r: RequirementVersionSummary) => (
                   <Button
                     type="link"
@@ -307,37 +346,127 @@ function RequirementDetailContent({
             ]}
           />
         )}
-      </Section>
+      </SectionBody>
 
-      {/* ── 来源追溯 ── */}
-      <Section title="来源追溯">
+      {/* ── 4. 来源追溯 ── */}
+      <SectionHeader title="来源追溯" />
+      <SectionBody>
         {detail.source_work_order ? (
-          <Descriptions column={2} size="small" bordered>
-            <Descriptions.Item label="来源工作单">
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
+            <Field label="来源工作单">
               <Button
                 type="link"
+                size="small"
+                style={{ padding: 0 }}
                 onClick={() =>
-                  onNavigate(`/work-orders/${detail.source_work_order!.work_order_id}`)
+                  navigateToWorkOrder(navigate, detail.source_work_order!.work_order_id, requirementId, selectedVersion)
                 }
               >
                 {detail.source_work_order.work_order_name ??
                   detail.source_work_order.work_order_id.slice(0, 12) + '…'}
               </Button>
-            </Descriptions.Item>
-            <Descriptions.Item label="工作流版本">
+            </Field>
+            <Field label="工作流版本">
               V{detail.source_work_order.workflow_version ?? '?'}
-            </Descriptions.Item>
-            <Descriptions.Item label="工作单状态">
+            </Field>
+            <Field label="工作单状态">
               {detail.source_work_order.work_order_status
-                ? getStatusStyle(detail.source_work_order.work_order_status).label
+                ? label.workOrderStatus(detail.source_work_order.work_order_status)
                 : '—'}
-            </Descriptions.Item>
-          </Descriptions>
+            </Field>
+          </div>
         ) : (
           <Text type="secondary">来源工作单不可用</Text>
         )}
-      </Section>
+      </SectionBody>
     </>
+  );
+}
+
+// ── layout primitives ──
+
+function SectionHeader({ title }: { title: React.ReactNode }) {
+  return (
+    <div
+      style={{
+        backgroundColor: SECTION_HEADER_BG,
+        padding: SECTION_HEADER_PADDING,
+        borderRadius: SECTION_HEADER_RADIUS,
+        marginBottom: 0,
+      }}
+    >
+      {typeof title === 'string' ? (
+        <span style={{ fontWeight: 600, fontSize: 14, color: '#374151' }}>{title}</span>
+      ) : (
+        title
+      )}
+    </div>
+  );
+}
+
+function SectionBody({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      style={{
+        padding: SECTION_BODY_PADDING,
+        marginBottom: SECTION_GAP,
+        backgroundColor: '#FFFFFF',
+        border: '1px solid #F0EDF6',
+        borderTop: 'none',
+        borderRadius: '0 0 6px 6px',
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <div style={{ color: FIELD_LABEL_COLOR, fontSize: 12, marginBottom: 2 }}>{label}</div>
+      <div style={{ color: FIELD_VALUE_COLOR, fontSize: 14 }}>{children}</div>
+    </div>
+  );
+}
+
+function VerticalField({
+  label,
+  value,
+  list,
+}: {
+  label: string;
+  value?: string | null;
+  list?: string[];
+}) {
+  const hasValue = value && value.trim();
+  const hasList = list && list.length > 0;
+
+  if (!hasValue && !hasList) {
+    return (
+      <div style={{ marginBottom: FIELD_GAP }}>
+        <div style={{ color: FIELD_LABEL_COLOR, fontSize: 12, marginBottom: 4 }}>{label}</div>
+        <div style={{ color: '#9CA3AF', fontSize: 14 }}>—</div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ marginBottom: FIELD_GAP }}>
+      <div style={{ color: FIELD_LABEL_COLOR, fontSize: 12, marginBottom: 4 }}>{label}</div>
+      {hasValue && (
+        <div style={{ color: FIELD_VALUE_COLOR, fontSize: 14, lineHeight: LINE_HEIGHT, whiteSpace: 'pre-wrap' }}>
+          {value}
+        </div>
+      )}
+      {hasList && (
+        <ul style={{ margin: '4px 0 0', paddingLeft: 20, color: FIELD_VALUE_COLOR, fontSize: 14, lineHeight: LINE_HEIGHT }}>
+          {list.map((item, i) => (
+            <li key={i} style={{ marginBottom: 4 }}>{item}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -347,28 +476,5 @@ function StatusTag({ value }: { value: string }) {
     <Tag style={{ backgroundColor: style.bg, color: style.color, border: 'none' }}>
       {style.label}
     </Tag>
-  );
-}
-
-function Section({
-  title,
-  children,
-}: {
-  title: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <div style={{ marginBottom: 24 }}>
-      <div style={{ marginBottom: 12 }}>
-        {typeof title === 'string' ? (
-          <Title level={5} style={{ margin: 0 }}>
-            {title}
-          </Title>
-        ) : (
-          <div style={{ fontSize: 15, fontWeight: 600 }}>{title}</div>
-        )}
-      </div>
-      {children}
-    </div>
   );
 }

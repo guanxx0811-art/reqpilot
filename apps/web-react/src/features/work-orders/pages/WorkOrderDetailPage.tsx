@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import {
   Button, Steps, Form, Input, Card, Tag, Space, Table, Alert,
   Divider, Descriptions, App, Spin, Row, Col, Statistic, Select,
@@ -63,13 +63,32 @@ function isDecisionComplete(d: { decision: string; registry_action: string | nul
   }
 }
 
+const VALID_RETURN_PREFIXES = ['/requirements/', '/work-orders', '/documents', '/ai-reviews', '/human-reviews', '/evaluation', '/projects'];
+
+function resolveReturnContext(locationState: unknown): { label: string; path: string; isValid: boolean } {
+  const DEFAULT = { label: '返回工作单列表', path: '/work-orders', isValid: false };
+  if (!locationState || typeof locationState !== 'object') return DEFAULT;
+  const s = locationState as Record<string, unknown>;
+  const returnTo = typeof s.returnTo === 'string' ? s.returnTo : null;
+  const returnLabel = typeof s.returnLabel === 'string' ? s.returnLabel : null;
+  if (!returnTo || !returnLabel) return DEFAULT;
+  // Validate: must start with an internal app path prefix, no external URLs
+  const isValid = VALID_RETURN_PREFIXES.some((prefix) => returnTo.startsWith(prefix))
+    && !returnTo.includes('//') && !returnTo.startsWith('http');
+  if (!isValid) return DEFAULT;
+  return { label: returnLabel, path: returnTo, isValid: true };
+}
+
 export function WorkOrderDetailPage() {
   const { workOrderId } = useParams<{ workOrderId: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const { message } = App.useApp();
   const { currentProject } = useProjectContext();
   const projectId = currentProject?.id;
   const { data: wo, isLoading, isError, error, refetch } = useWorkOrder(projectId, workOrderId);
+
+  const returnCtx = resolveReturnContext(location.state);
 
   // ── Lifecycle ──
   const { data: lifecycle } = useWorkOrderLifecycle(projectId, workOrderId);
@@ -166,7 +185,7 @@ export function WorkOrderDetailPage() {
   return (
     <div style={{ maxWidth: 1440, margin: '0 auto', width: '100%' }}>
       <div style={{ marginBottom: 20 }}>
-        <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/work-orders')} style={{ padding: 0, marginBottom: 8, color: 'var(--rp-secondary)' }}>返回工作单列表</Button>
+        <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate(returnCtx.path)} style={{ padding: 0, marginBottom: 8, color: 'var(--rp-secondary)' }}>{returnCtx.label}</Button>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <h2 style={{ margin: 0, color: 'var(--rp-title)', fontWeight: 600, fontSize: 20 }}>{wo.name}</h2>
           <StatusTag status={wo.status} />
