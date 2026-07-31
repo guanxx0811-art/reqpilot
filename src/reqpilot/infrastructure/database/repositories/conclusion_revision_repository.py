@@ -29,6 +29,13 @@ class SqlAlchemyConclusionRevisionRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
+    def get_by_id(self, revision_id: UUID) -> StructuredConclusionRevision | None:
+        stmt = select(StructuredConclusionRevisionRecord).where(
+            StructuredConclusionRevisionRecord.id == revision_id,
+        )
+        record = self._session.execute(stmt).scalar_one_or_none()
+        return _revision_to_entity(record) if record else None
+
     def create(self, revision: StructuredConclusionRevision) -> StructuredConclusionRevision:
         record = StructuredConclusionRevisionRecord(
             id=revision.id,
