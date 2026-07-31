@@ -4,7 +4,7 @@
 
 **Goal:** 在已确认的结构化结论基础上，实现显式生成 User Story、Generation Batch、不可覆盖的版本历史、人工与 AI 调整、显式采用和 Story 生命周期，为后续中文导出及 WorkOrder 快照提供稳定事实源。
 
-**Architecture:** PostgreSQL 继续作为唯一事实源；新增 GenerationBatch、UserStory、UserStoryVersion 和 UserStorySourceRef 四个领域实体。`user_story_generation` 与 `user_story_refinement` 统一通过现有 SkillExecutor 和 Model Gateway 执行，AI 输出只创建候选 Story 或候选版本，只有用户显式采用后才更新 UserStory 的当前采用版本。
+**Architecture:** PostgreSQL 继续作为唯一事实源；新增 GenerationBatch、UserStory、UserStoryVersion 和 UserStorySourceRef 四个领域实体。`user_story_generation` 与 `user_story_refinement` 统一通过现有 SkillExecutor 和 Model Gateway 执行，AI 输出只创建不可变 Story 或不可变版本，不写入采用状态列；只有用户显式采用后才更新 UserStory.adopted_version_id 作为唯一持久化的当前采用事实源。
 
 **Tech Stack:** Python 3.12、FastAPI、SQLAlchemy、Alembic、Pydantic、PostgreSQL、现有 Skill registry、现有 Model Gateway、FakeModelGateway、pytest、Ruff、mypy。
 
@@ -19,7 +19,7 @@
 - 不修改 10B1-B 结构化结论语义；
 - User Story 必须由用户显式触发生成；
 - 重新生成不得覆盖旧批次或旧版本；
-- AI 调整只创建候选版本；
+- AI 调整只创建不可变新版本，不自动 adopt；
 - 人工编辑必须创建新版本；
 - 每条 Story 同时最多一个当前采用版本；
 - 未采用版本不得进入后续正式 WorkOrder；
@@ -138,13 +138,6 @@ class StoryStatus(StrEnum):
     DISCARDED = "discarded"
 
 
-class StoryVersionStatus(StrEnum):
-    """UserStoryVersion 的版本状态——candidate 候选、adopted 已采用、superseded 已被取代。"""
-    CANDIDATE = "candidate"
-    ADOPTED = "adopted"
-    SUPERSEDED = "superseded"
-
-
 class StoryChangeSource(StrEnum):
     """Story 版本变更来源。"""
     AI_GENERATION = "ai_generation"
@@ -237,11 +230,13 @@ class StoryAdoptedVersionRequiredError(BrainstormError):
 
 
 class StoryVersionNotCandidateError(BrainstormError):
-    """版本不是 candidate 状态，不可 adopt。"""
+    """版本已是当前 adopted version（通过 version.id == story.adopted_version_id 派生），
+    不可重复 adopt。"""
 
 
 class StoryVersionAlreadyAdoptedError(BrainstormError):
-    """当前版本已是 adopted 状态。"""
+    """版本已是当前 adopted version（version.id == story.adopted_version_id），
+    与 StoryVersionNotCandidateError 语义一致，保留两者仅为向后兼容错误消费者。"""
 
 
 class StoryVersionRowConflictError(BrainstormError):
@@ -368,7 +363,8 @@ JSONB 边界：
 - `adopted_version_id` 初始为 NULL，Story 创建时无采用版本。
 - `story_number` 在 session 内递增，与 `batch_number` 无关。
 - `discarded_at IS NOT NULL` 表示已废弃；status 保留原值。
-- 服务层保证 `adopted_version_id` 指向的 version 的 `story_id == user_stories.id`（通过 FK 无法表达此约束，在服务层 + 测试层强制）。
+- `adopted_version_id` 通过数据库 FK → `user_story_versions.id` 保证引用完整性；
+  服务层附加校验 `version.story_id == story.id`，保证 adopted version 属于同一 Story。
 
 **user_story_versions**
 
@@ -388,7 +384,6 @@ JSONB 边界：
 | dependencies | JSONB | NOT NULL，DEFAULT '[]' |
 | risks | JSONB | NOT NULL，DEFAULT '[]' |
 | priority | VARCHAR(16) | NULL |
-| version_status | VARCHAR(16) | NOT NULL，CHECK IN ('candidate','adopted','superseded')，DEFAULT 'candidate' |
 | change_source | VARCHAR(32) | NOT NULL，CHECK IN ('ai_generation','ai_regeneration','ai_refinement','user_edit','user_created','split','merge') |
 | change_reason | TEXT | NOT NULL，DEFAULT '' |
 | source_batch_id | UUID | NULL，FK → generation_batches.id |
@@ -401,7 +396,6 @@ JSONB 边界：
 - `usv_story_id_fkey`：FK → user_stories.id
 - `usv_source_batch_id_fkey`：FK → generation_batches.id
 - `usv_source_skill_run_id_fkey`：FK → skill_runs.id
-- `usv_version_status_check`：CHECK version_status
 - `usv_change_source_check`：CHECK change_source
 - `usv_version_number_check`：CHECK (version_number >= 1)
 - `usv_story_version_unique`：UNIQUE(story_id, version_number)
@@ -420,13 +414,13 @@ JSONB 边界——严格受控：
 数据库层不约束 JSONB 内部结构（PostgreSQL JSONB 不做 schema enforcement），Pydantic 校验在 domain/service 层执行。
 
 版本规则：
-- 版本创建后不修改（不可变）。
+- 版本创建后不可变（内容不修改、不执行 UPDATE）。
 - `version_number` 在 Story 内唯一且递增（repository 负责分配）。
-- AI 生成版本 `version_status=candidate`。
-- 人工编辑版本 `version_status=candidate`（除非用户在编辑时同时 adopt）。
+- 版本不持久化采用状态——采用状态由 `UserStory.adopted_version_id` 唯一确定。
 - `change_source=ai_generation` 用于首次生成。
-- `change_source=ai_regeneration` 用于 regenerate selected（在原 Story 上创建候选新版本）。
+- `change_source=ai_regeneration` 用于 regenerate selected（在原 Story 上创建新版本）。
 - `change_source=split` / `merge` 记录 source_story_ids。
+- 所有新版本默认不被自动采用；只有用户显式 adopt 后才更新 `adopted_version_id`。
 
 **user_story_source_refs**
 
@@ -608,10 +602,17 @@ class UserStoryRecord(Base):
         Index("us_project_id_idx", "project_id"),
         Index("us_status_idx", "status"),
         Index("us_row_version_idx", "id", "row_version"),
+        # adopted_version_id FK：use_alter=True 与 Migration 第 5 步推迟创建一致
+        ForeignKeyConstraint(
+            ["adopted_version_id"],
+            ["user_story_versions.id"],
+            name="us_adopted_version_id_fkey",
+            use_alter=True,
+        ),
     )
 ```
 
-注意：`adopted_version_id` 的 FK 约束在 Migration 中第 5 步追加，ORM model `__table_args__` 中不包含此 FK（避免 SQLAlchemy 在 user_story_versions 表不存在时尝试解析 FK）。服务层通过 repository 方法保证 `adopted_version_id` 指向同 Story 的版本。
+注意：`adopted_version_id` 的 FK 约束在 Migration 中第 5 步追加（使用 `use_alter=True` 让 Alembic 推迟 FK 创建，ORM `__table_args__` 中通过 `ForeignKeyConstraint` 声明同一 FK，Migration metadata 与 ORM metadata 保持完全一致）。服务层附加校验 `version.story_id == story.id`，保证 adopted version 属于同一 Story。
 
 **`src/reqpilot/infrastructure/database/models/user_story_version.py`**
 
@@ -631,7 +632,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from reqpilot.infrastructure.database.models.base import Base
 
-_VERSION_STATUS_VALUES = "'candidate','adopted','superseded'"
 _CHANGE_SOURCE_VALUES = (
     "'ai_generation','ai_regeneration','ai_refinement',"
     "'user_edit','user_created','split','merge'"
@@ -655,9 +655,6 @@ class UserStoryVersionRecord(Base):
     dependencies: Mapped[object] = mapped_column(JSONB, nullable=False, default=lambda: [])
     risks: Mapped[object] = mapped_column(JSONB, nullable=False, default=lambda: [])
     priority: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    version_status: Mapped[str] = mapped_column(
-        String(16), nullable=False, default="candidate", server_default="candidate"
-    )
     change_source: Mapped[str] = mapped_column(String(32), nullable=False)
     change_reason: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     source_batch_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
@@ -669,10 +666,6 @@ class UserStoryVersionRecord(Base):
     created_by: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
 
     __table_args__ = (
-        CheckConstraint(
-            f"version_status IN ({_VERSION_STATUS_VALUES})",
-            name="usv_version_status_check",
-        ),
         CheckConstraint(
             f"change_source IN ({_CHANGE_SOURCE_VALUES})",
             name="usv_change_source_check",
@@ -876,7 +869,6 @@ from reqpilot.domain.enums import (
     GenerationKind,
     StoryChangeSource,
     StoryStatus,
-    StoryVersionStatus,
 )
 
 
@@ -997,7 +989,6 @@ class UserStoryVersion:
     dependencies: list[str] = field(default_factory=list)
     risks: list[str] = field(default_factory=list)
     priority: str | None = None
-    version_status: StoryVersionStatus = StoryVersionStatus.CANDIDATE
     change_reason: str = ""
     source_batch_id: UUID | None = None
     source_skill_run_id: UUID | None = None
@@ -1039,7 +1030,7 @@ class UserStoryVersion:
 
 from __future__ import annotations
 
-from reqpilot.domain.enums import StoryStatus, StoryVersionStatus
+from reqpilot.domain.enums import StoryStatus
 
 
 def can_confirm(story_status: StoryStatus, has_adopted_version: bool) -> bool:
@@ -1052,19 +1043,19 @@ def can_discard(story_status: StoryStatus) -> bool:
     return story_status in (StoryStatus.DRAFT, StoryStatus.CONFIRMED)
 
 
-def can_adopt_version(version_status: StoryVersionStatus) -> bool:
-    """版本是否可以被 adopt？candidate → True。"""
-    return version_status == StoryVersionStatus.CANDIDATE
-
-
 def can_create_new_version(story_status: StoryStatus) -> bool:
     """是否可以为 Story 创建新版本？非 discarded → True。"""
     return story_status != StoryStatus.DISCARDED
 
 
-def is_version_readonly(version_status: StoryVersionStatus) -> bool:
-    """版本是否为只读？所有版本均为只读（不可变）。"""
-    return True  # 所有版本一旦创建即不可修改
+def is_version_adopted(version_id: "UUID", story_adopted_version_id: "UUID | None") -> bool:
+    """版本是否为当前 adopted version？通过 version.id == story.adopted_version_id 派生。"""
+    return story_adopted_version_id is not None and version_id == story_adopted_version_id
+
+
+def is_version_readonly() -> bool:
+    """版本是否为只读？所有版本一旦创建即不可修改——永远返回 True。"""
+    return True
 ```
 
 #### 2.2.3 Repository Protocols：`src/reqpilot/domain/brainstorm/story_repository.py`
@@ -1126,8 +1117,7 @@ class UserStoryVersionRepository(Protocol):
         self, story_id: UUID, version_number: int
     ) -> UserStoryVersion | None: ...
     def get_next_version_number(self, story_id: UUID) -> int: ...
-    def mark_adopted(self, version_id: UUID) -> UserStoryVersion: ...
-    def mark_superseded(self, version_id: UUID) -> UserStoryVersion: ...
+    def get_version_for_story(self, story_id: UUID, version_id: UUID) -> UserStoryVersion | None: ...
 
 
 class UserStorySourceRefRepository(Protocol):
@@ -1171,8 +1161,7 @@ class UserStorySourceRefRepository(Protocol):
 - `list_by_story`：`WHERE story_id = :sid ORDER BY version_number DESC`。
 - `get_by_story_and_number`：`WHERE story_id = :sid AND version_number = :vn`。
 - `get_next_version_number`：`SELECT COALESCE(MAX(version_number), 0) + 1 FROM user_story_versions WHERE story_id = :sid`。
-- `mark_adopted`：设置 `version_status = 'adopted'`。
-- `mark_superseded`：设置 `version_status = 'superseded'`。
+- `get_version_for_story`：`WHERE story_id = :sid AND id = :vid`——保证版本属于指定 Story。
 
 **`src/reqpilot/infrastructure/database/repositories/user_story_source_ref_repository.py`**
 
@@ -1276,7 +1265,7 @@ uv run --locked --default-index https://pypi.org/simple python -m pytest tests/i
 - confirm 无 adopted_version_id → ValueError
 - confirm discarded → ValueError
 - UserStory.discard：设置 discarded_at
-- 创建 UserStoryVersion（version_number=1、change_source=ai_generation）
+- 创建 UserStoryVersion（version_number=1、change_source=ai_generation、field content validated）
 - version_number < 1 → ValueError
 - title/user_role/goal/business_value 空白 → ValueError
 - acceptance_criteria 空 → ValueError
@@ -1286,8 +1275,8 @@ uv run --locked --default-index https://pypi.org/simple python -m pytest tests/i
 `tests/unit/domain/brainstorm/test_story_state.py`：
 - can_confirm：draft+has_adopted → True、confirmed → False、draft+no_adopted → False
 - can_discard：draft → True、confirmed → True、discarded → False
-- can_adopt_version：candidate → True、adopted → False、superseded → False
 - can_create_new_version：draft → True、confirmed → True、discarded → False
+- is_version_adopted：version.id == story.adopted_version_id → True、不匹配 → False
 
 `tests/integration/test_generation_batch_repository.py`：
 - create batch（batch_number=1、story_count=3）
@@ -1307,13 +1296,13 @@ uv run --locked --default-index https://pypi.org/simple python -m pytest tests/i
 - (session_id, story_number) UNIQUE 约束
 
 `tests/integration/test_user_story_version_repository.py`：
-- create version（version_number=1、version_status=candidate）
+- create version（version_number=1——无 version_status 列）
 - list_by_story（按 version_number DESC）
 - get_by_story_and_number
 - get_next_version_number（story 内递增）
 - (story_id, version_number) UNIQUE 约束
-- mark_adopted：version_status → 'adopted'
-- mark_superseded：version_status → 'superseded'
+- get_version_for_story：校验 version 属于指定 story
+- 版本创建后不可修改（content、change_source 等字段执行 UPDATE 被业务层禁止）
 
 `tests/integration/test_user_story_source_ref_repository.py`：
 - create_batch（多条 source ref）
@@ -1581,7 +1570,7 @@ Phase 5：数据库事务
   → 创建 GenerationBatch（batch_number = get_next_batch_number）
   → 对每条 StoryCandidate：
     → 创建 UserStory（story_number，draft，origin_batch_id）
-    → 创建 UserStoryVersion（version_number=1，version_status=candidate，change_source=ai_generation）
+    → 创建 UserStoryVersion（version_number=1，change_source=ai_generation；无 version_status 列）
     → 创建 UserStorySourceRefs
   → commit
   → 任何一步失败 → rollback 整个 Batch 写入
@@ -1622,7 +1611,7 @@ uv run --locked --default-index https://pypi.org/simple python -m pytest tests/i
 - **readiness**：信息不足（0 confirmed）→ insufficient + blocking_reasons
 - **readiness**：acknowledgement 缺失但 readiness=partial → generate 拒绝
 - **generate**：首次生成 → 创建 GenerationBatch + N 条 UserStory + 每条 version 1
-- **generate**：initial Story version_status=candidate + change_source=ai_generation
+- **generate**：initial Story version 1 + change_source=ai_generation + adopted_version_id=NULL
 - **generate**：每条 Story 版本 1 的 business fields 与 Skill 输出一致
 - **generate**：不自动 adopt
 - **generate**：无效输出（空 stories）→ StoryGenerationEmptyResultError + 不创建 Batch
@@ -1873,14 +1862,14 @@ class StoryRefinementService:
 1. 不调用 LLM。
 2. 创建 UserStory（draft、`origin_batch_id=special_manual_batch` 或 NULL——使用 NULL，因为手动创建不属于任何 GenerationBatch）。
    - 实际：`origin_batch_id` 设为 NULL（手动创建不属于生成批次）。需调整 user_stories 表：`origin_batch_id` 从 NOT NULL 改为 NULL。Migration 0017 中 `origin_batch_id` 改为 `nullable=True`。
-3. 创建 version 1（`change_source=user_created`、`version_status=candidate`）。
+3. 创建 version 1（`change_source=user_created`；无 version_status 列；默认不 adopt）。
 4. 如 `adopt_immediately=True`，同时 adopt。
 
 **manual_edit 流程**：
 
 1. 不调用 LLM。
 2. 校验 expected_row_version。
-3. 创建新 version（`change_source=user_edit`、`version_status=candidate`）。
+3. 创建新 version（`change_source=user_edit`；无 version_status 列；默认不 adopt）。
 4. 如 `adopt_immediately=True`，同时 adopt。
 5. 原版本保留。
 
@@ -1908,14 +1897,14 @@ uv run --locked --default-index https://pypi.org/simple python -m pytest tests/i
 
 `tests/integration/test_story_refinement_service.py`（使用 `db_session` + `FakeModelGateway`）：
 
-- **refine（修改单条）**：创建候选新版本 + change_source=ai_refinement + 原版本保留
+- **refine（修改单条）**：创建新版本 + change_source=ai_refinement + 原版本保留 + 不自动 adopt
 - **refine（split）**：创建 2+ 新 Story + split source + 原 Story 保留
 - **refine（merge）**：创建 1 新 Story + merge source + 原 Stories 保留
 - **refine**：不自动 adopt
 - **refine**：不自动 discard
 - **refine**：无效输出 → StoryRefinementOutputInvalidError
 - **manual_create**：不调用 LLM + story + version 1 + change_source=user_created
-- **manual_create** + adopt_immediately → version_status=adopted
+- **manual_create** + adopt_immediately → story.adopted_version_id = version.id（在同一事务中）
 - **manual_edit**：创建新 version + change_source=user_edit + 原版本保留
 - **manual_edit** + wrong row_version → StoryVersionRowConflictError
 - **compare_versions**：同一 story 两个版本 → field diffs
@@ -1968,12 +1957,11 @@ from uuid import UUID
 from reqpilot.application.ports.unit_of_work import UnitOfWork
 from reqpilot.domain.brainstorm.story_entity import UserStory, UserStoryVersion
 from reqpilot.domain.brainstorm.story_state import (
-    can_adopt_version,
     can_confirm,
     can_create_new_version,
     can_discard,
 )
-from reqpilot.domain.enums import StoryStatus, StoryVersionStatus
+from reqpilot.domain.enums import StoryStatus
 from reqpilot.domain.errors import (
     StoryAdoptedVersionRequiredError,
     StoryAlreadyConfirmedError,
@@ -1999,7 +1987,7 @@ class StoryLifecycleService:
         *,
         expected_row_version: int,
     ) -> UserStory:
-        """显式采用版本——更新 UserStory.adopted_version_id。"""
+        """显式采用版本——更新 UserStory.adopted_version_id。不修改 UserStoryVersion。"""
         with self._uow_factory() as uow:
             story = uow.user_stories.get_by_id(story_id)
             if story is None:
@@ -2007,17 +1995,17 @@ class StoryLifecycleService:
             if story.discarded_at is not None:
                 raise StoryDiscardedError(f"UserStory {story_id} 已废弃")
 
-            version = uow.user_story_versions.get_by_id(version_id)
+            # 使用 get_version_for_story 一次完成 version 存在性 + story 归属校验
+            version = uow.user_story_versions.get_version_for_story(story_id, version_id)
             if version is None:
-                raise StoryNotFoundError(f"UserStoryVersion {version_id} 不存在")
-            if version.story_id != story_id:
                 raise StoryVersionWrongStoryError(
-                    f"Version {version_id} 不属于 Story {story_id}"
+                    f"Version {version_id} 不属于 Story {story_id} 或不存在"
                 )
-            if not can_adopt_version(version.version_status):
-                raise StoryVersionNotCandidateError(
-                    f"Version {version_id} 状态为 {version.version_status.value}，不可 adopt"
-                )
+
+            # 已是当前 adopted version → 幂等 no-op（row_version 不变化）
+            if story.adopted_version_id == version_id:
+                uow.commit()
+                return story
 
             # CAS：expected_row_version
             if story.row_version != expected_row_version:
@@ -2025,18 +2013,10 @@ class StoryLifecycleService:
                     f"Story {story_id} row_version {story.row_version} != expected {expected_row_version}"
                 )
 
-            # 旧 adopted version → superseded
-            if story.adopted_version_id is not None:
-                old_version = uow.user_story_versions.get_by_id(story.adopted_version_id)
-                if old_version is not None:
-                    uow.user_story_versions.mark_superseded(old_version.id)
-
-            # 更新 story
+            # 更新 story——仅修改 adopted_version_id 和 row_version
+            # 不修改旧 adopted version（旧版本内容不变、不写 superseded）
             story.adopt_version(version_id)
             updated_story = uow.user_stories.update(story, expected_row_version=expected_row_version)
-
-            # 新 version → adopted
-            uow.user_story_versions.mark_adopted(version_id)
 
             uow.commit()
             return updated_story
@@ -2125,13 +2105,12 @@ uv run --locked --default-index https://pypi.org/simple python -m pytest tests/i
 
 `tests/integration/test_story_lifecycle_service.py`（使用 `db_session`）：
 
-- **adopt**：version candidate → adopted + story.adopted_version_id 更新
-- **adopt**：旧 adopted version → superseded
-- **adopt**：wrong-story version → StoryVersionWrongStoryError
-- **adopt**：already adopted version → StoryVersionNotCandidateError
+- **adopt**：更新 story.adopted_version_id + row_version + 1 + 不修改 version
+- **adopt**：旧 adopted version 内容保留、不写 superseded
+- **adopt**：wrong-story version → StoryVersionWrongStoryError（通过 get_version_for_story 校验）
+- **adopt**：重复采用同一 version（version.id == story.adopted_version_id）→ 幂等 no-op（row_version 不变）
 - **adopt**：discarded story → StoryDiscardedError
 - **adopt**：optimistic concurrency（row_version mismatch）→ StoryVersionRowConflictError
-- **adopt**：idempotent replay（相同 version 再次 adopt → row_version 已变更 → 409）
 - **confirm**：draft + has adopted → confirmed
 - **confirm**：no adopted version → StoryAdoptedVersionRequiredError
 - **confirm**：already confirmed → StoryAlreadyConfirmedError
@@ -2235,13 +2214,15 @@ class StoryVersionRead(BaseModel):
     dependencies: list[str] = Field(default_factory=list)
     risks: list[str] = Field(default_factory=list)
     priority: str | None
-    version_status: str
     change_source: str
     change_reason: str
     source_batch_id: UUID | None
     source_skill_run_id: UUID | None
     source_story_ids: list[UUID] | None
     created_at: datetime
+    # 以下为派生字段（不从数据库读取，由 response mapper 从 story.adopted_version_id 计算）
+    is_adopted: bool
+    is_candidate: bool
 
 
 class StorySourceRefRead(BaseModel):
@@ -2336,6 +2317,9 @@ class FieldDiffRead(BaseModel):
     old_value: object | None = None
     new_value: object | None = None
     change_type: str  # 'added' | 'removed' | 'changed' | 'unchanged'
+    # 以下为派生字段（由 story.adopted_version_id 计算，不依赖版本持久化状态）
+    left_is_adopted: bool
+    right_is_adopted: bool
 
 
 class StoryRefinementRead(BaseModel):
@@ -2718,7 +2702,7 @@ uv run --locked --default-index https://pypi.org/simple python -m pytest tests/i
 - `DELETE /brainstorm/sessions/{id}/stories/{sid}` → 200（discard）
 - `POST /brainstorm/sessions/{id}/stories/{sid}/refine` → 201
 - `GET /brainstorm/sessions/{id}/stories/{sid}/versions` → 200
-- `GET /brainstorm/sessions/{id}/stories/{sid}/versions/{vid}` → 200
+- `GET /brainstorm/sessions/{id}/stories/{sid}/versions/{vid}` → 200 + is_adopted/is_candidate 派生字段
 - `POST /brainstorm/sessions/{id}/stories/{sid}/versions/{vid}/adopt` → 200
 - `GET /brainstorm/sessions/{id}/stories/{sid}/versions/compare` → 200 + field diffs
 - `PATCH /brainstorm/sessions/{id}/stories/{sid}` → 200（manual edit）
@@ -2887,13 +2871,13 @@ git diff -- uv.lock
 5. 调用 `user_story_generation`；
 6. 成功创建 GenerationBatch；
 7. 创建多条 User Story；
-8. 每条 Story 有 candidate version 1；
+8. 每条 Story 有 version 1，adopted_version_id=NULL；
 9. 查看 Story 和版本；
 10. 用户显式采用版本（adopt）；
 11. 用户确认 Story（confirm）；
-12. 人工编辑创建新候选版本（manual_edit）；
-13. AI refinement 创建新候选版本（refine）；
-14. 旧 adopted version 保留（→ superseded）；
+12. 人工编辑创建新版本，旧版本不变（manual_edit）；
+13. AI refinement 创建新版本，旧版本不变（refine）；
+14. 旧 adopted version 保留且内容不变（不写 superseded）；
 15. 比较两个版本的字段差异（compare）；
 16. regenerate all 创建新 batch + 新 Stories + 旧 batch 保留；
 17. selected regenerate 不影响未选 Story；
@@ -2941,9 +2925,9 @@ git diff -- uv.lock
 - [x] 人工编辑创建新版本（manual_edit creates new version）
 - [x] 版本采用必须显式（adopt_version API）
 - [x] 未采用版本不能进入正式动作（StoryAdoptedVersionRequiredError）
-- [x] Story status 与 version status 不混淆（StoryStatus vs StoryVersionStatus）
-- [x] confirmed 与 adopted 不混淆（confirm requires adopted_version，adopt 不自动 confirm）
-- [x] adopted_version 循环 FK 方案明确（方案 A：Migration 分 5 步、ORM FK 在服务层保证）
+- [x] 版本不持久化采用状态（version 没有 status 列，采用由 Story.adopted_version_id 派生）
+- [x] confirmed 与 adopted 不混淆（confirm requires adopted_version，adopt 不自动 confirm，confirmed Story 可继续创建新版本）
+- [x] adopted_version 循环 FK 方案明确（Migration 分 5 步 + use_alter=True；ORM __table_args__ 声明同一 FK；Migration 与 ORM metadata 一致）
 - [x] split / merge 保留原 Story（原 Story 不自动 discard）
 - [x] source refs 属于具体版本和字段（UserStorySourceRef → UserStoryVersion + field_name CHECK）
 - [x] 临时 Session 规则明确（project_id=NULL，可生成临时 Story）
@@ -2970,5 +2954,17 @@ git diff -- uv.lock
 - [x] 没有 TODO
 - [x] 没有占位符
 - [x] 没有「适当处理」「类似前面」等模糊语言
+- [x] UserStoryVersion 完全不可变（content/change_source 不执行 UPDATE）
+- [x] adopted_version_id 是唯一持久化采用事实源
+- [x] API is_adopted/is_candidate 为派生字段（由 response mapper 从 story.adopted_version_id 计算）
+- [x] Adopt 不修改 UserStoryVersion（仅更新 UserStory.adopted_version_id + row_version）
+- [x] ORM 声明 adopted_version_id ForeignKey（Migration 与 ORM metadata 一致）
+- [x] wrong-story adopt 被服务层阻断（get_version_for_story + StoryVersionWrongStoryError）
+- [x] 旧 adopted version 不写 superseded（旧版本内容不变）
+- [x] 所有新版本默认不自动 adopt（adopted_version_id 初始 NULL）
+- [x] 任何内容变化都创建新版本（不执行 UPDATE 现有版本）
+- [x] confirmed Story 可以继续产生新的未采用版本
+- [x] 没有 version_status 列、CHECK constraint 或 persisted 采用状态
+- [x] 没有 superseded/mark_adopted/mark_superseded/reject 等版本状态变更操作
 - [x] Task 数量为 6
 - [x] 计划可由不了解项目上下文的工程师执行
