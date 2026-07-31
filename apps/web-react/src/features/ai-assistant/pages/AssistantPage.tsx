@@ -1,15 +1,18 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Result, Button, Tabs, Drawer } from 'antd';
+import { Result, Button, Tabs, Drawer, Segmented, Tooltip, message } from 'antd';
 import { MenuOutlined, MessageOutlined } from '@ant-design/icons';
 import { useSessions, useMessages, useSendTurn } from '../hooks';
 import { useEnsureSession } from '../hooks';
+import { useGenerateStories } from '../story-hooks';
 import { LoadingState } from '@/components/LoadingState';
 import { SessionSidebar } from '../components/SessionSidebar';
 import { ConversationPanel } from '../components/ConversationPanel';
 import { MessageComposer } from '../components/MessageComposer';
 import { StructuredConclusionPanel } from '../components/StructuredConclusionPanel';
 import { ContextSelectionPanel } from '../components/ContextSelectionPanel';
+import { ReadinessIndicator } from '../components/ReadinessIndicator';
+import { GenerationConfirmModal } from '../components/GenerationConfirmModal';
 import styles from './AssistantPage.module.css';
 
 export function AssistantPage() {
@@ -19,10 +22,14 @@ export function AssistantPage() {
     undefined,
   );
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [assistantMode, setAssistantMode] = useState<'chat' | 'stories'>('chat');
+  const [confirmModalOpen, setConfirmModalOpen] = useState(false);
 
   const { data: sessions, isLoading: sessionsLoading } = useSessions(
     projectId ? { projectId } : {},
   );
+
+  const generateMutation = useGenerateStories();
 
   // ── Messages for the active session (disabled when no session) ──
   const { data: messages } = useMessages(selectedSessionId);
@@ -70,6 +77,47 @@ export function AssistantPage() {
     setSelectedSessionId(sessionId);
     setDrawerOpen(false);
   }, []);
+
+  // ── Generation ──
+  const handleGenerate = useCallback(
+    (acknowledgePartial?: boolean) => {
+      if (!selectedSessionId) return;
+      if (acknowledgePartial) {
+        setConfirmModalOpen(true);
+        return;
+      }
+      generateMutation.mutate(
+        { sessionId: selectedSessionId },
+        {
+          onSuccess: () => {
+            message.success('User Stories 生成完成');
+            setAssistantMode('stories');
+          },
+          onError: (e) => {
+            message.error(e instanceof Error ? e.message : '生成失败');
+          },
+        },
+      );
+    },
+    [selectedSessionId, generateMutation],
+  );
+
+  const handleConfirmGenerate = useCallback(() => {
+    if (!selectedSessionId) return;
+    setConfirmModalOpen(false);
+    generateMutation.mutate(
+      { sessionId: selectedSessionId, acknowledgePartial: true },
+      {
+        onSuccess: () => {
+          message.success('User Stories 生成完成');
+          setAssistantMode('stories');
+        },
+        onError: (e) => {
+          message.error(e instanceof Error ? e.message : '生成失败');
+        },
+      },
+    );
+  }, [selectedSessionId, generateMutation]);
 
   // ── Handle message send from empty session (state B) ──
   const handleEmptySessionSend = useCallback(
@@ -184,10 +232,25 @@ export function AssistantPage() {
                   AI 需求助手
                 </div>
                 <div className={styles.headerSubtitle}>
-                  通过对话梳理需求并形成结构化结论
+                  {assistantMode === 'chat'
+                    ? '通过对话梳理需求并形成结构化结论'
+                    : 'User Stories 工作区'}
                 </div>
               </div>
             </div>
+            {hasSession && (
+              <Tooltip title={hasMessages ? undefined : '发送第一条消息后可用'}>
+                <Segmented
+                  options={[
+                    { label: '对话', value: 'chat' },
+                    { label: 'User Stories', value: 'stories' },
+                  ]}
+                  value={assistantMode}
+                  onChange={(v) => setAssistantMode(v as 'chat' | 'stories')}
+                  aria-label="工作模式"
+                />
+              </Tooltip>
+            )}
           </div>
 
           {/* State A: no session selected */}
@@ -211,13 +274,29 @@ export function AssistantPage() {
             )}
 
           {/* State C: session with messages */}
-          {hasSession && hasMessages && (
+          {hasSession && hasMessages && assistantMode === 'chat' && (
             <ConversationPanel sessionId={selectedSessionId!} />
+          )}
+
+          {/* ── User Stories mode ── */}
+          {hasSession && hasMessages && assistantMode === 'stories' && (
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--rp-secondary)', fontSize: 14 }}>
+              <div style={{ textAlign: 'center' }}>
+                <p style={{ fontSize: 16, fontWeight: 500, color: 'var(--rp-title)' }}>User Stories 工作区</p>
+                <p>Story 列表和详情将在 Task 3 中实现</p>
+                {generateMutation.isPending && <p>正在生成…</p>}
+                {generateMutation.isError && (
+                  <p style={{ color: 'var(--rp-error)' }}>
+                    {generateMutation.error instanceof Error ? generateMutation.error.message : '生成失败'}
+                  </p>
+                )}
+              </div>
+            </div>
           )}
         </div>
 
-        {/* Analysis panel — only when there are real messages */}
-        {hasSession && hasMessages && (
+        {/* Analysis panel — only in chat mode with messages */}
+        {hasSession && hasMessages && assistantMode === 'chat' && (
           <div className={styles.analysis}>
             <div
               style={{
@@ -253,10 +332,25 @@ export function AssistantPage() {
                   },
                 ]}
               />
+              <ReadinessIndicator
+                sessionId={selectedSessionId!}
+                onGenerate={handleGenerate}
+                isGenerating={generateMutation.isPending}
+              />
             </div>
           </div>
         )}
       </div>
+      {/* Generation confirm modal */}
+      {selectedSessionId && (
+        <GenerationConfirmModal
+          open={confirmModalOpen}
+          sessionId={selectedSessionId}
+          onConfirm={handleConfirmGenerate}
+          onCancel={() => setConfirmModalOpen(false)}
+          isGenerating={generateMutation.isPending}
+        />
+      )}
     </div>
   );
 }
