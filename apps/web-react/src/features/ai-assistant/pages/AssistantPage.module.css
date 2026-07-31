@@ -2,6 +2,7 @@
   display: flex;
   height: calc(100vh - 60px);
   overflow: hidden;
+  background: var(--rp-page-bg, #f5f5f5);
 }
 
 .sidebar {
@@ -10,7 +11,7 @@
   border-right: 1px solid var(--rp-normal-border);
   display: flex;
   flex-direction: column;
-  background: var(--rp-white, #fff);
+  background: #F7F6FA;
 }
 
 .conversation {
@@ -18,7 +19,15 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  background: var(--rp-page-bg, #f5f5f5);
+  background: var(--rp-white, #fff);
+}
+
+.conversationFull {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--rp-white, #fff);
 }
 
 .analysis {
@@ -37,6 +46,7 @@
   align-items: center;
   justify-content: center;
   min-width: 0;
+  background: var(--rp-white, #fff);
 }
 
 /* 900px - 1200px: narrower analysis panel */

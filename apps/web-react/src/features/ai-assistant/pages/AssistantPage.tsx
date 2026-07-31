@@ -81,7 +81,7 @@ export function AssistantPage() {
       </div>
 
       {/* Conversation workspace */}
-      <div className={styles.conversation}>
+      <div className={selectedSessionId ? styles.conversation : styles.conversationFull}>
         {selectedSessionId ? (
           <ConversationPanel sessionId={selectedSessionId} />
         ) : (
@@ -98,9 +98,9 @@ export function AssistantPage() {
         )}
       </div>
 
-      {/* Analysis workspace */}
-      <div className={styles.analysis}>
-        {selectedSessionId ? (
+      {/* Analysis workspace — only rendered when a session is selected */}
+      {selectedSessionId && (
+        <div className={styles.analysis}>
           <div
             style={{
               display: 'flex',
@@ -136,8 +136,8 @@ export function AssistantPage() {
               ]}
             />
           </div>
-        ) : null}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

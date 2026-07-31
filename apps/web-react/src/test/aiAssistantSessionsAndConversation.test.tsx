@@ -164,4 +164,31 @@ describe('Conversation (Task 3)', () => {
       expect(textarea).toHaveValue('');
     });
   });
+
+  it('analysis panel hidden when no session selected', async () => {
+    render(<AssistantPage />, { wrapper: createTestWrapper() });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
+    });
+    // Analysis tabs should not be in the DOM
+    expect(screen.queryByText('结构化结论')).toBeNull();
+  });
+
+  it('analysis panel appears after selecting a session', async () => {
+    const user = userEvent.setup();
+    render(<AssistantPage />, { wrapper: createTestWrapper() });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
+    });
+    await user.click(screen.getByRole('button', { name: /新建会话/ }));
+    // After selecting, the conversation area should show welcome for empty session
+    // and the analysis panel tab should appear
+    await waitFor(
+      () => {
+        const tabs = screen.getAllByText('结构化结论');
+        expect(tabs.length).toBeGreaterThanOrEqual(1);
+      },
+      { timeout: 3000 },
+    );
+  });
 });

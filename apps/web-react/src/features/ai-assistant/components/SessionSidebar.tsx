@@ -221,7 +221,8 @@ export function SessionSidebar({
   return (
     <div className={styles.sidebar}>
       <div className={styles.header}>
-        <div className={styles.headerTitle}>会话列表</div>
+        <div className={styles.headerTitle}>会话</div>
+        <div className={styles.headerSubtitle}>管理需求分析对话</div>
         <Button
           type="primary"
           icon={<PlusOutlined />}
@@ -273,14 +274,7 @@ export function SessionSidebar({
 
         {archivedSessions.length > 0 && (
           <div className={styles.archivedSection}>
-            <div
-              style={{
-                padding: '8px 16px',
-                fontSize: 12,
-                color: 'var(--rp-secondary)',
-                fontWeight: 500,
-              }}
-            >
+            <div className={styles.archivedSectionLabel}>
               已归档 ({archivedSessions.length})
             </div>
             {archivedSessions.map(renderSessionItem)}
