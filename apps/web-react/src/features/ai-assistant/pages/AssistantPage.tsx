@@ -13,6 +13,7 @@ import { StructuredConclusionPanel } from '../components/StructuredConclusionPan
 import { ContextSelectionPanel } from '../components/ContextSelectionPanel';
 import { ReadinessIndicator } from '../components/ReadinessIndicator';
 import { GenerationConfirmModal } from '../components/GenerationConfirmModal';
+import { StoryWorkspace } from '../components/StoryWorkspace';
 import styles from './AssistantPage.module.css';
 
 export function AssistantPage() {
@@ -280,18 +281,7 @@ export function AssistantPage() {
 
           {/* ── User Stories mode ── */}
           {hasSession && hasMessages && assistantMode === 'stories' && (
-            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--rp-secondary)', fontSize: 14 }}>
-              <div style={{ textAlign: 'center' }}>
-                <p style={{ fontSize: 16, fontWeight: 500, color: 'var(--rp-title)' }}>User Stories 工作区</p>
-                <p>Story 列表和详情将在 Task 3 中实现</p>
-                {generateMutation.isPending && <p>正在生成…</p>}
-                {generateMutation.isError && (
-                  <p style={{ color: 'var(--rp-error)' }}>
-                    {generateMutation.error instanceof Error ? generateMutation.error.message : '生成失败'}
-                  </p>
-                )}
-              </div>
-            </div>
+            <StoryWorkspace sessionId={selectedSessionId!} />
           )}
         </div>
 
