@@ -119,3 +119,40 @@ describe('Mock Story adapter (Task 1)', () => {
     expect(versions.length).toBe(4);
   });
 });
+
+describe('Story component interactions (Task 5)', () => {
+  it('edit with adopt flag creates version and updates', async () => {
+    const { createMockUserStoryAssistantApi } = await import(
+      '@/features/ai-assistant/api/story-mock'
+    );
+    const api = createMockUserStoryAssistantApi('with-stories');
+    const SID = '10000000-0000-4000-a000-000000000001';
+    const stories = await api.listStories(SID);
+    const story = await api.getStory(stories[0].id);
+    const updated = await api.editStory(stories[0].id, {
+      title: 'Changed Title',
+      adoptAfterSave: false,
+    }, story.rowVersion);
+    expect(updated.title).toBe('Changed Title');
+    expect(updated.adoptedVersionId).toBe(story.adoptedVersionId);
+    const versions = await api.listStoryVersions(stories[0].id);
+    expect(versions.length).toBeGreaterThan(3);
+  });
+
+  it('compare versions returns diffs', async () => {
+    const { createMockUserStoryAssistantApi } = await import(
+      '@/features/ai-assistant/api/story-mock'
+    );
+    const api = createMockUserStoryAssistantApi('with-stories');
+    const SID = '10000000-0000-4000-a000-000000000001';
+    const stories = await api.listStories(SID);
+    const versions = await api.listStoryVersions(stories[0].id);
+    const diffs = await api.compareStoryVersions(
+      stories[0].id,
+      versions[0].id,
+      versions[1].id,
+    );
+    expect(diffs.length).toBeGreaterThan(0);
+    expect(diffs.some((d) => d.changeType === 'added')).toBeTruthy();
+  });
+});

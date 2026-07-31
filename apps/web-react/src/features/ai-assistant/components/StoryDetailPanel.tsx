@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Tag, Tabs, Spin, Button, Empty, Space } from 'antd';
-import { CheckOutlined, DeleteOutlined, WarningOutlined } from '@ant-design/icons';
+import { CheckOutlined, DeleteOutlined, WarningOutlined, EditOutlined } from '@ant-design/icons';
 import { useStory, useStoryVersions, useConfirmStory, useDiscardStory, useAdoptStoryVersion } from '../story-hooks';
 import { STORY_LABELS } from '../story-labels';
 import { StoryApiError } from '../api/story-errors';
 import { StorySourceRefs } from './StorySourceRefs';
 import { StoryVersionTimeline } from './StoryVersionTimeline';
+import { StoryEditDrawer } from './StoryEditDrawer';
 import { AssistantStatusBanner } from './AssistantStatusBanner';
 
 interface StoryDetailPanelProps {
@@ -21,6 +22,7 @@ export function StoryDetailPanel({ storyId }: StoryDetailPanelProps) {
 
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState('content');
+  const [editOpen, setEditOpen] = useState(false);
 
   if (storyLoading) {
     return (
@@ -123,7 +125,10 @@ export function StoryDetailPanel({ storyId }: StoryDetailPanelProps) {
             </>
           )}
           {!isDiscarded && (
-            <Space style={{ marginTop: 16 }}>
+            <Space style={{ marginTop: 16 }} wrap>
+              <Button icon={<EditOutlined />} onClick={() => setEditOpen(true)}>
+                编辑并创建新版本
+              </Button>
               {!isConfirmed && hasAdopted && (
                 <Button icon={<CheckOutlined />} onClick={handleConfirm} loading={confirmMutation.isPending}>
                   确认 Story
@@ -183,6 +188,13 @@ export function StoryDetailPanel({ storyId }: StoryDetailPanelProps) {
           items={tabItems}
         />
       </div>
+      <StoryEditDrawer
+        open={editOpen}
+        storyId={storyId}
+        storyTitle={story.title}
+        storyRowVersion={story.rowVersion}
+        onClose={() => setEditOpen(false)}
+      />
     </div>
   );
 }
