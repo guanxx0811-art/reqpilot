@@ -12,6 +12,12 @@ from reqpilot.infrastructure.database.repositories.action_item_repository import
 from reqpilot.infrastructure.database.repositories.analysis_decision_repository import (
     SqlAlchemyAnalysisDecisionRepository,
 )
+from reqpilot.infrastructure.database.repositories.brainstorm_message_repository import (
+    SqlAlchemyBrainstormMessageRepository,
+)
+from reqpilot.infrastructure.database.repositories.brainstorm_session_repository import (
+    SqlAlchemyBrainstormSessionRepository,
+)
 from reqpilot.infrastructure.database.repositories.document_chunk_repository import (
     SqlAlchemyChunkRepository,
 )
@@ -41,6 +47,9 @@ from reqpilot.infrastructure.database.repositories.review_decision_repository im
 )
 from reqpilot.infrastructure.database.repositories.review_run_repository import (
     SqlAlchemyReviewRunRepository,
+)
+from reqpilot.infrastructure.database.repositories.skill_run_repository import (
+    SqlAlchemySkillRunRepository,
 )
 from reqpilot.infrastructure.database.repositories.work_order_edit_lock_repository import (
     SqlAlchemyWorkOrderEditLockRepository,
@@ -84,6 +93,9 @@ class SqlAlchemyUnitOfWork:
             SqlAlchemyWorkOrderReviewSubmissionRepository | None
         ) = None
         self._work_order_edit_locks: SqlAlchemyWorkOrderEditLockRepository | None = None
+        self._brainstorm_sessions: SqlAlchemyBrainstormSessionRepository | None = None
+        self._brainstorm_messages: SqlAlchemyBrainstormMessageRepository | None = None
+        self._skill_runs: SqlAlchemySkillRunRepository | None = None
 
     def __enter__(self) -> SqlAlchemyUnitOfWork:
         self._session = self._session_factory()
@@ -109,6 +121,9 @@ class SqlAlchemyUnitOfWork:
             self._session
         )
         self._work_order_edit_locks = SqlAlchemyWorkOrderEditLockRepository(self._session)
+        self._brainstorm_sessions = SqlAlchemyBrainstormSessionRepository(self._session)
+        self._brainstorm_messages = SqlAlchemyBrainstormMessageRepository(self._session)
+        self._skill_runs = SqlAlchemySkillRunRepository(self._session)
         return self
 
     def __exit__(
@@ -139,6 +154,9 @@ class SqlAlchemyUnitOfWork:
             self._work_order_review_decisions = None
             self._work_order_review_submissions = None
             self._work_order_edit_locks = None
+            self._brainstorm_sessions = None
+            self._brainstorm_messages = None
+            self._skill_runs = None
 
     @property
     def work_orders(self) -> SqlAlchemyWorkOrderRepository:
@@ -224,6 +242,21 @@ class SqlAlchemyUnitOfWork:
     def work_order_edit_locks(self) -> SqlAlchemyWorkOrderEditLockRepository:
         assert self._work_order_edit_locks is not None
         return self._work_order_edit_locks
+
+    @property
+    def brainstorm_sessions(self) -> SqlAlchemyBrainstormSessionRepository:
+        assert self._brainstorm_sessions is not None
+        return self._brainstorm_sessions
+
+    @property
+    def brainstorm_messages(self) -> SqlAlchemyBrainstormMessageRepository:
+        assert self._brainstorm_messages is not None
+        return self._brainstorm_messages
+
+    @property
+    def skill_runs(self) -> SqlAlchemySkillRunRepository:
+        assert self._skill_runs is not None
+        return self._skill_runs
 
     def commit(self) -> None:
         assert self._session is not None
