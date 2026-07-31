@@ -9,6 +9,7 @@ from json import dumps
 from uuid import UUID, uuid4
 
 from reqpilot.ai.skills.brainstorm_schemas import (
+    BrainstormContextRef,
     ConclusionSummary,
     ProjectBasicInfo,
     RecentMessageSummary,
@@ -143,15 +144,19 @@ class BrainstormTurnService:
             recent_message_history=recent_history,
             current_conclusions=current_conclusions,
             default_context_refs=[
-                {
-                    "resource_type": sel.resource_type.value,
-                    "resource_id": sel.resource_id,
-                    "resource_version_id": sel.resource_version_id,
-                    "display_label": sel.display_label,
-                }
+                BrainstormContextRef(
+                    resource_type=sel.resource_type.value,
+                    resource_id=sel.resource_id,
+                    resource_version_id=sel.resource_version_id,
+                    display_label=sel.display_label,
+                )
                 for sel in (list(default_ctx) if default_ctx else [])
-            ],  # type: ignore[arg-type]
-            turn_context_additions=effective_additions,  # type: ignore[arg-type]
+            ],
+            turn_context_additions=[
+                BrainstormContextRef.model_validate(add) for add in effective_additions
+            ]
+            if effective_additions
+            else [],
             turn_context_exclusions=excluded_ids,
             project_basic_info=project_info,
             selected_document_excerpts=doc_excerpts,
@@ -321,6 +326,7 @@ class BrainstormTurnService:
 
         # 执行
         now = datetime.now(UTC)
+        exec_error: str | None = None
         exec_request = SkillExecutionRequest(
             skill_name="requirement_brainstorm",
             skill_version="1.0.0",
@@ -511,16 +517,16 @@ class BrainstormTurnService:
                 ):
                     if action.target_item_id is None:
                         continue
-                    item = uow.conclusion_items.get_by_id(action.target_item_id)
-                    if item is None:
+                    existing = uow.conclusion_items.get_by_id(action.target_item_id)
+                    if existing is None:
                         continue
-                    if can_ai_overwrite(item.status):
-                        new_rev_num = item.current_revision_number + 1
+                    if can_ai_overwrite(existing.status):
+                        new_rev_num = existing.current_revision_number + 1
                         rev = StructuredConclusionRevision(
-                            item_id=item.id,
+                            item_id=existing.id,
                             revision_number=new_rev_num,
-                            content_snapshot=action.content or item.content,
-                            status_snapshot=item.status,
+                            content_snapshot=action.content or existing.content,
+                            status_snapshot=existing.status,
                             change_source=ChangeSource.AI_EXTRACTION,
                             proposed_by="ai",
                             change_reason=action.reason,
@@ -528,26 +534,28 @@ class BrainstormTurnService:
                         )
                         uow.conclusion_revisions.create(rev)
                         if action.content:
-                            item.content = action.content
-                        item.current_revision_number = new_rev_num
+                            existing.content = action.content
+                        existing.current_revision_number = new_rev_num
                         if action.action == ConclusionDeltaAction.MARK_CLARIFICATION:
-                            item.status = ConclusionItemStatus.NEEDS_CLARIFICATION
-                        uow.conclusion_items.update(item, expected_row_version=item.row_version)
+                            existing.status = ConclusionItemStatus.NEEDS_CLARIFICATION
+                        uow.conclusion_items.update(
+                            existing, expected_row_version=existing.row_version
+                        )
                         updates.append(
                             {
-                                "item_id": str(item.id),
-                                "category": item.category.value,
+                                "item_id": str(existing.id),
+                                "category": existing.category.value,
                                 "action": action.action.value,
-                                "status": item.status.value,
+                                "status": existing.status.value,
                             }
                         )
                     else:
-                        new_rev_num = item.current_revision_number + 1
+                        new_rev_num = existing.current_revision_number + 1
                         rev = StructuredConclusionRevision(
-                            item_id=item.id,
+                            item_id=existing.id,
                             revision_number=new_rev_num,
-                            content_snapshot=action.content or item.content,
-                            status_snapshot=item.status,
+                            content_snapshot=action.content or existing.content,
+                            status_snapshot=existing.status,
                             change_source=ChangeSource.AI_EXTRACTION,
                             proposed_by="ai",
                             change_reason=action.reason,
@@ -556,8 +564,8 @@ class BrainstormTurnService:
                         uow.conclusion_revisions.create(rev)
                         updates.append(
                             {
-                                "item_id": str(item.id),
-                                "category": item.category.value,
+                                "item_id": str(existing.id),
+                                "category": existing.category.value,
                                 "action": "proposal",
                                 "revision_number": new_rev_num,
                             }

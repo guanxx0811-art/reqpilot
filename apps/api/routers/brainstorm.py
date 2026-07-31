@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -36,7 +36,11 @@ from reqpilot.application.services.brainstorm_session_service import (
     BrainstormSessionService,
 )
 from reqpilot.application.services.skill_run_service import SkillRunService
-from reqpilot.domain.brainstorm.entity import BrainstormSession, SkillRun
+from reqpilot.domain.brainstorm.entity import (
+    BrainstormMessage,
+    BrainstormSession,
+    SkillRun,
+)
 from reqpilot.domain.enums import BrainstormMessageRole
 from reqpilot.domain.errors import (
     NotFoundError,
@@ -425,9 +429,10 @@ def execute_brainstorm_turn(
     except StructuredOutputInvalidError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
-    user_msg = result["user_message"]
-    assistant_msg = result["assistant_message"]
-    skill_run = result["skill_run"]
+    user_msg = cast(BrainstormMessage, result["user_message"])
+    assistant_msg = cast("BrainstormMessage | None", result["assistant_message"])
+    skill_run = cast(SkillRun, result["skill_run"])
+    assert user_msg.created_at is not None
     return BrainstormTurnResponse(
         user_message=BrainstormMessageRead(
             id=user_msg.id,
@@ -438,19 +443,7 @@ def execute_brainstorm_turn(
             request_id=user_msg.request_id,
             created_at=user_msg.created_at,
         ),
-        assistant_message=(
-            BrainstormMessageRead(
-                id=assistant_msg.id,
-                session_id=assistant_msg.session_id,
-                role=assistant_msg.role.value,
-                content=assistant_msg.content,
-                sequence=assistant_msg.sequence,
-                request_id=assistant_msg.request_id,
-                created_at=assistant_msg.created_at,
-            )
-            if assistant_msg is not None
-            else None
-        ),
+        assistant_message=(_build_assistant_msg_read(assistant_msg)),
         skill_run=_run_to_read(skill_run),
         structured_update_status=str(result["structured_update_status"]),
         conclusion_updates=(
@@ -515,7 +508,8 @@ def retry_structured_extraction(
     except StructuredOutputInvalidError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
-    skill_run = result["skill_run"]
+    skill_run = cast(SkillRun, result["skill_run"])
+    assert skill_run.created_at is not None
     return BrainstormTurnResponse(
         user_message=BrainstormMessageRead(
             id=skill_run.id,
@@ -548,29 +542,11 @@ def list_conclusions(
     session_id: UUID,
     uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
 ) -> list[ConclusionItemRead]:
-    from apps.api.schemas.brainstorm import ConclusionItemRead
     from reqpilot.application.services.conclusion_service import ConclusionService
 
     svc = ConclusionService(uow_factory)
     items = svc.list_items(session_id)
-    return [
-        ConclusionItemRead(
-            id=it.id,
-            session_id=it.session_id,
-            category=it.category.value,
-            content=it.content,
-            status=it.status.value,
-            source_refs=[r.model_dump() for r in it.source_refs],
-            assumptions_marker=it.assumptions_marker,
-            current_revision_number=it.current_revision_number,
-            row_version=it.row_version,
-            sort_order=it.sort_order,
-            created_at=it.created_at,
-            updated_at=it.updated_at,
-            discarded_at=it.discarded_at,
-        )
-        for it in items
-    ]
+    return [_item_to_read(it) for it in items]
 
 
 @router.get(
@@ -581,10 +557,6 @@ def get_conclusion(
     session_id: UUID, item_id: UUID, uow_factory: Annotated[Any, Depends(get_uow_factory)] = None
 ) -> ConclusionItemRead:
     from reqpilot.application.services.conclusion_service import ConclusionService
-
-    svc = ConclusionService(uow_factory)
-    from apps.api.schemas.brainstorm import ConclusionItemRead
-    from reqpilot.application.services.conclusion_service import ConclusionService
     from reqpilot.domain.errors import ConclusionNotFoundError
 
     svc = ConclusionService(uow_factory)
@@ -592,21 +564,7 @@ def get_conclusion(
         it = svc.get_item(item_id)
     except ConclusionNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
-    return ConclusionItemRead(
-        id=it.id,
-        session_id=it.session_id,
-        category=it.category.value,
-        content=it.content,
-        status=it.status.value,
-        source_refs=[r.model_dump() for r in it.source_refs],
-        assumptions_marker=it.assumptions_marker,
-        current_revision_number=it.current_revision_number,
-        row_version=it.row_version,
-        sort_order=it.sort_order,
-        created_at=it.created_at,
-        updated_at=it.updated_at,
-        discarded_at=it.discarded_at,
-    )
+    return _item_to_read(it)
 
 
 @router.get(
@@ -619,30 +577,8 @@ def list_revisions(
     from reqpilot.application.services.conclusion_service import ConclusionService
 
     svc = ConclusionService(uow_factory)
-    from apps.api.schemas.brainstorm import ConclusionRevisionRead
-    from reqpilot.application.services.conclusion_service import ConclusionService
-
-    svc = ConclusionService(uow_factory)
     revisions = svc.get_revisions(item_id)
-    return [
-        ConclusionRevisionRead(
-            id=r.id,
-            item_id=r.item_id,
-            revision_number=r.revision_number,
-            previous_revision_id=r.previous_revision_id,
-            content_snapshot=r.content_snapshot,
-            status_snapshot=r.status_snapshot.value,
-            source_refs_snapshot=[ref.model_dump() for ref in r.source_refs_snapshot],
-            change_source=r.change_source.value,
-            change_reason=r.change_reason,
-            resolution_status=r.resolution_status.value,
-            proposed_by=r.proposed_by,
-            created_at=r.created_at,
-            adopted_at=r.adopted_at,
-            rejected_at=r.rejected_at,
-        )
-        for r in revisions
-    ]
+    return [_revision_to_read(r) for r in revisions]
 
 
 @router.post(
@@ -974,10 +910,17 @@ def _run_to_read(run: SkillRun) -> SkillRunRead:
 
 
 def _item_to_read(
-    it: Any,
-) -> Any:
-    from apps.api.schemas.brainstorm import ConclusionItemRead
+    it: object,
+) -> ConclusionItemRead:
 
+    from apps.api.schemas.brainstorm import ConclusionItemRead
+    from reqpilot.domain.brainstorm.conclusion_entity import (
+        StructuredConclusionItem,
+    )
+
+    assert isinstance(it, StructuredConclusionItem)
+    assert it.created_at is not None
+    assert it.updated_at is not None
     return ConclusionItemRead(
         id=it.id,
         session_id=it.session_id,
@@ -996,10 +939,15 @@ def _item_to_read(
 
 
 def _revision_to_read(
-    r: Any,
-) -> Any:
+    r: object,
+) -> ConclusionRevisionRead:
     from apps.api.schemas.brainstorm import ConclusionRevisionRead
+    from reqpilot.domain.brainstorm.conclusion_entity import (
+        StructuredConclusionRevision,
+    )
 
+    assert isinstance(r, StructuredConclusionRevision)
+    assert r.created_at is not None
     return ConclusionRevisionRead(
         id=r.id,
         item_id=r.item_id,
@@ -1015,6 +963,22 @@ def _revision_to_read(
         created_at=r.created_at,
         adopted_at=r.adopted_at,
         rejected_at=r.rejected_at,
+    )
+
+
+def _build_assistant_msg_read(am: object) -> BrainstormMessageRead | None:
+    if am is None:
+        return None
+    msg = cast(BrainstormMessage, am)
+    assert msg.created_at is not None
+    return BrainstormMessageRead(
+        id=msg.id,
+        session_id=msg.session_id,
+        role=msg.role.value,
+        content=msg.content,
+        sequence=msg.sequence,
+        request_id=msg.request_id,
+        created_at=msg.created_at,
     )
 
 

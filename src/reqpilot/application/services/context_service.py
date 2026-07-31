@@ -227,8 +227,8 @@ class ContextService:
             if req is None:
                 raise ContextResourceNotFoundError(f"Requirement {resource_id} 不存在")
             if resource_version_id is not None:
-                versions = uow.requirements.list_versions(project_id, resource_id)
-                if not any(v.id == resource_version_id for v in versions):
+                req_versions = uow.requirements.list_versions(project_id, resource_id)
+                if not any(v.id == resource_version_id for v in req_versions):
                     raise ContextResourceNotFoundError(
                         f"RequirementVersion {resource_version_id} 不存在"
                     )

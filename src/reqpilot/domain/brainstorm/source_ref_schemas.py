@@ -62,5 +62,5 @@ def validate_source_refs(raw: list[dict[str, object]]) -> list[SourceRef]:
     """
     from pydantic import TypeAdapter
 
-    adapter: TypeAdapter[list[SourceRef]] = TypeAdapter(list[SourceRef])  # type: ignore[valid-type]
+    adapter: TypeAdapter[list[SourceRef]] = TypeAdapter(list[SourceRef])
     return adapter.validate_python(raw)
