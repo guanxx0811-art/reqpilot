@@ -367,3 +367,70 @@ class StoryExportXlsxContentTooLongError(BrainstormError):
 
 class StoryExportRenderFailedError(BrainstormError):
     """Renderer 内部错误。"""
+
+
+# Phase 10B1-E：WorkOrder 分组与快照错误
+
+
+class WorkOrderGroupingNoStoriesError(BrainstormError):
+    """没有符合分组条件的 Story。"""
+
+
+class WorkOrderGroupingStoryNotFoundError(BrainstormError):
+    """Story 不存在或不属于当前 Session。"""
+
+
+class WorkOrderGroupingSessionMismatchError(BrainstormError):
+    """Story 的 session_id 与请求 session_id 不匹配。"""
+
+
+class WorkOrderGroupingProjectMismatchError(BrainstormError):
+    """Story 项目归属不一致。"""
+
+
+class WorkOrderGroupingStoryNotConfirmedError(BrainstormError):
+    """Story status != confirmed。"""
+
+
+class WorkOrderGroupingAdoptedVersionRequiredError(BrainstormError):
+    """Story 无 adopted version。"""
+
+
+class WorkOrderGroupingStoryDiscardedError(BrainstormError):
+    """Story 已废弃。"""
+
+
+class WorkOrderGroupingDuplicateStoryError(BrainstormError):
+    """同一 Story 在请求中出现多次。"""
+
+
+class WorkOrderGroupingMissingStoryError(BrainstormError):
+    """Preview 中的 Story 未在 Confirm 中出现。"""
+
+
+class WorkOrderGroupingEmptyGroupError(BrainstormError):
+    """Group 中没有 Story。"""
+
+
+class WorkOrderGroupingStaleError(BrainstormError):
+    """Source fingerprint 不匹配，数据已变化。"""
+
+
+class WorkOrderGroupingTemporarySessionError(BrainstormError):
+    """临时会话不可创建 WorkOrder。"""
+
+
+class WorkOrderGroupingRequestConflictError(BrainstormError):
+    """相同 request_id 不同 payload。"""
+
+
+class WorkOrderGroupingAlreadyCreatedError(BrainstormError):
+    """Story 已有关联初始 WorkOrder。"""
+
+
+class WorkOrderSnapshotNotFoundError(BrainstormError):
+    """Snapshot 不存在。"""
+
+
+class ProjectAccessDeniedError(BrainstormError):
+    """无权访问该项目。"""
