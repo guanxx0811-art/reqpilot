@@ -14,6 +14,7 @@ from apps.api.routers import (
     requirements,
     retrieval,
     reviews,
+    user_stories,
     work_orders,
 )
 
@@ -34,6 +35,7 @@ app.include_router(work_orders.router)
 app.include_router(requirements.router)
 app.include_router(evaluations.router)
 app.include_router(brainstorm.router)
+app.include_router(user_stories.router)
 
 # Error handlers（B6 retrieval 相关）
 register_retrieval_error_handlers(app)

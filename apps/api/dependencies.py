@@ -648,3 +648,94 @@ def get_brainstorm_turn_service() -> Any:
     executor = SkillExecutor(registry, gateway)
     context_service = ContextService(uow_factory)
     return BrainstormTurnService(uow_factory, executor, context_service)
+
+
+# ── Phase 10B1-C：User Story Services ──
+
+
+def get_story_generation_service(
+    uow_factory: Annotated[Any, Depends(get_uow_factory)],
+) -> Any:
+    """构造 StoryGenerationService——10B1-C 生成准备度和 batch 生成。"""
+    from reqpilot.ai.skills.executor import SkillExecutor
+    from reqpilot.ai.skills.registry import create_default_registry
+    from reqpilot.ai.skills.story_generation_schemas import (
+        StoryCandidate,
+        StoryGenerationOutput,
+    )
+    from reqpilot.application.services.story_generation_service import (
+        StoryGenerationService,
+    )
+    from tests.fakes.model_gateway import FakeModelGateway
+
+    registry = create_default_registry()
+    fake_output = StoryGenerationOutput(
+        batch_summary="fake batch",
+        stories=[
+            StoryCandidate(
+                title="Fake Story",
+                user_role="测试用户",
+                goal="测试目标",
+                business_value="测试价值",
+                description="测试描述",
+                acceptance_criteria=["验收标准 1"],
+            )
+        ],
+        assumptions=[],
+        warnings=[],
+        model_provider="fake",
+        model_name="stub",
+    )
+    gateway = FakeModelGateway(result=fake_output)
+    executor = SkillExecutor(registry, gateway)
+    return StoryGenerationService(uow_factory, executor)
+
+
+def get_story_refinement_service(
+    uow_factory: Annotated[Any, Depends(get_uow_factory)],
+) -> Any:
+    """构造 StoryRefinementService——10B1-C AI 调整、人工编辑、版本比较。"""
+    from reqpilot.ai.skills.executor import SkillExecutor
+    from reqpilot.ai.skills.registry import create_default_registry
+    from reqpilot.ai.skills.story_refinement_schemas import (
+        RefinementResult,
+        StoryRefinementOutput,
+    )
+    from reqpilot.application.services.skill_run_service import SkillRunService
+    from reqpilot.application.services.story_refinement_service import (
+        StoryRefinementService,
+    )
+    from tests.fakes.model_gateway import FakeModelGateway
+
+    registry = create_default_registry()
+    fake_output = StoryRefinementOutput(
+        new_candidate_version=RefinementResult(
+            title="Fake Refined",
+            user_role="测试用户",
+            goal="测试目标",
+            business_value="测试价值",
+            description="调整后描述",
+            acceptance_criteria=["验收标准 1"],
+            change_summary="fake refinement",
+        ),
+        change_summary="fake refinement",
+        assumptions=[],
+        warnings=[],
+        model_provider="fake",
+        model_name="stub",
+    )
+    gateway = FakeModelGateway(result=fake_output)
+    executor = SkillExecutor(registry, gateway)
+    skill_run_service = SkillRunService(uow_factory, executor)
+    return StoryRefinementService(uow_factory, executor, skill_run_service)
+
+
+def get_story_lifecycle_service(
+    uow_factory: Annotated[Any, Depends(get_uow_factory)],
+) -> Any:
+    """构造 StoryLifecycleService——10B1-C adopt、confirm、discard。"""
+    from reqpilot.application.services.story_lifecycle_service import (
+        StoryLifecycleService,
+    )
+
+    return StoryLifecycleService(uow_factory)
