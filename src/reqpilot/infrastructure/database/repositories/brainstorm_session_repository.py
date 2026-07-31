@@ -48,6 +48,14 @@ class SqlAlchemyBrainstormSessionRepository:
         record = self._session.execute(stmt).scalar_one_or_none()
         return _session_to_entity(record) if record else None
 
+    def get_by_id_any(self, session_id: UUID) -> BrainstormSession | None:
+        """按 ID 查询会话，不做 project_id 过滤。仅供内部 service 使用。"""
+        stmt = select(BrainstormSessionRecord).where(
+            BrainstormSessionRecord.id == session_id,
+        )
+        record = self._session.execute(stmt).scalar_one_or_none()
+        return _session_to_entity(record) if record else None
+
     def list_all(
         self, *, project_id: UUID | None = None
     ) -> Sequence[BrainstormSession]:
