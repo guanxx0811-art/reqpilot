@@ -18,6 +18,12 @@ from reqpilot.infrastructure.database.repositories.brainstorm_message_repository
 from reqpilot.infrastructure.database.repositories.brainstorm_session_repository import (
     SqlAlchemyBrainstormSessionRepository,
 )
+from reqpilot.infrastructure.database.repositories.conclusion_item_repository import (
+    SqlAlchemyConclusionItemRepository,
+)
+from reqpilot.infrastructure.database.repositories.conclusion_revision_repository import (
+    SqlAlchemyConclusionRevisionRepository,
+)
 from reqpilot.infrastructure.database.repositories.document_chunk_repository import (
     SqlAlchemyChunkRepository,
 )
@@ -47,6 +53,9 @@ from reqpilot.infrastructure.database.repositories.review_decision_repository im
 )
 from reqpilot.infrastructure.database.repositories.review_run_repository import (
     SqlAlchemyReviewRunRepository,
+)
+from reqpilot.infrastructure.database.repositories.session_context_selection_repository import (
+    SqlAlchemySessionContextSelectionRepository,
 )
 from reqpilot.infrastructure.database.repositories.skill_run_repository import (
     SqlAlchemySkillRunRepository,
@@ -96,6 +105,9 @@ class SqlAlchemyUnitOfWork:
         self._brainstorm_sessions: SqlAlchemyBrainstormSessionRepository | None = None
         self._brainstorm_messages: SqlAlchemyBrainstormMessageRepository | None = None
         self._skill_runs: SqlAlchemySkillRunRepository | None = None
+        self._conclusion_items: SqlAlchemyConclusionItemRepository | None = None
+        self._conclusion_revisions: SqlAlchemyConclusionRevisionRepository | None = None
+        self._session_context_selections: SqlAlchemySessionContextSelectionRepository | None = None
 
     def __enter__(self) -> SqlAlchemyUnitOfWork:
         self._session = self._session_factory()
@@ -124,6 +136,9 @@ class SqlAlchemyUnitOfWork:
         self._brainstorm_sessions = SqlAlchemyBrainstormSessionRepository(self._session)
         self._brainstorm_messages = SqlAlchemyBrainstormMessageRepository(self._session)
         self._skill_runs = SqlAlchemySkillRunRepository(self._session)
+        self._conclusion_items = SqlAlchemyConclusionItemRepository(self._session)
+        self._conclusion_revisions = SqlAlchemyConclusionRevisionRepository(self._session)
+        self._session_context_selections = SqlAlchemySessionContextSelectionRepository(self._session)
         return self
 
     def __exit__(
@@ -157,6 +172,9 @@ class SqlAlchemyUnitOfWork:
             self._brainstorm_sessions = None
             self._brainstorm_messages = None
             self._skill_runs = None
+            self._conclusion_items = None
+            self._conclusion_revisions = None
+            self._session_context_selections = None
 
     @property
     def work_orders(self) -> SqlAlchemyWorkOrderRepository:
@@ -257,6 +275,21 @@ class SqlAlchemyUnitOfWork:
     def skill_runs(self) -> SqlAlchemySkillRunRepository:
         assert self._skill_runs is not None
         return self._skill_runs
+
+    @property
+    def conclusion_items(self) -> SqlAlchemyConclusionItemRepository:
+        assert self._conclusion_items is not None
+        return self._conclusion_items
+
+    @property
+    def conclusion_revisions(self) -> SqlAlchemyConclusionRevisionRepository:
+        assert self._conclusion_revisions is not None
+        return self._conclusion_revisions
+
+    @property
+    def session_context_selections(self) -> SqlAlchemySessionContextSelectionRepository:
+        assert self._session_context_selections is not None
+        return self._session_context_selections
 
     def commit(self) -> None:
         assert self._session is not None
