@@ -19,8 +19,18 @@ from apps.api.schemas.brainstorm import (
     BrainstormSessionCreate,
     BrainstormSessionRead,
     BrainstormSessionUpdate,
+    BrainstormTurnRequest,
+    BrainstormTurnResponse,
+    ConclusionConfirmRequest,
+    ConclusionEditRequest,
+    ConclusionItemRead,
+    ConclusionResolveClarificationRequest,
+    ConclusionRevisionRead,
+    ContextAddRequest,
+    ContextSelectionRead,
     SkillRunRead,
     SkillRunStart,
+    StructuredRetryRequest,
 )
 from reqpilot.application.services.brainstorm_session_service import (
     BrainstormSessionService,
@@ -317,6 +327,614 @@ def cancel_skill_run(
     return _run_to_read(run)
 
 
+# ── Phase 10B1-B：Brainstorm Turn、结构化结论、上下文 ──
+
+
+@router.post(
+    "/sessions/{session_id}/brainstorm-turn",
+    response_model=BrainstormTurnResponse,
+    status_code=201,
+)
+def execute_brainstorm_turn(
+    session_id: UUID,
+    body: "BrainstormTurnRequest",
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
+) -> "BrainstormTurnResponse":
+    from apps.api.dependencies import get_context_service as _ctx
+    from apps.api.schemas.brainstorm import BrainstormTurnResponse as BTR
+    from reqpilot.ai.skills.brainstorm_schemas import (
+        ConclusionDeltaItem,
+        RequirementBrainstormOutput,
+        StructuredDelta,
+    )
+    from reqpilot.ai.skills.executor import SkillExecutor
+    from reqpilot.ai.skills.registry import create_default_registry
+    from reqpilot.application.services.brainstorm_turn_service import (
+        BrainstormTurnService,
+    )
+    from reqpilot.domain.enums import ConclusionCategory, ConclusionDeltaAction, ConclusionItemStatus
+    from tests.fakes.model_gateway import FakeModelGateway
+
+    registry = create_default_registry()
+    fake_output = RequirementBrainstormOutput(
+        assistant_reply="这是一个 fake 回复，用于测试头脑风暴 turn 编排。",
+        structured_delta=StructuredDelta(
+            actions=[
+                ConclusionDeltaItem(
+                    action=ConclusionDeltaAction.ADD,
+                    category=ConclusionCategory.USER_ROLE,
+                    content="测试用户角色",
+                    status=ConclusionItemStatus.AI_SUGGESTED,
+                ),
+                ConclusionDeltaItem(
+                    action=ConclusionDeltaAction.ADD,
+                    category=ConclusionCategory.USER_GOAL,
+                    content="测试用户目标",
+                    status=ConclusionItemStatus.AI_SUGGESTED,
+                ),
+            ],
+            source_refs=[],
+            assumptions=[],
+            readiness="partial",
+        ),
+        readiness="partial",
+        assumptions=[],
+        warnings=[],
+        model_provider="fake",
+        model_name="stub",
+    )
+    gateway = FakeModelGateway(result=fake_output)
+    executor = SkillExecutor(registry, gateway)
+    context_service = _ctx(uow_factory)
+    svc = BrainstormTurnService(uow_factory, executor, context_service)
+    from reqpilot.domain.errors import (
+        SessionNotFoundError,
+        SessionArchivedError,
+        TemporarySessionContextForbiddenError,
+        SkillRunAlreadyActiveError,
+        StaleSkillResultError,
+        StructuredOutputInvalidError,
+    )
+
+    try:
+        result = svc.execute_turn(
+            session_id=session_id,
+            user_content=body.content,
+            request_id=body.request_id,
+            generation_intent_id=body.generation_intent_id,
+            turn_context_additions=body.turn_context_additions if body.turn_context_additions else None,
+            turn_context_exclusions=body.turn_context_exclusions if body.turn_context_exclusions else None,
+        )
+    except SessionNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except SessionArchivedError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except TemporarySessionContextForbiddenError as e:
+        raise HTTPException(status_code=403, detail=str(e)) from e
+    except SkillRunAlreadyActiveError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except StaleSkillResultError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except StructuredOutputInvalidError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+    user_msg = result["user_message"]
+    assistant_msg = result["assistant_message"]
+    skill_run = result["skill_run"]
+    return BrainstormTurnResponse(
+        user_message=BrainstormMessageRead(
+            id=user_msg.id,
+            session_id=user_msg.session_id,
+            role=user_msg.role.value,
+            content=user_msg.content,
+            sequence=user_msg.sequence,
+            request_id=user_msg.request_id,
+            created_at=user_msg.created_at,
+        ),
+        assistant_message=(
+            BrainstormMessageRead(
+                id=assistant_msg.id,
+                session_id=assistant_msg.session_id,
+                role=assistant_msg.role.value,
+                content=assistant_msg.content,
+                sequence=assistant_msg.sequence,
+                request_id=assistant_msg.request_id,
+                created_at=assistant_msg.created_at,
+            )
+            if assistant_msg is not None
+            else None
+        ),
+        skill_run=_run_to_read(skill_run),
+        structured_update_status=str(result["structured_update_status"]),
+        conclusion_updates=(
+            list(result["conclusion_updates"])
+            if isinstance(result["conclusion_updates"], list)
+            else []
+        ),
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/skill-runs/{run_id}/retry-structured",
+    response_model=BrainstormTurnResponse,
+)
+def retry_structured_extraction(
+    session_id: UUID,
+    run_id: UUID,
+    body: "StructuredRetryRequest",
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
+) -> "BrainstormTurnResponse":
+    from apps.api.dependencies import get_context_service as _ctx
+    from reqpilot.ai.skills.brainstorm_schemas import (
+        RequirementBrainstormOutput,
+        StructuredDelta,
+    )
+    from reqpilot.ai.skills.executor import SkillExecutor
+    from reqpilot.ai.skills.registry import create_default_registry
+    from reqpilot.application.services.brainstorm_turn_service import (
+        BrainstormTurnService,
+    )
+    from tests.fakes.model_gateway import FakeModelGateway
+
+    registry = create_default_registry()
+    fake_output = RequirementBrainstormOutput(
+        assistant_reply="fake retry reply",
+        structured_delta=StructuredDelta(actions=[], source_refs=[], assumptions=[]),
+    )
+    gateway = FakeModelGateway(result=fake_output)
+    executor = SkillExecutor(registry, gateway)
+    context_service = _ctx(uow_factory)
+    svc = BrainstormTurnService(uow_factory, executor, context_service)
+    from reqpilot.domain.errors import (
+        SkillRunNotFoundError,
+        StructuredRetryNotAllowedError,
+        StaleSkillResultError,
+        StructuredOutputInvalidError,
+    )
+
+    try:
+        result = svc.retry_structured_extraction(
+            session_id=session_id,
+            original_run_id=run_id,
+            request_id=body.request_id,
+            generation_intent_id=body.generation_intent_id,
+        )
+    except SkillRunNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except StructuredRetryNotAllowedError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except StaleSkillResultError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except StructuredOutputInvalidError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+    skill_run = result["skill_run"]
+    return BrainstormTurnResponse(
+        user_message=BrainstormMessageRead(
+            id=skill_run.id,
+            session_id=skill_run.session_id,
+            role="user",
+            content="(retry)",
+            sequence=0,
+            request_id=skill_run.request_id,
+            created_at=skill_run.created_at,
+        ),
+        assistant_message=None,
+        skill_run=_run_to_read(skill_run),
+        structured_update_status=str(result["structured_update_status"]),
+        conclusion_updates=(
+            list(result["conclusion_updates"])
+            if isinstance(result["conclusion_updates"], list)
+            else []
+        ),
+    )
+
+
+# ── Structured Conclusions ──
+
+
+@router.get(
+    "/sessions/{session_id}/conclusions",
+    response_model=list[ConclusionItemRead],
+)
+def list_conclusions(
+    session_id: UUID,
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
+) -> list["ConclusionItemRead"]:
+    from apps.api.schemas.brainstorm import ConclusionItemRead
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    svc = ConclusionService(uow_factory)
+    items = svc.list_items(session_id)
+    return [
+        ConclusionItemRead(
+            id=it.id,
+            session_id=it.session_id,
+            category=it.category.value,
+            content=it.content,
+            status=it.status.value,
+            source_refs=[r.model_dump() for r in it.source_refs],
+            assumptions_marker=it.assumptions_marker,
+            current_revision_number=it.current_revision_number,
+            row_version=it.row_version,
+            sort_order=it.sort_order,
+            created_at=it.created_at,
+            updated_at=it.updated_at,
+            discarded_at=it.discarded_at,
+        )
+        for it in items
+    ]
+
+
+@router.get(
+    "/sessions/{session_id}/conclusions/{item_id}",
+    response_model=ConclusionItemRead,
+)
+def get_conclusion(session_id: UUID, item_id: UUID, uow_factory: Annotated[Any, Depends(get_uow_factory)] = None) -> "ConclusionItemRead":
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    svc = ConclusionService(uow_factory)
+    from apps.api.schemas.brainstorm import ConclusionItemRead
+    from reqpilot.domain.errors import ConclusionNotFoundError
+
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    svc = ConclusionService(uow_factory)
+    try:
+        it = svc.get_item(item_id)
+    except ConclusionNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    return ConclusionItemRead(
+        id=it.id,
+        session_id=it.session_id,
+        category=it.category.value,
+        content=it.content,
+        status=it.status.value,
+        source_refs=[r.model_dump() for r in it.source_refs],
+        assumptions_marker=it.assumptions_marker,
+        current_revision_number=it.current_revision_number,
+        row_version=it.row_version,
+        sort_order=it.sort_order,
+        created_at=it.created_at,
+        updated_at=it.updated_at,
+        discarded_at=it.discarded_at,
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/conclusions/{item_id}/revisions",
+    response_model=list[ConclusionRevisionRead],
+)
+def list_revisions(session_id: UUID, item_id: UUID, uow_factory: Annotated[Any, Depends(get_uow_factory)] = None) -> list["ConclusionRevisionRead"]:
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    svc = ConclusionService(uow_factory)
+    from apps.api.schemas.brainstorm import ConclusionRevisionRead
+
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    svc = ConclusionService(uow_factory)
+    revisions = svc.get_revisions(item_id)
+    return [
+        ConclusionRevisionRead(
+            id=r.id,
+            item_id=r.item_id,
+            revision_number=r.revision_number,
+            previous_revision_id=r.previous_revision_id,
+            content_snapshot=r.content_snapshot,
+            status_snapshot=r.status_snapshot.value,
+            source_refs_snapshot=[ref.model_dump() for ref in r.source_refs_snapshot],
+            change_source=r.change_source.value,
+            change_reason=r.change_reason,
+            resolution_status=r.resolution_status.value,
+            proposed_by=r.proposed_by,
+            created_at=r.created_at,
+            adopted_at=r.adopted_at,
+            rejected_at=r.rejected_at,
+        )
+        for r in revisions
+    ]
+
+
+@router.post(
+    "/sessions/{session_id}/conclusions/{item_id}/confirm",
+    response_model=ConclusionItemRead,
+)
+def confirm_conclusion(
+    session_id: UUID, item_id: UUID, body: "ConclusionConfirmRequest",
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
+) -> "ConclusionItemRead":
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    svc = ConclusionService(uow_factory)
+    from apps.api.schemas.brainstorm import ConclusionConfirmRequest, ConclusionItemRead
+    from reqpilot.domain.errors import ConclusionNotFoundError, ConclusionRowVersionConflictError
+
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    svc = ConclusionService(uow_factory)
+    try:
+        it = svc.confirm_item(item_id, expected_row_version=body.expected_row_version)
+    except ConclusionNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConclusionRowVersionConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    return _item_to_read(it)
+
+
+@router.patch(
+    "/sessions/{session_id}/conclusions/{item_id}",
+    response_model=ConclusionItemRead,
+)
+def edit_conclusion(
+    session_id: UUID, item_id: UUID, body: "ConclusionEditRequest",
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
+) -> "ConclusionItemRead":
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    svc = ConclusionService(uow_factory)
+    from apps.api.schemas.brainstorm import ConclusionEditRequest, ConclusionItemRead
+    from reqpilot.domain.errors import ConclusionNotFoundError, ConclusionRowVersionConflictError
+
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    svc = ConclusionService(uow_factory)
+    try:
+        it = svc.edit_item(
+            item_id,
+            content=body.content,
+            category=body.category,
+            expected_row_version=body.expected_row_version,
+            change_reason=body.change_reason,
+        )
+    except ConclusionNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConclusionRowVersionConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    return _item_to_read(it)
+
+
+@router.delete(
+    "/sessions/{session_id}/conclusions/{item_id}",
+    response_model=ConclusionItemRead,
+)
+def discard_conclusion(
+    session_id: UUID, item_id: UUID, body: "ConclusionConfirmRequest",
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
+) -> "ConclusionItemRead":
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    svc = ConclusionService(uow_factory)
+    from apps.api.schemas.brainstorm import ConclusionConfirmRequest, ConclusionItemRead
+    from reqpilot.domain.errors import ConclusionNotFoundError, ConclusionRowVersionConflictError
+
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    svc = ConclusionService(uow_factory)
+    try:
+        it = svc.discard_item(item_id, expected_row_version=body.expected_row_version)
+    except ConclusionNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConclusionRowVersionConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    return _item_to_read(it)
+
+
+@router.post(
+    "/sessions/{session_id}/conclusions/{item_id}/revisions/{revision_id}/adopt",
+    response_model=ConclusionItemRead,
+)
+def adopt_revision(
+    session_id: UUID,
+    item_id: UUID,
+    revision_id: UUID,
+    body: "ConclusionConfirmRequest",
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
+) -> "ConclusionItemRead":
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    svc = ConclusionService(uow_factory)
+    from apps.api.schemas.brainstorm import ConclusionConfirmRequest, ConclusionItemRead
+    from reqpilot.domain.errors import (
+        ConclusionRevisionNotFoundError,
+        RevisionAlreadyResolvedError,
+        ConclusionRowVersionConflictError,
+    )
+
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    svc = ConclusionService(uow_factory)
+    try:
+        it = svc.adopt_revision(revision_id, item_expected_row_version=body.expected_row_version)
+    except ConclusionRevisionNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except RevisionAlreadyResolvedError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except ConclusionRowVersionConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    return _item_to_read(it)
+
+
+@router.post(
+    "/sessions/{session_id}/conclusions/{item_id}/revisions/{revision_id}/reject",
+    response_model=ConclusionRevisionRead,
+)
+def reject_revision(
+    session_id: UUID, item_id: UUID, revision_id: UUID,
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
+) -> "ConclusionRevisionRead":
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    svc = ConclusionService(uow_factory)
+    from apps.api.schemas.brainstorm import ConclusionRevisionRead
+    from reqpilot.domain.errors import (
+        ConclusionRevisionNotFoundError,
+        RevisionAlreadyResolvedError,
+    )
+
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    svc = ConclusionService(uow_factory)
+    try:
+        r = svc.reject_revision(revision_id)
+    except ConclusionRevisionNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except RevisionAlreadyResolvedError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    return _revision_to_read(r)
+
+
+@router.post(
+    "/sessions/{session_id}/conclusions/{item_id}/resolve-clarification",
+    response_model=ConclusionItemRead,
+)
+def resolve_clarification(
+    session_id: UUID,
+    item_id: UUID,
+    body: "ConclusionResolveClarificationRequest",
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
+) -> "ConclusionItemRead":
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    svc = ConclusionService(uow_factory)
+    from apps.api.schemas.brainstorm import (
+        ConclusionResolveClarificationRequest,
+        ConclusionItemRead,
+    )
+    from reqpilot.domain.errors import ConclusionNotFoundError, ConclusionRowVersionConflictError
+
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    svc = ConclusionService(uow_factory)
+    try:
+        it = svc.resolve_clarification(
+            item_id,
+            resolution_content=body.resolution_content,
+            expected_row_version=body.expected_row_version,
+        )
+    except ConclusionNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ConclusionRowVersionConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    return _item_to_read(it)
+
+
+# ── Context Selections ──
+
+
+@router.get(
+    "/sessions/{session_id}/context-selections",
+    response_model=list[ContextSelectionRead],
+)
+def list_context_selections(
+    session_id: UUID,
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
+) -> list[ContextSelectionRead]:
+    from apps.api.schemas.brainstorm import ContextSelectionRead
+    from reqpilot.application.services.context_service import ContextService
+
+    svc = ContextService(uow_factory)
+    selections = svc.list_active_context(session_id)
+    return [
+        ContextSelectionRead(
+            id=s.id,
+            session_id=s.session_id,
+            project_id=s.project_id,
+            resource_type=s.resource_type.value,
+            resource_id=s.resource_id,
+            resource_version_id=s.resource_version_id,
+            display_label=s.display_label,
+            status=s.status.value,
+            created_at=s.created_at,
+            removed_at=s.removed_at,
+        )
+        for s in selections
+    ]
+
+
+@router.post(
+    "/sessions/{session_id}/context-selections",
+    response_model=ContextSelectionRead,
+    status_code=201,
+)
+def add_context_selection(
+    session_id: UUID,
+    body: "ContextAddRequest",
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
+) -> "ContextSelectionRead":
+    from apps.api.schemas.brainstorm import ContextAddRequest, ContextSelectionRead
+    from reqpilot.application.services.context_service import ContextService
+    from reqpilot.domain.enums import ContextResourceType
+    from reqpilot.domain.errors import (
+        SessionNotFoundError,
+        TemporarySessionContextForbiddenError,
+        ContextResourceNotFoundError,
+        ContextResourceProjectMismatchError,
+    )
+
+    svc = ContextService(uow_factory)
+    try:
+        s = svc.add_context(
+            session_id,
+            resource_type=ContextResourceType(body.resource_type),
+            resource_id=body.resource_id,
+            resource_version_id=body.resource_version_id,
+            display_label=body.display_label,
+        )
+    except SessionNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except TemporarySessionContextForbiddenError as e:
+        raise HTTPException(status_code=403, detail=str(e)) from e
+    except ContextResourceNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except ContextResourceProjectMismatchError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    return ContextSelectionRead(
+        id=s.id,
+        session_id=s.session_id,
+        project_id=s.project_id,
+        resource_type=s.resource_type.value,
+        resource_id=s.resource_id,
+        resource_version_id=s.resource_version_id,
+        display_label=s.display_label,
+        status=s.status.value,
+        created_at=s.created_at,
+        removed_at=s.removed_at,
+    )
+
+
+@router.delete(
+    "/sessions/{session_id}/context-selections/{selection_id}",
+    response_model=ContextSelectionRead,
+)
+def remove_context_selection(
+    session_id: UUID,
+    selection_id: UUID,
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
+) -> "ContextSelectionRead":
+    from apps.api.schemas.brainstorm import ContextSelectionRead
+    from reqpilot.application.services.context_service import ContextService
+    from reqpilot.domain.errors import ContextNotSelectedError
+
+    svc = ContextService(uow_factory)
+    try:
+        s = svc.remove_context(session_id, selection_id)
+    except ContextNotSelectedError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    return ContextSelectionRead(
+        id=s.id,
+        session_id=s.session_id,
+        project_id=s.project_id,
+        resource_type=s.resource_type.value,
+        resource_id=s.resource_id,
+        resource_version_id=s.resource_version_id,
+        display_label=s.display_label,
+        status=s.status.value,
+        created_at=s.created_at,
+        removed_at=s.removed_at,
+    )
+
+
 # ── helpers ──
 
 
@@ -351,3 +969,60 @@ def _run_to_read(run: SkillRun) -> SkillRunRead:
         completed_at=run.completed_at,
         created_at=run.created_at,  # type: ignore[arg-type]
     )
+
+
+def _item_to_read(
+    it: "Any",
+) -> "Any":
+    from apps.api.schemas.brainstorm import ConclusionItemRead
+
+    return ConclusionItemRead(
+        id=it.id,
+        session_id=it.session_id,
+        category=it.category.value,
+        content=it.content,
+        status=it.status.value,
+        source_refs=[r.model_dump() for r in it.source_refs],
+        assumptions_marker=it.assumptions_marker,
+        current_revision_number=it.current_revision_number,
+        row_version=it.row_version,
+        sort_order=it.sort_order,
+        created_at=it.created_at,
+        updated_at=it.updated_at,
+        discarded_at=it.discarded_at,
+    )
+
+
+def _revision_to_read(
+    r: "Any",
+) -> "Any":
+    from apps.api.schemas.brainstorm import ConclusionRevisionRead
+
+    return ConclusionRevisionRead(
+        id=r.id,
+        item_id=r.item_id,
+        revision_number=r.revision_number,
+        previous_revision_id=r.previous_revision_id,
+        content_snapshot=r.content_snapshot,
+        status_snapshot=r.status_snapshot.value,
+        source_refs_snapshot=[ref.model_dump() for ref in r.source_refs_snapshot],
+        change_source=r.change_source.value,
+        change_reason=r.change_reason,
+        resolution_status=r.resolution_status.value,
+        proposed_by=r.proposed_by,
+        created_at=r.created_at,
+        adopted_at=r.adopted_at,
+        rejected_at=r.rejected_at,
+    )
+
+
+def _make_conclusion_svc(uow_factory: Any) -> Any:
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    return ConclusionService(uow_factory)
+
+
+def _make_context_svc(uow_factory: Any) -> Any:
+    from reqpilot.application.services.context_service import ContextService
+
+    return ContextService(uow_factory)

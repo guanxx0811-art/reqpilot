@@ -564,3 +564,88 @@ def get_skill_run_service(
     gateway = FakeModelGateway(result=fake_output)
     executor = SkillExecutor(registry, gateway)
     return SkillRunService(uow_factory, executor)
+
+
+# ------------------------------------------------------------------ #
+# Phase 10B1-B：Brainstorm Turn、Context、Conclusion Services
+# ------------------------------------------------------------------ #
+
+
+def get_context_service(
+    uow_factory: Annotated[Callable[[], UnitOfWork], Depends(get_uow_factory)],
+) -> Any:
+    """构造 ContextService——Phase 10B1-B 上下文选择与资源加载。"""
+    from reqpilot.application.services.context_service import ContextService
+
+    return ContextService(uow_factory)
+
+
+def get_conclusion_service(
+    uow_factory: Annotated[Callable[[], UnitOfWork], Depends(get_uow_factory)],
+) -> Any:
+    """构造 ConclusionService——Phase 10B1-B 结构化结论人工操作。"""
+    from reqpilot.application.services.conclusion_service import ConclusionService
+
+    return ConclusionService(uow_factory)
+
+
+def get_brainstorm_turn_service() -> Any:
+    """构造 BrainstormTurnService——Phase 10B1-B 头脑风暴 turn 编排。
+
+    10B1-B 使用 FakeModelGateway；后续批次替换为真实 ModelGateway。
+    """
+    from reqpilot.ai.skills.brainstorm_schemas import (
+        ConclusionDeltaItem,
+        RequirementBrainstormOutput,
+        StructuredDelta,
+    )
+    from reqpilot.ai.skills.executor import SkillExecutor
+    from reqpilot.ai.skills.registry import create_default_registry
+    from reqpilot.application.services.brainstorm_turn_service import (
+        BrainstormTurnService,
+    )
+    from reqpilot.application.services.context_service import ContextService
+    from reqpilot.domain.enums import (
+        ConclusionCategory,
+        ConclusionDeltaAction,
+        ConclusionItemStatus,
+    )
+    from tests.fakes.model_gateway import FakeModelGateway
+
+    uow_factory = get_uow_factory()
+    registry = create_default_registry()
+    fake_output = RequirementBrainstormOutput(
+        assistant_reply="这是一个 fake 回复，用于测试头脑风暴 turn 编排。",
+        follow_up_needed=False,
+        follow_up_questions=[],
+        structured_delta=StructuredDelta(
+            actions=[
+                ConclusionDeltaItem(
+                    action=ConclusionDeltaAction.ADD,
+                    category=ConclusionCategory.USER_ROLE,
+                    content="测试用户角色",
+                    status=ConclusionItemStatus.AI_SUGGESTED,
+                    reason="fake extraction",
+                ),
+                ConclusionDeltaItem(
+                    action=ConclusionDeltaAction.ADD,
+                    category=ConclusionCategory.USER_GOAL,
+                    content="测试用户目标",
+                    status=ConclusionItemStatus.AI_SUGGESTED,
+                    reason="fake extraction",
+                ),
+            ],
+            source_refs=[],
+            assumptions=[],
+            readiness="partial",
+        ),
+        readiness="partial",
+        assumptions=[],
+        warnings=[],
+        model_provider="fake",
+        model_name="stub",
+    )
+    gateway = FakeModelGateway(result=fake_output)
+    executor = SkillExecutor(registry, gateway)
+    context_service = ContextService(uow_factory)
+    return BrainstormTurnService(uow_factory, executor, context_service)
