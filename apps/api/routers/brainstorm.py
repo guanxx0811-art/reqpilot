@@ -847,7 +847,7 @@ def list_context_selections(
             resource_version_id=s.resource_version_id,
             display_label=s.display_label,
             status=s.status.value,
-            created_at=s.created_at,
+            created_at=s.created_at,  # type: ignore[arg-type]
             removed_at=s.removed_at,
         )
         for s in selections
@@ -900,7 +900,7 @@ def add_context_selection(
         resource_version_id=s.resource_version_id,
         display_label=s.display_label,
         status=s.status.value,
-        created_at=s.created_at,
+        created_at=s.created_at,  # type: ignore[arg-type]
         removed_at=s.removed_at,
     )
 
@@ -932,7 +932,7 @@ def remove_context_selection(
         resource_version_id=s.resource_version_id,
         display_label=s.display_label,
         status=s.status.value,
-        created_at=s.created_at,
+        created_at=s.created_at,  # type: ignore[arg-type]
         removed_at=s.removed_at,
     )
 

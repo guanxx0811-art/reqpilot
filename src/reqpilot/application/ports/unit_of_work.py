@@ -12,6 +12,13 @@ from typing import Protocol
 from reqpilot.application.ports.chunk_repository import ChunkRepository
 from reqpilot.domain.action_items.repository import ActionItemRepository
 from reqpilot.domain.analysis_decisions.repository import AnalysisDecisionRepository
+from reqpilot.domain.brainstorm.conclusion_repository import (
+    ConclusionItemRepository,
+    ConclusionRevisionRepository,
+)
+from reqpilot.domain.brainstorm.context_repository import (
+    SessionContextSelectionRepository,
+)
 from reqpilot.domain.brainstorm.repository import (
     BrainstormMessageRepository,
     BrainstormSessionRepository,
@@ -105,6 +112,15 @@ class UnitOfWork(Protocol):
 
     @property
     def skill_runs(self) -> SkillRunRepository: ...
+
+    @property
+    def conclusion_items(self) -> ConclusionItemRepository: ...
+
+    @property
+    def conclusion_revisions(self) -> ConclusionRevisionRepository: ...
+
+    @property
+    def session_context_selections(self) -> SessionContextSelectionRepository: ...
 
     def __enter__(self) -> UnitOfWork: ...
 
