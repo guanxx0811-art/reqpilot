@@ -1,4 +1,4 @@
-"""ORM metadata 包含所有 Migration 0001–0015 业务表，且关键时间字段为 timestamptz。"""
+"""ORM metadata 包含所有 Migration 0001–0016 业务表，且关键时间字段为 timestamptz。"""
 
 from __future__ import annotations
 
@@ -7,7 +7,10 @@ from reqpilot.infrastructure.database.models import Base
 _EXPECTED_TABLES = {
     "brainstorm_messages",
     "brainstorm_sessions",
+    "session_context_selections",
     "skill_runs",
+    "structured_conclusion_items",
+    "structured_conclusion_revisions",
     "work_order_edit_locks",
     "work_order_review_decisions",
     "work_order_review_submissions",
