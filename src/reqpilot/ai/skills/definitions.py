@@ -1,46 +1,24 @@
-"""Skill 注册定义——三个 AI 需求助手 Skill 的元数据骨架。
-
-10B1-A 仅使用最小 input/output envelope。
-后续批次扩展真实 Prompt 和完整输入输出 Schema。
-"""
+"""Skill 注册定义——三个 AI 需求助手 Skill 的元数据。"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel
 
 from reqpilot.ai.skills.brainstorm_schemas import (
     RequirementBrainstormInput,
     RequirementBrainstormOutput,
 )
+from reqpilot.ai.skills.story_generation_schemas import (
+    StoryGenerationInput,
+    StoryGenerationOutput,
+)
+from reqpilot.ai.skills.story_refinement_schemas import (
+    StoryRefinementInput,
+    StoryRefinementOutput,
+)
 from reqpilot.domain.modeling import ModelRole
-
-# ── 最小 input/output envelope（10B1-A fake/stub 使用；10B1-B 替换为正式 Schema） ──
-
-
-class _StoryGenerationInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    user_message: str = Field(min_length=1)
-
-
-class _StoryGenerationOutput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    reply: str
-    task_id: UUID
-
-
-class _StoryRefinementInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    user_message: str = Field(min_length=1)
-
-
-class _StoryRefinementOutput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    reply: str
-    task_id: UUID
-
 
 # ── SkillDefinition ──
 
@@ -75,8 +53,8 @@ USER_STORY_GENERATION = SkillDefinition(
     version="1.0.0",
     description="用户故事生成——从结构化结论生成 User Story 批次",
     model_role=ModelRole.STANDARD,
-    input_schema=_StoryGenerationInput,
-    output_schema=_StoryGenerationOutput,
+    input_schema=StoryGenerationInput,
+    output_schema=StoryGenerationOutput,
     timeout_seconds=90,
 )
 
@@ -85,7 +63,7 @@ USER_STORY_REFINEMENT = SkillDefinition(
     version="1.0.0",
     description="用户故事调整——拆分、合并、补充、改写选定 Story",
     model_role=ModelRole.STANDARD,
-    input_schema=_StoryRefinementInput,
-    output_schema=_StoryRefinementOutput,
+    input_schema=StoryRefinementInput,
+    output_schema=StoryRefinementOutput,
     timeout_seconds=90,
 )
