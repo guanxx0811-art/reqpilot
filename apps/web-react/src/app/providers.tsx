@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { themeConfig } from '@/styles/theme';
 import { ProjectProvider } from '@/features/projects/context';
 import { BrainstormApiProvider } from '@/features/ai-assistant/context';
+import { StoryApiProvider } from '@/features/ai-assistant/story-context';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -23,9 +24,11 @@ export function AppProviders({ children }: { children: ReactNode }) {
         <AntApp>
           <BrowserRouter>
             <BrainstormApiProvider>
-              <ProjectProvider>
-                {children}
-              </ProjectProvider>
+              <StoryApiProvider>
+                <ProjectProvider>
+                  {children}
+                </ProjectProvider>
+              </StoryApiProvider>
             </BrainstormApiProvider>
           </BrowserRouter>
         </AntApp>

@@ -3,6 +3,7 @@ import { ConfigProvider } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import { ProjectProvider } from '@/features/projects/context';
 import { BrainstormApiProvider } from '@/features/ai-assistant/context';
+import { StoryApiProvider } from '@/features/ai-assistant/story-context';
 import type { ReactNode } from 'react';
 
 interface CreateWrapperOptions {
@@ -23,7 +24,9 @@ export function createTestWrapper(opts: CreateWrapperOptions = {}) {
         <ConfigProvider>
           <MemoryRouter initialEntries={[initialRoute]}>
             <BrainstormApiProvider>
-              <ProjectProvider>{children}</ProjectProvider>
+              <StoryApiProvider>
+                <ProjectProvider>{children}</ProjectProvider>
+              </StoryApiProvider>
             </BrainstormApiProvider>
           </MemoryRouter>
         </ConfigProvider>
