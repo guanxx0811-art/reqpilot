@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from apps.api.dependencies import (
+    get_uow_factory,
     get_work_order_ai_service,
     get_work_order_edit_lock_service,
     get_work_order_registration_service,
@@ -1001,3 +1002,38 @@ def get_registration_result(
         )
     except NotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+
+
+# ── Phase 10B1-E：WorkOrder Story Snapshots ──
+
+
+snapshot_router = APIRouter(prefix="/work-orders", tags=["work_order_snapshots"])
+
+
+@snapshot_router.get(
+    "/{work_order_id}/story-snapshots",
+    response_model=list[dict[str, object]],
+)
+def get_work_order_story_snapshots(
+    work_order_id: UUID,
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
+) -> list[dict[str, object]]:
+    results: list[dict[str, object]] = []
+    with uow_factory() as uow:
+        snapshots = uow.work_order_story_snapshots.list_by_work_order(work_order_id)
+        for snap in snapshots:
+            results.append({
+                "id": str(snap.id),
+                "work_order_id": str(snap.work_order_id),
+                "story_id": str(snap.story_id),
+                "story_version_id": str(snap.story_version_id),
+                "story_number": snap.story_number,
+                "snapshot_schema_version": snap.snapshot_schema_version,
+                "title": snap.snapshot_payload.title,
+                "version_number": snap.snapshot_payload.version_number,
+                "snapshot_checksum": snap.snapshot_checksum,
+                "contains_assumptions": snap.snapshot_payload.contains_assumptions,
+                "source_ref_count": len(snap.source_refs_snapshot.items),
+                "created_at": snap.created_at.isoformat() if snap.created_at else None,
+            })
+    return results

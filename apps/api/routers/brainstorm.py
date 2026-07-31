@@ -982,6 +982,178 @@ def _build_assistant_msg_read(am: object) -> BrainstormMessageRead | None:
     )
 
 
+# ── Phase 10B1-E：WorkOrder Grouping Preview & Confirm ──
+
+
+@router.post(
+    "/sessions/{session_id}/work-order-grouping/preview",
+    response_model=dict[str, object],
+    status_code=200,
+)
+def preview_work_order_grouping(
+    session_id: UUID,
+    body: dict[str, object],
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
+) -> dict[str, object]:
+    from datetime import UTC, datetime
+
+    from apps.api.dependencies import get_work_order_grouping_service
+    from reqpilot.domain.errors import (
+        NotFoundError,
+        WorkOrderGroupingAdoptedVersionRequiredError,
+        WorkOrderGroupingNoStoriesError,
+        WorkOrderGroupingProjectMismatchError,
+        WorkOrderGroupingSessionMismatchError,
+        WorkOrderGroupingStoryDiscardedError,
+        WorkOrderGroupingStoryNotConfirmedError,
+        WorkOrderGroupingStoryNotFoundError,
+        WorkOrderGroupingTemporarySessionError,
+    )
+
+    svc = get_work_order_grouping_service(uow_factory)
+
+    story_ids_raw = body.get("story_ids", [])
+    if not isinstance(story_ids_raw, list):
+        raise HTTPException(status_code=422, detail="story_ids 必须为列表")
+    story_ids: list[UUID] = []
+    for sid in story_ids_raw:
+        if isinstance(sid, str):
+            story_ids.append(UUID(sid))
+        elif isinstance(sid, UUID):
+            story_ids.append(sid)
+
+    strategy = str(body.get("strategy", "one_story_per_work_order"))
+
+    try:
+        preview = svc.build_preview(session_id, story_ids, strategy)
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except WorkOrderGroupingTemporarySessionError as e:
+        raise HTTPException(status_code=403, detail=str(e)) from e
+    except (
+        WorkOrderGroupingNoStoriesError,
+        WorkOrderGroupingStoryNotFoundError,
+        WorkOrderGroupingSessionMismatchError,
+        WorkOrderGroupingProjectMismatchError,
+        WorkOrderGroupingStoryNotConfirmedError,
+        WorkOrderGroupingAdoptedVersionRequiredError,
+        WorkOrderGroupingStoryDiscardedError,
+    ) as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+    return {
+        "session_id": str(preview.session_id),
+        "project_id": str(preview.project_id),
+        "selected_story_ids": [str(s) for s in preview.selected_story_ids],
+        "strategy": preview.strategy,
+        "groups": [
+            {
+                "group_key": g.group_key,
+                "suggested_title": g.suggested_title,
+                "suggested_description": g.suggested_description,
+                "story_ids": [str(s) for s in g.story_ids],
+                "story_summaries": [
+                    {
+                        "story_id": str(s.story_id),
+                        "story_number": s.story_number,
+                        "title": s.title,
+                        "status": s.status,
+                        "adopted_version_id": str(s.adopted_version_id),
+                        "version_number": s.version_number,
+                        "contains_assumptions": s.contains_assumptions,
+                    }
+                    for s in g.story_summaries
+                ],
+                "acceptance_criteria_preview": g.acceptance_criteria_preview,
+                "assumptions_warning": g.assumptions_warning,
+                "source_version_ids": [str(v) for v in g.source_version_ids],
+            }
+            for g in preview.groups
+        ],
+        "warnings": preview.warnings,
+        "source_fingerprint": preview.source_fingerprint,
+        "generated_at": datetime.now(UTC).isoformat(),
+    }
+
+
+@router.post(
+    "/sessions/{session_id}/work-orders/from-stories",
+    response_model=dict[str, object],
+    status_code=201,
+)
+def create_work_orders_from_stories(
+    session_id: UUID,
+    body: dict[str, object],
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
+) -> dict[str, object]:
+    from apps.api.dependencies import get_work_order_grouping_service
+    from reqpilot.domain.errors import (
+        NotFoundError,
+        WorkOrderGroupingAdoptedVersionRequiredError,
+        WorkOrderGroupingAlreadyCreatedError,
+        WorkOrderGroupingDuplicateStoryError,
+        WorkOrderGroupingEmptyGroupError,
+        WorkOrderGroupingNoStoriesError,
+        WorkOrderGroupingProjectMismatchError,
+        WorkOrderGroupingRequestConflictError,
+        WorkOrderGroupingSessionMismatchError,
+        WorkOrderGroupingStaleError,
+        WorkOrderGroupingStoryDiscardedError,
+        WorkOrderGroupingStoryNotConfirmedError,
+        WorkOrderGroupingStoryNotFoundError,
+        WorkOrderGroupingTemporarySessionError,
+    )
+
+    svc = get_work_order_grouping_service(uow_factory)
+
+    request_id_raw = body.get("request_id")
+    if not isinstance(request_id_raw, str):
+        raise HTTPException(status_code=422, detail="request_id 必须为字符串 UUID")
+    request_id = UUID(request_id_raw)
+
+    expected_fingerprint = str(body.get("expected_source_fingerprint", ""))
+    groups_raw = body.get("groups", [])
+    if not isinstance(groups_raw, list):
+        raise HTTPException(status_code=422, detail="groups 必须为列表")
+
+    groups: list[dict[str, object]] = []
+    for g in groups_raw:
+        if isinstance(g, dict):
+            groups.append(g)
+
+    try:
+        result: dict[str, object] = svc.confirm_and_create(
+            session_id=session_id,
+            request_id=request_id,
+            expected_source_fingerprint=expected_fingerprint,
+            groups=groups,
+        )
+    except NotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except WorkOrderGroupingTemporarySessionError as e:
+        raise HTTPException(status_code=403, detail=str(e)) from e
+    except (
+        WorkOrderGroupingStaleError,
+        WorkOrderGroupingAlreadyCreatedError,
+        WorkOrderGroupingRequestConflictError,
+    ) as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except (
+        WorkOrderGroupingNoStoriesError,
+        WorkOrderGroupingStoryNotFoundError,
+        WorkOrderGroupingSessionMismatchError,
+        WorkOrderGroupingProjectMismatchError,
+        WorkOrderGroupingStoryNotConfirmedError,
+        WorkOrderGroupingAdoptedVersionRequiredError,
+        WorkOrderGroupingStoryDiscardedError,
+        WorkOrderGroupingDuplicateStoryError,
+        WorkOrderGroupingEmptyGroupError,
+    ) as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+    return result
+
+
 def _make_conclusion_svc(uow_factory: Any) -> Any:
     from reqpilot.application.services.conclusion_service import ConclusionService
 

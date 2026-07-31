@@ -739,3 +739,14 @@ def get_story_lifecycle_service(
     )
 
     return StoryLifecycleService(uow_factory)
+
+
+def get_work_order_grouping_service(
+    uow_factory: Annotated[Any, Depends(get_uow_factory)],
+) -> Any:
+    """构造 WorkOrderGroupingService——10B1-E preview、confirm、snapshot。"""
+    from reqpilot.application.services.work_order_grouping_service import (
+        WorkOrderGroupingService,
+    )
+
+    return WorkOrderGroupingService(uow_factory)
