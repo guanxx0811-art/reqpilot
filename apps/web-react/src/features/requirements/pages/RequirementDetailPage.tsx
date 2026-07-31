@@ -23,8 +23,11 @@ const SECTION_BODY_PADDING = '16px';
 
 const FIELD_LABEL_COLOR = '#6B7280';
 const FIELD_VALUE_COLOR = '#1F2937';
-const FIELD_GAP = 14;
 const LINE_HEIGHT = 1.6;
+
+const DEF_ROW_LABEL_WIDTH = 110;
+const DEF_ROW_PY = 15;
+const DEF_ROW_BORDER = '1px solid #EAECF0';
 
 function navigateToWorkOrder(
   navigate: ReturnType<typeof useNavigate>,
@@ -165,59 +168,47 @@ function RequirementDetailContent({
       {/* ── 2. 当前有效需求 ── */}
       <SectionHeader title={isViewingHistory ? `版本 v${selectedVersion} 内容` : '当前有效需求'} />
       <SectionBody>
-        {/* inline meta row */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginBottom: FIELD_GAP, alignItems: 'center' }}>
-          <div>
-            <span style={{ color: FIELD_LABEL_COLOR, fontSize: 12 }}>类型</span>
-            <div style={{ marginTop: 2 }}>
-              <Tag>{displayData.requirement_type ? label.requirementType(displayData.requirement_type) : '—'}</Tag>
-            </div>
-          </div>
-          <div>
-            <span style={{ color: FIELD_LABEL_COLOR, fontSize: 12 }}>风险等级</span>
-            <div style={{ marginTop: 2 }}>
-              {displayData.risk_level ? (
-                <Tag
-                  color={
-                    displayData.risk_level === 'high' || displayData.risk_level === 'critical'
-                      ? 'error'
-                      : displayData.risk_level === 'medium'
-                        ? 'warning'
-                        : 'default'
-                  }
-                >
-                  {label.risk(displayData.risk_level)}
-                </Tag>
-              ) : (
-                <span style={{ color: FIELD_VALUE_COLOR }}>—</span>
-              )}
-            </div>
-          </div>
-          {'confidence' in displayData &&
-            displayData.confidence !== null &&
-            displayData.confidence !== undefined && (
-              <div>
-                <span style={{ color: FIELD_LABEL_COLOR, fontSize: 12 }}>置信度</span>
-                <div style={{ marginTop: 2, color: FIELD_VALUE_COLOR }}>
-                  {(displayData.confidence * 100).toFixed(0)}%
-                </div>
-              </div>
-            )}
+        {/* ── 组 1: 基础信息 ── */}
+        <GroupTitle first>基础信息</GroupTitle>
+        <DefRow label="标题" lastInGroup>
+          {displayData.title || '—'}
+        </DefRow>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 28, paddingBlock: DEF_ROW_PY, borderBottom: DEF_ROW_BORDER }}>
+          <InlineMeta label="类型">
+            <Tag>{displayData.requirement_type ? label.requirementType(displayData.requirement_type) : '—'}</Tag>
+          </InlineMeta>
+          <InlineMeta label="风险等级">
+            {displayData.risk_level ? (
+              <Tag color={
+                displayData.risk_level === 'high' || displayData.risk_level === 'critical'
+                  ? 'error' : displayData.risk_level === 'medium' ? 'warning' : 'default'
+              }>{label.risk(displayData.risk_level)}</Tag>
+            ) : <span style={{ color: '#9CA3AF' }}>—</span>}
+          </InlineMeta>
+          {'confidence' in displayData && displayData.confidence !== null && displayData.confidence !== undefined && (
+            <InlineMeta label="置信度">
+              <span style={{ color: FIELD_VALUE_COLOR }}>{(displayData.confidence * 100).toFixed(0)}%</span>
+            </InlineMeta>
+          )}
         </div>
 
-        {/* vertical fields */}
-        <VerticalField label="标题" value={displayData.title || undefined} />
-        <VerticalField label="描述" value={'description' in displayData ? (displayData as Record<string, unknown>).description as string | null | undefined : undefined} />
-        <VerticalField label="用户角色" value={'user_role' in displayData ? (displayData as Record<string, unknown>).user_role as string | null | undefined : undefined} />
-        <VerticalField label="场景" value={'scenario' in displayData ? (displayData as Record<string, unknown>).scenario as string | null | undefined : undefined} />
-        <VerticalField label="期望行为" value={'expected_behavior' in displayData ? (displayData as Record<string, unknown>).expected_behavior as string | null | undefined : undefined} />
-        <VerticalField
+        {/* ── 组 2: 需求上下文 ── */}
+        <GroupTitle>需求上下文</GroupTitle>
+        <DefRow label="描述" value={extractStr(displayData, 'description')} />
+        <DefRow label="用户角色" value={extractStr(displayData, 'user_role')} />
+        <DefRow label="场景" value={extractStr(displayData, 'scenario')} />
+        <DefRow label="期望行为" value={extractStr(displayData, 'expected_behavior')} lastInGroup />
+
+        {/* ── 组 3: 规则与验收 ── */}
+        <GroupTitle>规则与验收</GroupTitle>
+        <DefRow
           label="业务规则"
           list={displayData.business_rules && displayData.business_rules.length > 0 ? displayData.business_rules : undefined}
         />
-        <VerticalField
+        <DefRow
           label="验收标准"
           list={displayData.acceptance_criteria && displayData.acceptance_criteria.length > 0 ? displayData.acceptance_criteria : undefined}
+          lastInGroup
         />
       </SectionBody>
 
@@ -383,6 +374,16 @@ function RequirementDetailContent({
   );
 }
 
+// ── helpers ──
+
+function extractStr(data: unknown, key: string): string | null | undefined {
+  if (data && typeof data === 'object' && key in data) {
+    const v = (data as Record<string, unknown>)[key];
+    return typeof v === 'string' ? v : null;
+  }
+  return undefined;
+}
+
 // ── layout primitives ──
 
 function SectionHeader({ title }: { title: React.ReactNode }) {
@@ -421,51 +422,87 @@ function SectionBody({ children }: { children: React.ReactNode }) {
   );
 }
 
+function GroupTitle({ children, first }: { children: React.ReactNode; first?: boolean }) {
+  return (
+    <div
+      style={{
+        fontWeight: 600,
+        fontSize: 14,
+        color: '#374151',
+        marginBottom: 6,
+        marginTop: first ? 0 : 20,
+        paddingTop: first ? 0 : 20,
+        borderTop: first ? 'none' : '1px solid #F0EDF6',
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function DefRow({
+  label,
+  value,
+  list,
+  lastInGroup,
+  children,
+}: {
+  label: string;
+  value?: string | null;
+  list?: string[];
+  lastInGroup?: boolean;
+  children?: React.ReactNode;
+}) {
+  const hasValue = value && value.trim();
+  const hasList = list && list.length > 0;
+  const hasChildren = children !== undefined;
+  const isEmpty = !hasValue && !hasList && !hasChildren;
+  const borderBottom = lastInGroup ? 'none' : DEF_ROW_BORDER;
+
+  return (
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: `${DEF_ROW_LABEL_WIDTH}px minmax(0, 1fr)`,
+        gap: 12,
+        alignItems: hasList ? 'flex-start' : 'baseline',
+        paddingBlock: DEF_ROW_PY,
+        borderBottom,
+      }}
+    >
+      <div style={{ color: FIELD_LABEL_COLOR, fontSize: 13 }}>{label}</div>
+      <div style={{ color: isEmpty ? '#9CA3AF' : FIELD_VALUE_COLOR, fontSize: 14, lineHeight: LINE_HEIGHT }}>
+        {isEmpty && '—'}
+        {hasChildren && children}
+        {!hasChildren && hasValue && (
+          <span style={{ whiteSpace: 'pre-wrap' }}>{value}</span>
+        )}
+        {!hasChildren && hasList && (
+          <ul style={{ margin: 0, paddingLeft: 20 }}>
+            {list!.map((item, i) => (
+              <li key={i} style={{ marginBottom: 5 }}>{item}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function InlineMeta({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <span style={{ color: FIELD_LABEL_COLOR, fontSize: 13 }}>{label}</span>
+      <span>{children}</span>
+    </div>
+  );
+}
+
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>
       <div style={{ color: FIELD_LABEL_COLOR, fontSize: 12, marginBottom: 2 }}>{label}</div>
       <div style={{ color: FIELD_VALUE_COLOR, fontSize: 14 }}>{children}</div>
-    </div>
-  );
-}
-
-function VerticalField({
-  label,
-  value,
-  list,
-}: {
-  label: string;
-  value?: string | null;
-  list?: string[];
-}) {
-  const hasValue = value && value.trim();
-  const hasList = list && list.length > 0;
-
-  if (!hasValue && !hasList) {
-    return (
-      <div style={{ marginBottom: FIELD_GAP }}>
-        <div style={{ color: FIELD_LABEL_COLOR, fontSize: 12, marginBottom: 4 }}>{label}</div>
-        <div style={{ color: '#9CA3AF', fontSize: 14 }}>—</div>
-      </div>
-    );
-  }
-
-  return (
-    <div style={{ marginBottom: FIELD_GAP }}>
-      <div style={{ color: FIELD_LABEL_COLOR, fontSize: 12, marginBottom: 4 }}>{label}</div>
-      {hasValue && (
-        <div style={{ color: FIELD_VALUE_COLOR, fontSize: 14, lineHeight: LINE_HEIGHT, whiteSpace: 'pre-wrap' }}>
-          {value}
-        </div>
-      )}
-      {hasList && (
-        <ul style={{ margin: '4px 0 0', paddingLeft: 20, color: FIELD_VALUE_COLOR, fontSize: 14, lineHeight: LINE_HEIGHT }}>
-          {list.map((item, i) => (
-            <li key={i} style={{ marginBottom: 4 }}>{item}</li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }
