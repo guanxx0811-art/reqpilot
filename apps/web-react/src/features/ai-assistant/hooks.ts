@@ -3,8 +3,9 @@ import { useBrainstormApi } from './context';
 
 // ── Query Keys ──
 
+const SESSIONS_ROOT = ['assistantSessions'] as const;
 const sessionsKey = (filters?: { projectId?: string; search?: string }) =>
-  ['assistantSessions', filters] as const;
+  [...SESSIONS_ROOT, filters] as const;
 const sessionKey = (sessionId: string) => ['assistantSession', sessionId] as const;
 const messagesKey = (sessionId: string) => ['assistantMessages', sessionId] as const;
 const conclusionsKey = (sessionId: string) =>
@@ -42,7 +43,7 @@ export function useCreateTemporarySession() {
   return useMutation({
     mutationFn: () => api.createTemporarySession(),
     onSuccess: (s) => {
-      qc.invalidateQueries({ queryKey: sessionsKey() });
+      qc.invalidateQueries({ queryKey: SESSIONS_ROOT });
       qc.setQueryData(sessionKey(s.id), s);
     },
   });
@@ -60,7 +61,7 @@ export function useRenameSession() {
       title: string;
     }) => api.renameSession(sessionId, title),
     onSuccess: (s) => {
-      qc.invalidateQueries({ queryKey: sessionsKey() });
+      qc.invalidateQueries({ queryKey: SESSIONS_ROOT });
       qc.setQueryData(sessionKey(s.id), s);
     },
   });
@@ -72,7 +73,7 @@ export function useArchiveSession() {
   return useMutation({
     mutationFn: (sessionId: string) => api.archiveSession(sessionId),
     onSuccess: (s) => {
-      qc.invalidateQueries({ queryKey: sessionsKey() });
+      qc.invalidateQueries({ queryKey: SESSIONS_ROOT });
       qc.setQueryData(sessionKey(s.id), s);
     },
   });
@@ -84,7 +85,7 @@ export function useRestoreSession() {
   return useMutation({
     mutationFn: (sessionId: string) => api.restoreSession(sessionId),
     onSuccess: (s) => {
-      qc.invalidateQueries({ queryKey: sessionsKey() });
+      qc.invalidateQueries({ queryKey: SESSIONS_ROOT });
       qc.setQueryData(sessionKey(s.id), s);
     },
   });
@@ -96,7 +97,7 @@ export function useDeleteSession() {
   return useMutation({
     mutationFn: (sessionId: string) => api.deleteSession(sessionId),
     onSuccess: (_data, sessionId) => {
-      qc.invalidateQueries({ queryKey: sessionsKey() });
+      qc.invalidateQueries({ queryKey: SESSIONS_ROOT });
       qc.removeQueries({ queryKey: sessionKey(sessionId) });
     },
   });
@@ -356,4 +357,62 @@ export function useRemoveContextSelection() {
       qc.invalidateQueries({ queryKey: contextSelectionsKey(sessionId) });
     },
   });
+}
+
+// ── Composite Hook: ensure active session + send ──
+
+import { useState, useCallback } from 'react';
+
+interface UseEnsureSessionResult {
+  ensureAndSend: (message: string) => Promise<void>;
+  isCreating: boolean;
+  isSending: boolean;
+  error: string | null;
+  createdSessionId: string | null;
+}
+
+/**
+ * Welcoming page flow: creates a temporary session if none exists,
+ * then sends the message. Preserves user input on failure.
+ */
+export function useEnsureSession(): UseEnsureSessionResult {
+  const api = useBrainstormApi();
+  const qc = useQueryClient();
+  const [isCreating, setIsCreating] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [createdSessionId, setCreatedSessionId] = useState<string | null>(null);
+
+  const ensureAndSend = useCallback(
+    async (message: string) => {
+      setError(null);
+      setIsCreating(true);
+      try {
+        const session = await api.createTemporarySession();
+        qc.invalidateQueries({ queryKey: SESSIONS_ROOT });
+        qc.setQueryData(sessionKey(session.id), session);
+        setCreatedSessionId(session.id);
+        setIsCreating(false);
+
+        setIsSending(true);
+        try {
+          await api.sendTurn(session.id, message);
+          qc.invalidateQueries({ queryKey: messagesKey(session.id) });
+          qc.invalidateQueries({ queryKey: conclusionsKey(session.id) });
+        } finally {
+          setIsSending(false);
+        }
+      } catch (e) {
+        setIsCreating(false);
+        setIsSending(false);
+        const msg =
+          e instanceof Error ? e.message : '创建会话失败，请重试';
+        setError(msg);
+        throw e;
+      }
+    },
+    [api, qc],
+  );
+
+  return { ensureAndSend, isCreating, isSending, error, createdSessionId };
 }

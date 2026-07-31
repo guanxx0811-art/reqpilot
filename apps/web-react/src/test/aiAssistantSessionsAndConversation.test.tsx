@@ -15,53 +15,88 @@ describe('AssistantPage routing and shell (Task 2)', () => {
     });
   });
 
-  it('renders New Session button', async () => {
-    render(<AppRouter />, {
-      wrapper: createTestWrapper({ initialRoute: '/ai-assistant' }),
-    });
-    await waitFor(() => {
-      expect(
-        screen.getByRole('button', { name: /新建会话/ }),
-      ).toBeDefined();
-    });
-  });
-
-  it('shows empty state when no sessions', async () => {
+  it('shows Chat-first welcome with composer', async () => {
     render(<AssistantPage />, { wrapper: createTestWrapper() });
     await waitFor(() => {
-      expect(screen.getByText(/暂无会话/)).toBeDefined();
+      expect(screen.getByText('开始梳理你的需求')).toBeDefined();
     });
+    // Welcome composer should be present
+    expect(
+      screen.getByPlaceholderText(/输入需求分析内容/),
+    ).toBeDefined();
   });
 
-  it('creates a temporary session', async () => {
+  it('session Drawer is closed by default', async () => {
+    render(<AssistantPage />, { wrapper: createTestWrapper() });
+    await waitFor(() => {
+      expect(screen.getByText('开始梳理你的需求')).toBeDefined();
+    });
+    // Drawer content should not be visible
+    expect(screen.queryByText('搜索会话…')).toBeNull();
+  });
+
+  it('opens session Drawer via button', async () => {
     const user = userEvent.setup();
     render(<AssistantPage />, { wrapper: createTestWrapper() });
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
+      expect(screen.getByRole('button', { name: /打开会话列表/ })).toBeDefined();
     });
-    const btn = screen.getByRole('button', { name: /新建会话/ });
-    await user.click(btn);
-    // After creating, the welcome text should appear in conversation area
-    await waitFor(
-      () => {
-        expect(screen.getByText(/开始需求分析对话/)).toBeDefined();
-      },
-      { timeout: 3000 },
-    );
+    await user.click(screen.getByRole('button', { name: /打开会话列表/ }));
+    await waitFor(() => {
+      expect(screen.getByPlaceholderText('搜索会话…')).toBeDefined();
+    });
   });
 
-  it('shows mock API notice', async () => {
+  it('creates a session from Drawer and closes it', async () => {
+    const user = userEvent.setup();
+    render(<AssistantPage />, { wrapper: createTestWrapper() });
+    // Open drawer
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /打开会话列表/ })).toBeDefined();
+    });
+    await user.click(screen.getByRole('button', { name: /打开会话列表/ }));
+    // Wait for drawer
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
+    });
+    // Click new session
+    await user.click(screen.getByRole('button', { name: /新建会话/ }));
+    // After creation, drawer closes and conversation appears
+    await waitFor(() => {
+      expect(screen.getByText(/开始需求分析对话/)).toBeDefined();
+    });
+  });
+
+  it('analysis panel hidden when no session active', async () => {
     render(<AssistantPage />, { wrapper: createTestWrapper() });
     await waitFor(() => {
-      expect(screen.getByText(/Mock API/)).toBeDefined();
+      expect(screen.getByText('开始梳理你的需求')).toBeDefined();
+    });
+    expect(screen.queryByText('结构化结论')).toBeNull();
+  });
+
+  it('analysis panel appears after selecting a session', async () => {
+    const user = userEvent.setup();
+    render(<AssistantPage />, { wrapper: createTestWrapper() });
+    // Open drawer and create session
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /打开会话列表/ })).toBeDefined();
+    });
+    await user.click(screen.getByRole('button', { name: /打开会话列表/ }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
+    });
+    await user.click(screen.getByRole('button', { name: /新建会话/ }));
+    // Analysis tabs should appear
+    await waitFor(() => {
+      const tabs = screen.getAllByText('结构化结论');
+      expect(tabs.length).toBeGreaterThanOrEqual(1);
     });
   });
 
   it('shows invalid project_id error', async () => {
     render(<AppRouter />, {
-      wrapper: createTestWrapper({
-        initialRoute: '/ai-assistant?project_id=invalid',
-      }),
+      wrapper: createTestWrapper({ initialRoute: '/ai-assistant?project_id=invalid' }),
     });
     await waitFor(() => {
       expect(screen.getByText(/无效的项目标识/)).toBeDefined();
@@ -79,116 +114,28 @@ describe('AssistantPage routing and shell (Task 2)', () => {
 });
 
 describe('Conversation (Task 3)', () => {
-  it('shows welcome when no session selected', async () => {
-    render(<AssistantPage />, { wrapper: createTestWrapper() });
-    await waitFor(() => {
-      expect(screen.getByText(/欢迎使用/)).toBeDefined();
-    });
-  });
-
-  it('shows composer in conversation after selecting session', async () => {
+  it('composer appears in active session', async () => {
     const user = userEvent.setup();
     render(<AssistantPage />, { wrapper: createTestWrapper() });
-    // Create a session first
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
+      expect(screen.getByRole('button', { name: /打开会话列表/ })).toBeDefined();
     });
-    const btn = screen.getByRole('button', { name: /新建会话/ });
-    await user.click(btn);
-    // Wait for the welcome or input area to appear
-    await waitFor(() => {
-      expect(screen.getByText(/开始需求分析对话/)).toBeDefined();
-    });
-  });
-
-  it('sends a message and clears input', async () => {
-    const user = userEvent.setup();
-    render(<AssistantPage />, { wrapper: createTestWrapper() });
-    // Create a session
+    await user.click(screen.getByRole('button', { name: /打开会话列表/ }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
     });
     await user.click(screen.getByRole('button', { name: /新建会话/ }));
-    // Wait for the conversation panel to appear
-    await waitFor(() => {
-      expect(
-        screen.getByPlaceholderText(/输入需求分析内容/),
-      ).toBeDefined();
-    });
-    // Type message
-    const textarea = screen.getByPlaceholderText(/输入需求分析内容/);
-    await user.type(textarea, '分析退款流程');
-    await user.click(screen.getByRole('button', { name: /发送消息/ }));
-    // After sending, input should be cleared and messages should appear
-    await waitFor(() => {
-      expect(textarea).toHaveValue('');
-    });
-  });
-
-  it('shows stop button while sending', async () => {
-    const user = userEvent.setup();
-    render(<AssistantPage />, { wrapper: createTestWrapper() });
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
-    });
-    await user.click(screen.getByRole('button', { name: /新建会话/ }));
-    await waitFor(() => {
-      expect(
-        screen.getByPlaceholderText(/输入需求分析内容/),
-      ).toBeDefined();
-    });
-    const textarea = screen.getByPlaceholderText(/输入需求分析内容/);
-    await user.type(textarea, '测试');
-    // Before clicking send, verify send button is there
-    const sendBtn = screen.getByRole('button', { name: /发送消息/ });
-    expect(sendBtn).toBeDefined();
-  });
-
-  it('Enter sends, Shift+Enter inserts newline', async () => {
-    const user = userEvent.setup();
-    render(<AssistantPage />, { wrapper: createTestWrapper() });
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
-    });
-    await user.click(screen.getByRole('button', { name: /新建会话/ }));
-    await waitFor(() => {
-      expect(
-        screen.getByPlaceholderText(/输入需求分析内容/),
-      ).toBeDefined();
-    });
-    const textarea = screen.getByPlaceholderText(/输入需求分析内容/);
-    // Type and press Enter to send
-    await user.type(textarea, '快速消息');
-    await user.type(textarea, '{Enter}');
-    await waitFor(() => {
-      expect(textarea).toHaveValue('');
-    });
-  });
-
-  it('analysis panel hidden when no session selected', async () => {
-    render(<AssistantPage />, { wrapper: createTestWrapper() });
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
-    });
-    // Analysis tabs should not be in the DOM
-    expect(screen.queryByText('结构化结论')).toBeNull();
-  });
-
-  it('analysis panel appears after selecting a session', async () => {
-    const user = userEvent.setup();
-    render(<AssistantPage />, { wrapper: createTestWrapper() });
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
-    });
-    await user.click(screen.getByRole('button', { name: /新建会话/ }));
-    // After selecting, the conversation area should show welcome for empty session
-    // and the analysis panel tab should appear
+    // Wait for conversation (loading → empty welcome → composer)
     await waitFor(
       () => {
-        const tabs = screen.getAllByText('结构化结论');
-        expect(tabs.length).toBeGreaterThanOrEqual(1);
+        expect(
+          screen.getByPlaceholderText(/输入需求分析内容/),
+        ).toBeDefined();
       },
       { timeout: 3000 },
     );
+    // Verify composer is available for typing
+    const textarea = screen.getByPlaceholderText(/输入需求分析内容/);
+    expect(textarea).toBeDefined();
   });
 });

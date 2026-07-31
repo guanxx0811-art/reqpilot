@@ -1,10 +1,13 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Result, Button, Tabs } from 'antd';
+import { Result, Button, Tabs, Drawer } from 'antd';
+import { MenuOutlined, MessageOutlined } from '@ant-design/icons';
 import { useSessions } from '../hooks';
+import { useEnsureSession } from '../hooks';
 import { LoadingState } from '@/components/LoadingState';
 import { SessionSidebar } from '../components/SessionSidebar';
 import { ConversationPanel } from '../components/ConversationPanel';
+import { MessageComposer } from '../components/MessageComposer';
 import { StructuredConclusionPanel } from '../components/StructuredConclusionPanel';
 import { ContextSelectionPanel } from '../components/ContextSelectionPanel';
 import styles from './AssistantPage.module.css';
@@ -15,26 +18,59 @@ export function AssistantPage() {
   const [selectedSessionId, setSelectedSessionId] = useState<string | undefined>(
     undefined,
   );
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   const { data: sessions, isLoading: sessionsLoading } = useSessions(
     projectId ? { projectId } : {},
   );
 
-  // Auto-select first session if none selected and sessions load
+  const {
+    ensureAndSend,
+    isCreating,
+    isSending: isWelcomeSending,
+    error: welcomeError,
+    createdSessionId,
+  } = useEnsureSession();
+
+  // ── Auto-select first session (only on first load with existing sessions) ──
   useEffect(() => {
     if (!selectedSessionId && sessions && sessions.length > 0) {
       setSelectedSessionId(sessions[0].id);
     }
   }, [sessions, selectedSessionId]);
 
-  // Validate project_id is a UUID if provided
+  // ── After welcome send creates a session, select it ──
+  const handleWelcomeSend = useCallback(
+    async (content: string) => {
+      try {
+        await ensureAndSend(content);
+      } catch {
+        // error already set in hook — keep draft visible
+      }
+    },
+    [ensureAndSend],
+  );
+
+  // ── When welcome send succeeds, select the new session ──
+  useEffect(() => {
+    if (createdSessionId && !selectedSessionId) {
+      setSelectedSessionId(createdSessionId);
+    }
+  }, [createdSessionId, selectedSessionId]);
+
+  // ── Handle session selection from drawer ──
+  const handleSelectSession = useCallback((sessionId: string) => {
+    setSelectedSessionId(sessionId);
+    setDrawerOpen(false);
+  }, []);
+
+  // ── Validate project_id ──
   const projectIdIsValid =
     !projectId ||
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       projectId,
     );
 
-  // ── Invalid project_id ──
   if (projectId && !projectIdIsValid) {
     return (
       <Result
@@ -50,56 +86,90 @@ export function AssistantPage() {
     );
   }
 
-  // ── Page loading ──
   if (sessionsLoading) {
     return <LoadingState fullPage tip="加载会话列表…" />;
   }
 
+  const hasSession = !!selectedSessionId;
+
   return (
     <div className={styles.page}>
       {/* Mock API notice */}
-      <div
-        className={styles.mockNotice}
-        style={{
-          position: 'fixed',
-          bottom: 0,
-          left: 0,
-          right: 0,
-          zIndex: 1000,
-        }}
-      >
-        ⚡ 当前使用 Mock API 演示，尚未接入真实后端 · 流式输出（streaming）尚未实现
+      <div className={styles.mockNotice}>
+        ⚡ Mock API 演示 · 流式输出尚未实现
       </div>
 
-      {/* Session sidebar */}
-      <div className={styles.sidebar}>
+      {/* Session Drawer */}
+      <Drawer
+        title={null}
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        width={310}
+        styles={{ body: { padding: 0 } }}
+      >
         <SessionSidebar
           selectedSessionId={selectedSessionId}
           projectId={projectId}
-          onSelectSession={setSelectedSessionId}
+          onSelectSession={handleSelectSession}
         />
-      </div>
+      </Drawer>
 
-      {/* Conversation workspace */}
-      <div className={selectedSessionId ? styles.conversation : styles.conversationFull}>
-        {selectedSessionId ? (
-          <ConversationPanel sessionId={selectedSessionId} />
-        ) : (
+      {/* ── Main content area ── */}
+      <div className={hasSession ? styles.conversation : styles.conversationFull}>
+        {/* Header */}
+        <div className={styles.headerBar}>
+          <div className={styles.headerLeft}>
+            <Button
+              type="text"
+              icon={<MenuOutlined />}
+              onClick={() => setDrawerOpen(true)}
+              aria-label="打开会话列表"
+            />
+            <div className={styles.headerInfo}>
+              <div className={styles.headerTitle}>
+                <MessageOutlined style={{ marginRight: 8 }} />
+                AI 需求助手
+              </div>
+              <div className={styles.headerSubtitle}>
+                通过对话梳理需求并形成结构化结论
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* ── Welcome (no session) ── */}
+        {!hasSession && (
           <div className={styles.welcome}>
-            <div style={{ textAlign: 'center' }}>
-              <p style={{ fontSize: 18, fontWeight: 500, color: 'var(--rp-title)' }}>
-                欢迎使用 AI 需求助手
+            <div className={styles.welcomeContent}>
+              <h1 className={styles.welcomeTitle}>开始梳理你的需求</h1>
+              <p className={styles.welcomeDesc}>
+                描述业务背景、目标或当前问题，AI
+                会通过对话帮助你澄清需求并整理结构化结论
               </p>
-              <p style={{ color: 'var(--rp-secondary)' }}>
-                请从左侧创建或选择一个会话开始
-              </p>
+              {welcomeError && (
+                <div className={styles.welcomeError}>
+                  {welcomeError}
+                </div>
+              )}
+              <div className={styles.welcomeComposer}>
+                <MessageComposer
+                  onSend={handleWelcomeSend}
+                  isSending={isCreating || isWelcomeSending}
+                  disabled={isCreating || isWelcomeSending}
+                />
+              </div>
             </div>
           </div>
         )}
+
+        {/* ── Active session ── */}
+        {hasSession && (
+          <ConversationPanel sessionId={selectedSessionId!} />
+        )}
       </div>
 
-      {/* Analysis workspace — only rendered when a session is selected */}
-      {selectedSessionId && (
+      {/* ── Analysis panel (only with active session) ── */}
+      {hasSession && (
         <div className={styles.analysis}>
           <div
             style={{
@@ -120,7 +190,7 @@ export function AssistantPage() {
                   label: '结构化结论',
                   children: (
                     <div style={{ flex: 1, overflow: 'hidden', height: 'calc(100vh - 120px)' }}>
-                      <StructuredConclusionPanel sessionId={selectedSessionId} />
+                      <StructuredConclusionPanel sessionId={selectedSessionId!} />
                     </div>
                   ),
                 },
@@ -129,7 +199,7 @@ export function AssistantPage() {
                   label: '上下文选择',
                   children: (
                     <div style={{ flex: 1, overflow: 'hidden', height: 'calc(100vh - 120px)' }}>
-                      <ContextSelectionPanel sessionId={selectedSessionId} />
+                      <ContextSelectionPanel sessionId={selectedSessionId!} />
                     </div>
                   ),
                 },

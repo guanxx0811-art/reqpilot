@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Button, Input, Tooltip } from 'antd';
 import { SendOutlined, PauseCircleOutlined } from '@ant-design/icons';
 
@@ -8,6 +8,7 @@ interface MessageComposerProps {
   isSending?: boolean;
   disabled?: boolean;
   disabledReason?: string;
+  autoFocus?: boolean;
 }
 
 export function MessageComposer({
@@ -16,9 +17,17 @@ export function MessageComposer({
   isSending = false,
   disabled = false,
   disabledReason,
+  autoFocus = false,
 }: MessageComposerProps) {
   const [value, setValue] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (autoFocus && inputRef.current) {
+      const timer = setTimeout(() => inputRef.current?.focus(), 100);
+      return () => clearTimeout(timer);
+    }
+  }, [autoFocus]);
 
   const handleSend = () => {
     const trimmed = value.trim();
