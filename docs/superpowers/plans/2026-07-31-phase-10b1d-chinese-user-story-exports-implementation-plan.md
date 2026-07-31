@@ -318,13 +318,14 @@ class StoryExportService:
         format: str,
         story_ids: list[UUID] | None = None,
     ) -> UserStoryExportDocument:
-        """在一次只读事务中构建完整 Export Document。"""
+        """在一次只读事务中构建完整、脱离 ORM 的 Export Document。"""
         if format not in ("markdown", "txt", "xlsx"):
             raise StoryExportInvalidFormatError(f"不支持的导出格式: {format}")
         if scope not in ("selected", "all_adopted"):
             raise StoryExportInvalidScopeError(f"不支持的导出范围: {scope}")
 
         with self._uow_factory() as uow:
+            # ── 全部 DB 读取在同一事务内完成 ──
             session = uow.brainstorm_sessions.get_by_id_any(session_id)
             if session is None:
                 raise SessionNotFoundError(f"BrainstormSession {session_id} 不存在")
@@ -335,57 +336,61 @@ class StoryExportService:
                 if project is not None:
                     project_name = project.name
 
-            # 解析 stories
+            # 加载 story + adopted version + source refs（均在事务内）
             if scope == "selected":
                 if not story_ids:
                     raise StoryExportEmptySelectionError("selected 模式需要指定 story_ids")
-                stories = self._load_selected_stories(uow, session_id, story_ids)
+                rows = self._load_selected_stories(uow, session_id, story_ids)
             else:
-                stories = self._load_all_adopted_stories(uow, session_id)
+                rows = self._load_all_adopted_stories(uow, session_id)
 
-        # 事务结束——构建 Document
-        export_items: list[UserStoryExportItem] = []
-        for story, version in stories:
-            refs = self._build_source_refs(uow, version.id)
-            item = UserStoryExportItem(
-                story_id=story.id,
-                story_number=story.story_number,
-                story_status=story.status.value,
-                version_id=version.id,
-                version_number=version.version_number,
-                title=version.title,
-                user_role=version.user_role,
-                goal=version.goal,
-                business_value=version.business_value,
-                description=version.description,
-                acceptance_criteria=version.acceptance_criteria,
-                business_rules=version.business_rules,
-                assumptions=version.assumptions,
-                dependencies=version.dependencies,
-                risks=version.risks,
-                priority=version.priority,
-                contains_assumptions=story.contains_assumptions,
-                source_refs=refs,
+            # 在事务内构建完整 Export Document——脱离 ORM Session
+            export_items: list[UserStoryExportItem] = []
+            for story, version, refs in rows:
+                item = UserStoryExportItem(
+                    story_id=story.id,
+                    story_number=story.story_number,
+                    story_status=story.status.value,
+                    version_id=version.id,
+                    version_number=version.version_number,
+                    title=version.title,
+                    user_role=version.user_role,
+                    goal=version.goal,
+                    business_value=version.business_value,
+                    description=version.description,
+                    acceptance_criteria=version.acceptance_criteria,
+                    business_rules=version.business_rules,
+                    assumptions=version.assumptions,
+                    dependencies=version.dependencies,
+                    risks=version.risks,
+                    priority=version.priority,
+                    contains_assumptions=story.contains_assumptions,
+                    source_refs=refs,
+                )
+                export_items.append(item)
+
+            document = UserStoryExportDocument(
+                export_title="ReqPilot 用户故事导出",
+                session_id=session.id,
+                session_title=session.title or "（未命名会话）",
+                session_mode=session.mode.value,
+                project_id=session.project_id,
+                project_name=project_name,
+                generated_at=datetime.now(UTC),
+                export_scope=scope,
+                story_count=len(export_items),
+                stories=export_items,
             )
-            export_items.append(item)
+            # 事务在此退出，document 包含的全部是普通 Python 值
+            return document
 
-        return UserStoryExportDocument(
-            export_title="ReqPilot 用户故事导出",
-            session_id=session.id,
-            session_title=session.title or "（未命名会话）",
-            session_mode=session.mode.value,
-            project_id=session.project_id,
-            project_name=project_name,
-            generated_at=datetime.now(UTC),
-            export_scope=scope,
-            story_count=len(export_items),
-            stories=export_items,
-        )
+        # 事务外：调用方将 document 传递给 Renderer
+        # Renderer 不访问 repository、不持有 ORM entity
 
     def _load_selected_stories(
         self, uow: UnitOfWork, session_id: UUID, story_ids: list[UUID]
     ) -> list[tuple]:
-        """加载选定的 Story，校验合法性。"""
+        """加载选定的 Story + adopted version + source refs（均在事务内）。"""
         deduped = list(dict.fromkeys(story_ids))
         result: list[tuple] = []
         for sid in deduped:
@@ -411,15 +416,17 @@ class StoryExportService:
                 raise StoryExportWrongStoryVersionError(
                     f"Version {version.id} 不属于 Story {sid}"
                 )
-            result.append((story, version))
-        # 稳定排序
-        result.sort(key=lambda x: x[0].story_number)
+            # 在事务内加载 source refs，立即物化为导出模型
+            refs = self._build_source_refs(uow, version.id)
+            result.append((story, version, refs))
+        # 稳定排序：按 story_number ASC，story_id 兜底
+        result.sort(key=lambda x: (x[0].story_number, x[0].id))
         return result
 
     def _load_all_adopted_stories(
         self, uow: UnitOfWork, session_id: UUID
     ) -> list[tuple]:
-        """加载所有活动 Story，全部必须有 adopted version。"""
+        """加载所有活动 Story + adopted version + source refs（均在事务内）。"""
         active = uow.user_stories.list_by_session(session_id, include_discarded=False)
         if not active:
             raise StoryExportNoStoriesError(
@@ -439,19 +446,22 @@ class StoryExportService:
                 raise StoryExportAdoptedVersionNotFoundError(
                     f"Story {story.id} adopted version {story.adopted_version_id} 不存在"
                 )
-            result.append((story, version))
+            # 在事务内加载 source refs，立即物化为导出模型
+            refs = self._build_source_refs(uow, version.id)
+            result.append((story, version, refs))
 
         if unadopted_ids:
             raise StoryExportAdoptedVersionRequiredError(
                 f"以下 Story 尚未采用版本，无法完整导出: {', '.join(unadopted_ids)}"
             )
 
-        result.sort(key=lambda x: x[0].story_number)
+        result.sort(key=lambda x: (x[0].story_number, x[0].id))
         return result
 
     def _build_source_refs(
         self, uow: UnitOfWork, version_id: UUID
     ) -> list[UserStoryExportSourceRef]:
+        """在事务内将 ORM SourceRef 转换为脱离 Session 的导出模型。"""
         refs = uow.user_story_source_refs.list_by_version(version_id)
         return [
             UserStoryExportSourceRef(
@@ -499,6 +509,9 @@ uv run --locked --default-index https://pypi.org/simple python -m pytest tests/u
 - 导出前后 story row_version 不变（无副作用）
 - 导出前后 adopted_version_id 不变
 - 临时 Session 导出（project_id=NULL）
+- **UoW 事务边界**：build_export_document 在事务内完成全部 DB 加载和 Document 构建，退出后不再访问 repository
+- **UoW 事务边界**：退出事务后 Renderer 可独立渲染返回的 Document（不触发 closed-session 错误）
+- **Export Document 脱离 ORM**：export_items 不包含 ORM entity，全部为普通 Python 值
 
 ### 1.5 通过测试的命令
 
