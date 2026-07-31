@@ -828,26 +828,40 @@ AI 可以建议：
 AI Assistant（应用层）
 → Skill（业务编排）
 → Model Gateway（统一模型访问）
-→ 模型（GLM-5.2）
-→ Pydantic 结构化校验
+→ 服务端配置的模型
+→ 结构化输出校验
 → 持久化
 ```
 
+关键约束：
+
+1. 三个 Skill 不能直接调用具体模型供应商的 SDK；
+2. Skill 只能调用 Model Gateway；
+3. 模型名称、provider、temperature、token limit、timeout 由服务端配置；
+4. 普通用户不能在第一批切换模型；
+5. 模型选择不是领域模型、数据库结构或 Skill 契约的固定依赖；
+6. 后续更换模型不应修改 BrainstormSession、UserStory 或 WorkOrder 快照数据结构；
+7. SkillRun 必须记录实际使用的 provider、model 和参数；
+8. 测试应通过 Model Gateway fake/stub，不依赖真实模型；
+9. 不新增自动降级链或多模型竞赛。
+
+当前开发环境默认模型为 `glm-5.2`（示例配置，可由服务端配置替换）。
+
 ### 17.2 模型角色分配
 
-沿用现有 Model Gateway 的角色体系：
+沿用现有 Model Gateway 的逻辑角色体系。Skill 通过角色（而非具体模型 ID）声明需求：
 
 - `requirement_brainstorm`：`standard` 角色，Thinking 开启、`high` reasoning effort；
 - `user_story_generation`：`standard` 角色，Thinking 开启、`high` reasoning effort；
 - `user_story_refinement`：`standard` 角色，Thinking 开启、`high` reasoning effort。
 
-不引入新的逻辑角色。
+不引入新的逻辑角色。具体模型映射由 Model Gateway 根据服务端配置决定。
 
 ### 17.3 服务端配置
 
 以下参数由服务端配置控制，普通用户不能调整：
 
-- 模型 ID（全部映射到 `glm-5.2`）；
+- 模型 ID（provider + model name）；
 - 温度；
 - Token 上限；
 - 超时；
@@ -875,8 +889,9 @@ AI Assistant（应用层）
 | skill_name | Skill 名称 |
 | skill_version | Skill 版本 |
 | prompt_version | Prompt 版本 |
+| model_provider | 模型供应商 |
 | model_id | 实际使用的模型 ID |
-| model_params | 模型参数（温度、token 上限等） |
+| model_params | 模型参数（温度、token 上限、reasoning effort 等） |
 | started_at | 开始时间 |
 | completed_at | 结束时间 |
 | latency_ms | 耗时（毫秒） |
@@ -956,26 +971,42 @@ AI Assistant（应用层）
 
 ## 19. 数据边界
 
-### 19.1 候选实体
+### 19.1 候选实体与引入批次
 
-本批次需要设计的实体及职责：
+本批次需要设计的实体及职责。每项标注引入批次，不得在 10B1-A 一次创建所有表。
 
-| 实体 | 职责 | 第一批必须 |
-|------|------|-----------|
-| BrainstormSession | 会话元数据、模式、生命周期 | 是 |
-| BrainstormMessage | 消息记录（user/ai） | 是 |
-| SessionContextSelection | 会话默认上下文 | 是 |
-| StructuredConclusionItem | 结构化结论条目（维度、内容、状态） | 是 |
-| StructuredConclusionRevision | 结论修订记录 | 是 |
-| SkillRun | Skill 执行审计 | 是 |
-| GenerationBatch | User Story 生成批次 | 是 |
-| UserStory | User Story 聚合根 | 是 |
-| UserStoryVersion | Story 版本 | 是 |
-| UserStorySourceRef | Story/Conclusion 来源引用 | 是 |
-| UserStoryWorkOrderLink | Story 与 WorkOrder 关联 | 是 |
-| WorkOrderUserStorySnapshot | WorkOrder 中 Story 版本快照 | 是 |
-| ExportJob | 导出任务记录 | 否（可延后） |
-| StoryCorrelation | Story 间关联性 | 否（可延后） |
+| 实体 | 职责 | 引入批次 | 说明 |
+|------|------|---------|------|
+| BrainstormSession | 会话元数据、模式、生命周期 | **10B1-A** | 核心实体，A 批必须 |
+| BrainstormMessage | 消息记录（user/ai） | **10B1-A** | 与 Session 共存，A 批必须 |
+| SessionContextSelection | 会话默认上下文 | **10B1-B** | 上下文选择在 B 批才需要实际使用；A 批可预留外键字段但不建独立表 |
+| SkillRun | Skill 执行审计 | **10B1-A** | A 批需要记录 fake/stub Skill 的执行审计 |
+| StructuredConclusionItem | 结构化结论条目（维度、内容、状态） | **10B1-B** | B 批引入，A 批不需要 |
+| StructuredConclusionRevision | 结论修订记录 | **10B1-B** | B 批引入，与 ConclusionItem 共存 |
+| GenerationBatch | User Story 生成批次 | **10B1-C** | C 批引入 |
+| UserStory | User Story 聚合根 | **10B1-C** | C 批引入 |
+| UserStoryVersion | Story 版本 | **10B1-C** | C 批引入 |
+| UserStorySourceRef | Story/Conclusion 来源引用 | **10B1-C** | C 批引入 |
+| UserStoryWorkOrderLink | Story 与 WorkOrder 关联 | **10B1-E** | E 批引入 |
+| WorkOrderUserStorySnapshot | WorkOrder 中 Story 版本快照 | **10B1-E** | E 批引入 |
+| ExportJob | 导出任务记录 | **10B1-D（可延后）** | 同步导出可不需要独立实体；如需异步导出则在 D 批引入 |
+| StoryCorrelation | Story 间关联性 | 延后 | 第一批不做 |
+
+### 19.1.1 10B1-A 最小实体集合
+
+10B1-A 仅创建以下实体的数据库表和 Repository：
+
+- `BrainstormSession`
+- `BrainstormMessage`
+- `SkillRun`
+
+理由：
+
+- `SessionContextSelection`：A 批会话创建时不需要上下文选择，可在 B 批消息发送时再引入；
+- `StructuredConclusionItem` 及后续实体：属于 B～E 批功能，不在 A 批 Migration 中提前创建；
+- A 批的目标是「会话存在、消息可存、Skill 可注册、审计可记录」，不需要后续业务实体的表结构。
+
+如果某个实体只在后续批次使用：可以在设计中保留字段定义，但不要求在 10B1-A Migration 中提前创建，除非缺少它会阻塞当前批次的真实闭环。
 
 ### 19.2 设计原则
 
@@ -1400,33 +1431,104 @@ AI 需求助手
 
 ## 26. 实施拆分建议
 
-推荐拆成 6 个开发批次，每批独立验证、独立提交。不把全部实现压成一个超大批次。
+### 26.0 执行规则
 
-### 26.1 10B1-A：领域模型、会话、Skill 运行基础
+Phase 10B1 采用**逐批设计、逐批实现、逐批验收**。
 
-**目标**：建立 Phase 10B1 的核心领域模型和数据持久化基础。
+当前下一份实施计划只允许覆盖：
 
-**后端范围**：
+> **10B1-A：领域模型、会话与 Skill 运行基础**
 
-- BrainstormSession、BrainstormMessage、SessionContextSelection 实体和 Repository；
-- SkillRun 实体和审计记录；
-- 会话 CRUD API；
-- 会话生命周期（归档/恢复/删除）；
-- 项目绑定 API；
-- 会话默认上下文更新 API；
-- Model Gateway 接入 Skill 调用的基础通道（不含具体 Skill 实现）。
+不得在同一实施计划中同时开发 10B1-B～F。
 
-**前端范围**：
+必须遵守：
 
-- 会话列表页面骨架；
-- 新建会话对话框；
-- 会话基本操作（归档/恢复/删除）。
+1. 设计文档描述完整产品边界，实施计划按批次拆分；
+2. 每批完成后需要独立验收（测试通过 + 停止条件满足）；
+3. 后一批不得在前一批未验收时提前实现；
+4. 不因为数据模型已经设计，就提前实现后续业务接口；
+5. 不为后续批次提前开发完整 UI；
+6. 共用基础设施只能实现当前批次真实需要的最小部分；
+7. 禁止一次创建覆盖六批的超大开发任务；
+8. 每批 Migration 只包含该批真实需要的表和字段。
 
-**直接测试**：Domain Entity 测试、Repository 测试、API 测试、会话生命周期测试。
+### 26.1 10B1-A：领域模型、会话与 Skill 运行基础
 
-**停止条件**：会话 CRUD 完整可用，SkillRun 审计记录写入可验证。
+**目标**：建立可供后续批次使用的基础骨架——会话存在、消息可存、Skill 可注册、审计可记录。
 
-**不包含**：结构化结论、User Story、Skill 业务实现。
+#### 26.1.1 10B1-A 应包含
+
+**领域与持久化**：
+
+- BrainstormSession 实体、ORM Model、Repository、Migration；
+- BrainstormMessage 实体、ORM Model、Repository、Migration；
+- SkillRun 实体、ORM Model、Repository、Migration；
+- 临时模式（`project_id=null`）与项目模式（`project_id` 非空）；
+- 最小项目隔离（`project_id` 服务端校验）。
+
+**会话生命周期**：
+
+- 创建会话（自动持久化，临时或项目模式）；
+- 读取会话（单个 + 列表）；
+- 修改会话标题；
+- 归档会话（归档后只读）；
+- 恢复会话（从归档恢复）；
+- 一次性项目绑定（临时 → 项目，不可逆，需用户确认）。
+
+**Skill 基础设施**：
+
+- Skill 定义与注册（接口/抽象类，三个 Skill 的骨架）；
+- Skill 通过 Model Gateway 调用适配接口（不包含具体 Prompt 和业务逻辑）；
+- Fake/stub Skill 执行（用于验证调用链和审计记录）；
+- SkillRun 基础审计写入。
+
+**执行控制**：
+
+- 单会话单运行任务约束（同一会话同时只允许一个 AI 任务）；
+- `request_id` 基础幂等（消息发送去重）；
+- `generation_intent_id` 基础幂等（生成操作去重）；
+- 任务状态与迟到结果拒绝基础。
+
+**API**：
+
+- 会话 CRUD API（create/list/get/update/archive/restore/delete）；
+- 项目绑定 API（bind-project）；
+- 后续批次需要的 API 契约骨架（路由注册，返回 501 Not Implemented，明确标注属于哪一批）。
+
+**测试**：
+
+- Domain Entity 测试；
+- Repository 测试（真实 PostgreSQL）；
+- API 测试（会话 CRUD + 生命周期）；
+- 项目隔离测试；
+- Fake/stub Skill 执行 + SkillRun 审计写入测试；
+- `request_id` / `generation_intent_id` 幂等测试。
+
+**停止条件**：
+
+- 会话 CRUD 完整可用；
+- 临时会话和项目会话创建、绑定、归档、恢复、删除均可用；
+- SkillRun 审计记录写入可验证；
+- Fake/stub Skill 调用链（AI Assistant → Skill → Model Gateway stub → 审计）完整可运行；
+- 单会话任务互斥（409 Conflict）可验证；
+- 幂等去重可验证。
+
+#### 26.1.2 10B1-A 不应包含
+
+- 完整聊天 streaming UI（只需 API 级别的 SSE 骨架）；
+- 真实头脑风暴业务输出（只用 fake/stub）；
+- 结构化结论完整编辑流程；
+- StructuredConclusionItem / StructuredConclusionRevision 表；
+- SessionContextSelection 表（可在 B 批消息发送时引入）；
+- User Story Generation Batch；
+- User Story Version；
+- 版本比较和采用；
+- MD/TXT/XLSX 导出；
+- AI 分组建议；
+- WorkOrder Story 快照创建；
+- 完整 AI 助手 React 页面（只需最小会话列表页面验证 API）；
+- 真实模型联合测试；
+- Phase 10B1-B～F 的业务功能。
 
 ### 26.2 10B1-B：头脑风暴消息与结构化结论
 
@@ -1595,7 +1697,8 @@ AI 需求助手
 - 候选版本（candidate version）；
 - WorkOrder（需求工作单）；
 - Skill（不称 Agent、Plugin 或 Tool）；
-- Model Gateway；
+- Model Gateway（统一模型访问层）；
+- 服务端配置的模型（不称 GLM-5.2、特定供应商模型）；
 - 受控生成（Controlled Generation）。
 
 ### 27.3 关键概念区分检查
@@ -1612,6 +1715,8 @@ AI 需求助手
 | ai_suggested | needs_clarification | 否 | 前者是建议可确认，后者是待用户澄清 |
 | confirmed | adopted | 否 | confirmed 是 Story 状态，adopted 是版本采用关系 |
 | Skill 边界 | LLM 发挥空间 | 否 | Skill 固定输入输出契约和禁止行为，LLM 可在边界内灵活调整 |
+| 默认模型示例 | 固定架构依赖 | 否 | GLM-5.2 仅作为当前开发环境默认配置示例，不进入领域模型、数据库结构或 Skill 契约 |
+| 服务端配置 | 用户选择 | 否 | 模型参数由服务端配置控制，普通用户不能切换模型 |
 
 ### 27.4 Phase 10B 后续能力泄漏检查
 
@@ -1623,23 +1728,55 @@ AI 需求助手
 - 全项目 RAG（明确列为 non-goal）；
 - 影响分析（明确列为 non-goal）。
 
-### 27.5 Migration 检查
+### 27.5 模型绑定检查
 
-本文档不包含 Migration 语句或 DDL，仅定义候选实体和关系。本轮不修改数据库结构。
+- 全文不以 GLM-5.2 作为固定架构依赖；
+- GLM-5.2 仅在第 17.1 节作为「当前开发环境默认模型（示例配置）」出现一次；
+- 调用链图示使用「服务端配置的模型」；
+- Skill 契约不依赖具体模型 ID；
+- SkillRun 审计记录包含 `model_provider` 和 `model_id`，模型可替换；
+- 测试策略明确使用 FakeModelGateway/stub，不依赖真实模型。
 
-### 27.6 验收标准可验证性检查
+### 27.6 实施计划边界检查
+
+- 下一份实施计划只覆盖 10B1-A；
+- 10B1-A 不包含 B～F 的功能；
+- 10B1-A 只创建 3 张表（BrainstormSession、BrainstormMessage、SkillRun）；
+- 每个候选实体都有明确引入批次（19.1 节）；
+- 没有一次性创建所有表的要求；
+- 没有提前实现后续业务接口的要求；
+- 没有提前开发完整 UI 的要求。
+
+### 27.7 Migration 检查
+
+本文档不包含 Migration 语句或 DDL，仅定义候选实体和关系。本轮不修改数据库结构。10B1-A 实施时仅创建 3 张必需的数据库表，后续批次按需扩展。
+
+### 27.8 验收标准可验证性检查
 
 30 项验收标准均为可观察、可测试的行为表述。每一项都可以在实施完成后逐条确认。
 
-### 27.7 范围适合性检查
+### 27.9 范围适合性检查
 
 本文档覆盖的范围适合作为一个独立实施计划的基础：
 
 - 每个模块有明确的输入输出契约；
 - 每个 API 有明确的概念路径和职责；
-- 每个实体有明确的字段和关系；
+- 每个实体有明确的字段、关系和引入批次；
 - 实施拆分为 6 个独立验证的批次；
-- 每个批次有清晰的目标、范围、测试和停止条件。
+- 每个批次有清晰的目标、范围、测试和停止条件；
+- 10B1-A 的应包含/不应包含边界明确，可直接转化为实施计划；
+- 执行规则明确：逐批设计、逐批实现、逐批验收。
+
+### 27.10 产品规则不变性检查
+
+- AI 助手仍是辅助流程；
+- 三个 Skill 定义保持不变；
+- 中文 MD/TXT/XLSX 导出仍属于 10B1-D；
+- WorkOrder 快照仍属于 10B1-E；
+- 已确认结论不能被 AI 静默覆盖；
+- User Story 由用户显式点击生成；
+- 临时会话不能读取项目资产；
+- 项目绑定后不能静默切换项目。
 
 ---
 
@@ -1691,3 +1828,4 @@ AI 需求助手
 | 日期 | 版本 | 变更 |
 |------|------|------|
 | 2026-07-31 | v1.0 | Phase 10B1 AI 需求助手与 User Story Draft 完整设计规格 |
+| 2026-07-31 | v1.1 | 聚焦修订：解耦 GLM-5.2 固定依赖、增加逐批实施执行规则、锁定 10B1-A 范围边界、标注各实体引入批次、扩展自检清单 |
