@@ -1,10 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
-import { Button, Input, Tooltip } from 'antd';
-import { SendOutlined, PauseCircleOutlined } from '@ant-design/icons';
+import { Input } from 'antd';
 
 interface MessageComposerProps {
   onSend: (content: string) => void;
-  onCancel?: () => void;
   isSending?: boolean;
   disabled?: boolean;
   disabledReason?: string;
@@ -15,9 +13,16 @@ interface MessageComposerProps {
 const DEFAULT_PLACEHOLDER =
   '描述你想分析的需求，例如：我们需要优化退款审批流程……';
 
+const HINT_STYLE: React.CSSProperties = {
+  fontSize: 11,
+  color: 'var(--rp-secondary)',
+  textAlign: 'right',
+  marginTop: 4,
+  userSelect: 'none',
+};
+
 export function MessageComposer({
   onSend,
-  onCancel,
   isSending = false,
   disabled = false,
   disabledReason,
@@ -50,54 +55,29 @@ export function MessageComposer({
     }
   };
 
-  const input = (
-    <Input.TextArea
-      ref={inputRef}
-      value={value}
-      onChange={(e) => setValue(e.target.value)}
-      onKeyDown={handleKeyDown}
-      onCompositionStart={() => {
-        composingRef.current = true;
-      }}
-      onCompositionEnd={() => {
-        composingRef.current = false;
-      }}
-      placeholder={placeholder}
-      autoSize={{ minRows: 3, maxRows: 8 }}
-      disabled={disabled || isSending}
-      aria-label="输入需求分析内容"
-    />
-  );
-
   return (
-    <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
-      <div style={{ flex: 1 }}>
-        {disabled && disabledReason ? (
-          <Tooltip title={disabledReason}>{input}</Tooltip>
-        ) : (
-          input
-        )}
+    <div>
+      <Input.TextArea
+        ref={inputRef}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={handleKeyDown}
+        onCompositionStart={() => {
+          composingRef.current = true;
+        }}
+        onCompositionEnd={() => {
+          composingRef.current = false;
+        }}
+        placeholder={placeholder}
+        autoSize={{ minRows: 3, maxRows: 8 }}
+        disabled={disabled || isSending}
+        aria-label="输入需求分析内容"
+      />
+      <div style={HINT_STYLE}>
+        {disabled && disabledReason
+          ? disabledReason
+          : 'Enter 发送 · Shift+Enter 换行'}
       </div>
-
-      {isSending ? (
-        <Button
-          type="text"
-          danger
-          icon={<PauseCircleOutlined />}
-          onClick={onCancel}
-          aria-label="停止生成"
-          style={{ flexShrink: 0 }}
-        />
-      ) : (
-        <Button
-          type="primary"
-          icon={<SendOutlined />}
-          onClick={handleSend}
-          disabled={!value.trim() || disabled}
-          aria-label="发送消息"
-          style={{ flexShrink: 0 }}
-        />
-      )}
     </div>
   );
 }

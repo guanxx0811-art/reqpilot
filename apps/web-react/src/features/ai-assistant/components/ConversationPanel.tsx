@@ -1,5 +1,5 @@
 import { Skeleton } from 'antd';
-import { useMessages, useSession, useSendTurn, useCancelRun, useRetryStructuredExtraction } from '../hooks';
+import { useMessages, useSession, useSendTurn, useRetryStructuredExtraction } from '../hooks';
 import { ErrorState } from '@/components/ErrorState';
 import { MessageBubble } from './MessageBubble';
 import { MessageComposer } from './MessageComposer';
@@ -14,7 +14,6 @@ export function ConversationPanel({ sessionId }: ConversationPanelProps) {
   const { data: session } = useSession(sessionId);
   const { data: messages, isLoading, isError, refetch } = useMessages(sessionId);
   const sendTurn = useSendTurn();
-  const cancelRun = useCancelRun();
   const retryStructure = useRetryStructuredExtraction();
 
   const isArchived = session?.status === 'archived';
@@ -22,11 +21,6 @@ export function ConversationPanel({ sessionId }: ConversationPanelProps) {
 
   const handleSend = (content: string) => {
     sendTurn.mutate({ sessionId, content });
-  };
-
-  const handleCancel = () => {
-    // Use a placeholder turnId for mock
-    cancelRun.mutate({ sessionId, turnId: 'current' });
   };
 
   const handleRetryStructure = (turnId: string) => {
@@ -71,7 +65,6 @@ export function ConversationPanel({ sessionId }: ConversationPanelProps) {
         <div className={styles.composerArea}>
           <MessageComposer
             onSend={handleSend}
-            onCancel={handleCancel}
             isSending={isSending}
             disabled={isArchived}
             disabledReason={isArchived ? '此会话已归档，只读' : undefined}
@@ -113,7 +106,6 @@ export function ConversationPanel({ sessionId }: ConversationPanelProps) {
       <div className={styles.composerArea}>
         <MessageComposer
           onSend={handleSend}
-          onCancel={handleCancel}
           isSending={isSending}
           disabled={isArchived}
           disabledReason={isArchived ? '此会话已归档，只读' : undefined}

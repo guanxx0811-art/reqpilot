@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Result, Button, Tabs, Drawer } from 'antd';
 import { MenuOutlined, MessageOutlined } from '@ant-design/icons';
-import { useSessions } from '../hooks';
+import { useSessions, useMessages, useSendTurn } from '../hooks';
 import { useEnsureSession } from '../hooks';
 import { LoadingState } from '@/components/LoadingState';
 import { SessionSidebar } from '../components/SessionSidebar';
@@ -24,6 +24,9 @@ export function AssistantPage() {
     projectId ? { projectId } : {},
   );
 
+  // ── Messages for the active session (disabled when no session) ──
+  const { data: messages } = useMessages(selectedSessionId);
+
   const {
     ensureAndSend,
     isCreating,
@@ -31,6 +34,10 @@ export function AssistantPage() {
     error: welcomeError,
     createdSessionId,
   } = useEnsureSession();
+
+  // ── For sending to an existing empty session ──
+  const sendTurn = useSendTurn();
+  const isSessionSending = sendTurn.isPending;
 
   // ── Auto-select first session (only on first load with existing sessions) ──
   useEffect(() => {
@@ -45,7 +52,7 @@ export function AssistantPage() {
       try {
         await ensureAndSend(content);
       } catch {
-        // error already set in hook — keep draft visible
+        // error stays in hook — draft preserved
       }
     },
     [ensureAndSend],
@@ -63,6 +70,22 @@ export function AssistantPage() {
     setSelectedSessionId(sessionId);
     setDrawerOpen(false);
   }, []);
+
+  // ── Handle message send from empty session (state B) ──
+  const handleEmptySessionSend = useCallback(
+    (content: string) => {
+      if (!selectedSessionId) return;
+      sendTurn.mutate(
+        { sessionId: selectedSessionId, content },
+        {
+          onError: () => {
+            // draft preserved in textarea (value not cleared on error)
+          },
+        },
+      );
+    },
+    [selectedSessionId, sendTurn],
+  );
 
   // ── Validate project_id ──
   const projectIdIsValid =
@@ -91,10 +114,38 @@ export function AssistantPage() {
   }
 
   const hasSession = !!selectedSessionId;
+  const hasMessages = !!(messages && messages.length > 0);
+
+  // ── Render helper: welcome content (state A + state B) ──
+  const renderWelcome = (
+    title: string,
+    subtitle: string,
+    showError: boolean,
+    onSend: (content: string) => void,
+    composerAutoFocus: boolean,
+  ) => (
+    <div className={styles.welcome}>
+      <div className={styles.welcomeContent}>
+        <h1 className={styles.welcomeTitle}>{title}</h1>
+        <p className={styles.welcomeDesc}>{subtitle}</p>
+        {showError && welcomeError && (
+          <div className={styles.welcomeError}>{welcomeError}</div>
+        )}
+        <div className={styles.welcomeComposer}>
+          <MessageComposer
+            onSend={onSend}
+            isSending={isCreating || isWelcomeSending || isSessionSending}
+            disabled={isCreating || isWelcomeSending || isSessionSending}
+            autoFocus={composerAutoFocus}
+          />
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div className={styles.page}>
-      {/* Mock API notice — full-width top banner */}
+      {/* Mock API notice */}
       <div className={styles.mockNotice}>
         Mock API 演示 · 暂未接入真实后端和流式输出
       </div>
@@ -116,100 +167,95 @@ export function AssistantPage() {
 
       {/* ── Main content row ── */}
       <div className={styles.main}>
-        {/* Conversation column */}
-        <div className={hasSession ? styles.conversation : styles.conversationFull}>
+        {/* Conversation column (full width when no analysis) */}
+        <div className={hasMessages ? styles.conversation : styles.conversationFull}>
           {/* Header */}
           <div className={styles.headerBar}>
-          <div className={styles.headerLeft}>
-            <Button
-              type="text"
-              icon={<MenuOutlined />}
-              onClick={() => setDrawerOpen(true)}
-              aria-label="打开会话列表"
-            />
-            <div className={styles.headerInfo}>
-              <div className={styles.headerTitle}>
-                <MessageOutlined style={{ marginRight: 8 }} />
-                AI 需求助手
-              </div>
-              <div className={styles.headerSubtitle}>
-                通过对话梳理需求并形成结构化结论
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* ── Welcome (no session) ── */}
-        {!hasSession && (
-          <div className={styles.welcome}>
-            <div className={styles.welcomeContent}>
-              <h1 className={styles.welcomeTitle}>开始梳理你的需求</h1>
-              <p className={styles.welcomeDesc}>
-                描述业务背景、目标或当前问题，AI
-                会通过对话帮助你澄清需求并整理结构化结论
-              </p>
-              {welcomeError && (
-                <div className={styles.welcomeError}>
-                  {welcomeError}
+            <div className={styles.headerLeft}>
+              <Button
+                type="text"
+                icon={<MenuOutlined />}
+                onClick={() => setDrawerOpen(true)}
+                aria-label="打开会话列表"
+              />
+              <div className={styles.headerInfo}>
+                <div className={styles.headerTitle}>
+                  <MessageOutlined style={{ marginRight: 8 }} />
+                  AI 需求助手
                 </div>
-              )}
-              <div className={styles.welcomeComposer}>
-                <MessageComposer
-                  onSend={handleWelcomeSend}
-                  isSending={isCreating || isWelcomeSending}
-                  disabled={isCreating || isWelcomeSending}
-                />
+                <div className={styles.headerSubtitle}>
+                  通过对话梳理需求并形成结构化结论
+                </div>
               </div>
             </div>
           </div>
-        )}
 
-        {/* ── Active session ── */}
-        {hasSession && (
-          <ConversationPanel sessionId={selectedSessionId!} />
-        )}
-        </div>{/* conversation column */}
+          {/* State A: no session selected */}
+          {!hasSession &&
+            renderWelcome(
+              '开始梳理你的需求',
+              '描述业务背景、目标或当前问题，AI 会通过对话帮助你澄清需求并整理结构化结论',
+              true,
+              handleWelcomeSend,
+              false,
+            )}
 
-        {/* ── Analysis panel (only with active session, INSIDE main row) ── */}
-        {hasSession && (
-          <div className={styles.analysis}>
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              height: '100%',
-              overflow: 'hidden',
-            }}
-          >
-            <Tabs
-              defaultActiveKey="conclusions"
-              size="small"
-              style={{ flex: 1, display: 'flex', flexDirection: 'column' }}
-              tabBarStyle={{ padding: '0 16px', marginBottom: 0 }}
-              items={[
-                {
-                  key: 'conclusions',
-                  label: '结构化结论',
-                  children: (
-                    <div style={{ flex: 1, overflow: 'hidden', height: 'calc(100vh - 120px)' }}>
-                      <StructuredConclusionPanel sessionId={selectedSessionId!} />
-                    </div>
-                  ),
-                },
-                {
-                  key: 'context',
-                  label: '上下文选择',
-                  children: (
-                    <div style={{ flex: 1, overflow: 'hidden', height: 'calc(100vh - 120px)' }}>
-                      <ContextSelectionPanel sessionId={selectedSessionId!} />
-                    </div>
-                  ),
-                },
-              ]}
-            />
-          </div>
+          {/* State B: session selected, no messages yet */}
+          {hasSession && !hasMessages &&
+            renderWelcome(
+              '开始需求分析对话',
+              '描述你的需求，AI 会通过追问帮助你补充目标、范围、规则与验收标准',
+              false,
+              handleEmptySessionSend,
+              true,
+            )}
+
+          {/* State C: session with messages */}
+          {hasSession && hasMessages && (
+            <ConversationPanel sessionId={selectedSessionId!} />
+          )}
         </div>
-      )}
+
+        {/* Analysis panel — only when there are real messages */}
+        {hasSession && hasMessages && (
+          <div className={styles.analysis}>
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                height: '100%',
+                overflow: 'hidden',
+              }}
+            >
+              <Tabs
+                defaultActiveKey="conclusions"
+                size="small"
+                style={{ flex: 1, display: 'flex', flexDirection: 'column' }}
+                tabBarStyle={{ padding: '0 16px', marginBottom: 0 }}
+                items={[
+                  {
+                    key: 'conclusions',
+                    label: '结构化结论',
+                    children: (
+                      <div style={{ flex: 1, overflow: 'hidden', height: 'calc(100vh - 120px)' }}>
+                        <StructuredConclusionPanel sessionId={selectedSessionId!} />
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'context',
+                    label: '上下文选择',
+                    children: (
+                      <div style={{ flex: 1, overflow: 'hidden', height: 'calc(100vh - 120px)' }}>
+                        <ContextSelectionPanel sessionId={selectedSessionId!} />
+                      </div>
+                    ),
+                  },
+                ]}
+              />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
