@@ -97,7 +97,7 @@ class BrainstormSessionService:
             uow.commit()
 
     def bind_project(self, session_id: UUID, project_id: UUID) -> BrainstormSession:
-        """一次性绑定项目——仅临时会话可调用。"""
+        """一次性绑定项目——同时同步该 session 下临时 Story 的项目归属。"""
         with self._uow_factory() as uow:
             # 验证项目存在
             project = uow.projects.get_by_id(project_id)
@@ -110,5 +110,9 @@ class BrainstormSessionService:
 
             session.bind_project(project_id)
             updated = uow.brainstorm_sessions.update(session)
+
+            # 同步 Story 项目归属
+            uow.user_stories.update_project_id(session_id, project_id)
+
             uow.commit()
             return updated
