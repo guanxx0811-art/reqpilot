@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Result, Button, Tabs, Tooltip } from 'antd';
-import { ExportOutlined, SnippetsOutlined } from '@ant-design/icons';
+import { Result, Button, Tabs } from 'antd';
 import { useSessions } from '../hooks';
 import { LoadingState } from '@/components/LoadingState';
 import { SessionSidebar } from '../components/SessionSidebar';
@@ -136,35 +135,6 @@ export function AssistantPage() {
                 },
               ]}
             />
-            <div
-              style={{
-                padding: '8px 16px',
-                borderTop: '1px solid var(--rp-normal-border)',
-                display: 'flex',
-                gap: 8,
-              }}
-            >
-              <Tooltip title="后续阶段开放">
-                <Button
-                  size="small"
-                  icon={<ExportOutlined />}
-                  disabled
-                  style={{ flex: 1 }}
-                >
-                  导出
-                </Button>
-              </Tooltip>
-              <Tooltip title="后续阶段开放">
-                <Button
-                  size="small"
-                  icon={<SnippetsOutlined />}
-                  disabled
-                  style={{ flex: 1 }}
-                >
-                  创建工作单
-                </Button>
-              </Tooltip>
-            </div>
           </div>
         ) : null}
       </div>

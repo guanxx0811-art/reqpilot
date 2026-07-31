@@ -26,14 +26,14 @@ describe('Conclusions and Context (Task 4)', () => {
     });
   });
 
-  it('shows export and work order buttons disabled', async () => {
+  it('export and work order buttons are not rendered', async () => {
     await createAndSelectSession();
+    // These future features must not appear in the DOM
     await waitFor(() => {
-      // The export button is disabled with tooltip
-      const exportBtns = screen.getAllByRole('button', { name: /导出/ });
-      expect(exportBtns.length).toBeGreaterThanOrEqual(1);
-      expect(exportBtns[0]).toBeDisabled();
+      expect(screen.getByText(/AI 尚未生成结构化结论/)).toBeDefined();
     });
+    expect(screen.queryByRole('button', { name: /导出/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /创建工作单/ })).toBeNull();
   });
 
   it('shows empty conclusion message for new session', async () => {
