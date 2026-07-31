@@ -84,6 +84,9 @@ from reqpilot.infrastructure.database.repositories.work_order_review_decision_re
 from reqpilot.infrastructure.database.repositories.work_order_review_submission_repository import (
     SqlAlchemyWorkOrderReviewSubmissionRepository,
 )
+from reqpilot.infrastructure.database.repositories.work_order_story_snapshot_repository import (
+    SqlAlchemyWorkOrderStorySnapshotRepository,
+)
 from reqpilot.infrastructure.database.repositories.workflow_execution_repository import (
     SqlAlchemyWorkflowExecutionRepository,
 )
@@ -124,6 +127,7 @@ class SqlAlchemyUnitOfWork:
         self._user_stories: SqlAlchemyUserStoryRepository | None = None
         self._user_story_versions: SqlAlchemyUserStoryVersionRepository | None = None
         self._user_story_source_refs: SqlAlchemyUserStorySourceRefRepository | None = None
+        self._work_order_story_snapshots: SqlAlchemyWorkOrderStorySnapshotRepository | None = None
 
     def __enter__(self) -> SqlAlchemyUnitOfWork:
         self._session = self._session_factory()
@@ -161,6 +165,9 @@ class SqlAlchemyUnitOfWork:
         self._user_stories = SqlAlchemyUserStoryRepository(self._session)
         self._user_story_versions = SqlAlchemyUserStoryVersionRepository(self._session)
         self._user_story_source_refs = SqlAlchemyUserStorySourceRefRepository(self._session)
+        self._work_order_story_snapshots = SqlAlchemyWorkOrderStorySnapshotRepository(
+            self._session
+        )
         return self
 
     def __exit__(
@@ -201,6 +208,7 @@ class SqlAlchemyUnitOfWork:
             self._user_stories = None
             self._user_story_versions = None
             self._user_story_source_refs = None
+            self._work_order_story_snapshots = None
 
     @property
     def work_orders(self) -> SqlAlchemyWorkOrderRepository:
@@ -336,6 +344,11 @@ class SqlAlchemyUnitOfWork:
     def user_story_source_refs(self) -> SqlAlchemyUserStorySourceRefRepository:
         assert self._user_story_source_refs is not None
         return self._user_story_source_refs
+
+    @property
+    def work_order_story_snapshots(self) -> SqlAlchemyWorkOrderStorySnapshotRepository:
+        assert self._work_order_story_snapshots is not None
+        return self._work_order_story_snapshots
 
     def commit(self) -> None:
         assert self._session is not None
