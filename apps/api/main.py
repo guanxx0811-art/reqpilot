@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from apps.api.error_handlers import register_retrieval_error_handlers
 from apps.api.request_context import RequestIdMiddleware
 from apps.api.routers import (
+    brainstorm,
     document_versions,
     documents,
     evaluations,
@@ -32,6 +33,7 @@ app.include_router(reviews.router)
 app.include_router(work_orders.router)
 app.include_router(requirements.router)
 app.include_router(evaluations.router)
+app.include_router(brainstorm.router)
 
 # Error handlers（B6 retrieval 相关）
 register_retrieval_error_handlers(app)

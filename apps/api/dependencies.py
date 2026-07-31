@@ -520,3 +520,40 @@ def get_work_order_edit_lock_service(
     )
 
     return WorkOrderEditLockService(uow_factory=uow_factory)
+
+
+# ------------------------------------------------------------------ #
+# Phase 10B1-A：Brainstorm Session & SkillRun Services
+# ------------------------------------------------------------------ #
+
+
+def get_brainstorm_session_service(
+    uow_factory: Annotated[Callable[[], UnitOfWork], Depends(get_uow_factory)],
+) -> Any:
+    """构造 BrainstormSessionService——Phase 10B1-A 会话生命周期。"""
+    from reqpilot.application.services.brainstorm_session_service import (
+        BrainstormSessionService,
+    )
+
+    return BrainstormSessionService(uow_factory)
+
+
+def get_skill_run_service(
+    uow_factory: Annotated[Callable[[], UnitOfWork], Depends(get_uow_factory)],
+) -> Any:
+    """构造 SkillRunService——Phase 10B1-A fake/stub Skill 执行。
+
+    10B1-A 使用 FakeModelGateway；后续批次替换为真实 ModelGateway。
+    """
+    from reqpilot.ai.skills.definitions import _BrainstormOutput
+    from reqpilot.ai.skills.executor import SkillExecutor
+    from reqpilot.ai.skills.registry import create_default_registry
+    from reqpilot.application.services.skill_run_service import SkillRunService
+    from tests.fakes.model_gateway import FakeModelGateway
+    from uuid import uuid4
+
+    registry = create_default_registry()
+    fake_output = _BrainstormOutput(reply="stub", task_id=uuid4())
+    gateway = FakeModelGateway(result=fake_output)
+    executor = SkillExecutor(registry, gateway)
+    return SkillRunService(uow_factory, executor)
