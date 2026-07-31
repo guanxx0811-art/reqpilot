@@ -6,7 +6,11 @@ from uuid import uuid4
 
 import pytest
 
-from reqpilot.ai.skills.brainstorm_schemas import RequirementBrainstormInput, RequirementBrainstormOutput, StructuredDelta
+from reqpilot.ai.skills.brainstorm_schemas import (
+    RequirementBrainstormInput,
+    RequirementBrainstormOutput,
+    StructuredDelta,
+)
 from reqpilot.ai.skills.executor import SkillExecutionRequest, SkillExecutor
 from reqpilot.ai.skills.registry import create_default_registry
 from reqpilot.domain.enums import SkillRunStatus
@@ -14,12 +18,31 @@ from reqpilot.domain.errors import ModelGatewayError, SkillNotRegisteredError
 from reqpilot.domain.modeling import ModelRole
 from tests.fakes.model_gateway import FakeModelGateway
 
+_DELTA = StructuredDelta(actions=[], source_refs=[], assumptions=[])
+
+
+def _make_input(msg: str = "hello") -> RequirementBrainstormInput:
+    return RequirementBrainstormInput(
+        session_id=uuid4(),
+        session_mode="exploratory",
+        current_user_message=msg,
+        skill_version="1.0.0",
+        prompt_version="1.0.0",
+        generation_intent_id=uuid4(),
+    )
+
+
+def _make_output(reply: str = "ok") -> RequirementBrainstormOutput:
+    return RequirementBrainstormOutput(
+        assistant_reply=reply,
+        structured_delta=_DELTA,
+    )
+
 
 class TestSkillExecutorWithFakeGateway:
     def test_execute_registered_skill_succeeds(self) -> None:
         registry = create_default_registry()
-        fake_output = RequirementBrainstormOutput(assistant_reply="fake reply", structured_delta=StructuredDelta(actions=[], source_refs=[], assumptions=[]))
-        gateway = FakeModelGateway(result=fake_output)
+        gateway = FakeModelGateway(result=_make_output("fake reply"))
         executor = SkillExecutor(registry, gateway)
 
         request = SkillExecutionRequest(
@@ -28,7 +51,7 @@ class TestSkillExecutorWithFakeGateway:
             session_id=uuid4(),
             request_id=uuid4(),
             generation_intent_id=uuid4(),
-            input_payload=RequirementBrainstormInput(session_id=uuid4(), session_mode="exploratory", current_user_message="hello", skill_version="1.0.0", prompt_version="1.0.0", generation_intent_id=uuid4()),
+            input_payload=_make_input(),
         )
 
         result = executor.execute(request)
@@ -42,7 +65,7 @@ class TestSkillExecutorWithFakeGateway:
 
     def test_execute_unregistered_skill_raises(self) -> None:
         registry = create_default_registry()
-        gateway = FakeModelGateway(result=RequirementBrainstormOutput(assistant_reply="x", structured_delta=StructuredDelta(actions=[], source_refs=[], assumptions=[])))
+        gateway = FakeModelGateway(result=_make_output("x"))
         executor = SkillExecutor(registry, gateway)
 
         request = SkillExecutionRequest(
@@ -51,7 +74,7 @@ class TestSkillExecutorWithFakeGateway:
             session_id=uuid4(),
             request_id=uuid4(),
             generation_intent_id=uuid4(),
-            input_payload=RequirementBrainstormInput(session_id=uuid4(), session_mode="exploratory", current_user_message="hello", skill_version="1.0.0", prompt_version="1.0.0", generation_intent_id=uuid4()),
+            input_payload=_make_input(),
         )
 
         with pytest.raises(SkillNotRegisteredError):
@@ -60,7 +83,7 @@ class TestSkillExecutorWithFakeGateway:
     def test_gateway_error_propagates_as_failed(self) -> None:
         registry = create_default_registry()
         gateway = FakeModelGateway(
-            result=RequirementBrainstormOutput(assistant_reply="x", structured_delta=StructuredDelta(actions=[], source_refs=[], assumptions=[])),
+            result=_make_output("x"),
             error=ModelGatewayError("simulated gateway error"),
         )
         executor = SkillExecutor(registry, gateway)
@@ -71,7 +94,7 @@ class TestSkillExecutorWithFakeGateway:
             session_id=uuid4(),
             request_id=uuid4(),
             generation_intent_id=uuid4(),
-            input_payload=RequirementBrainstormInput(session_id=uuid4(), session_mode="exploratory", current_user_message="hello", skill_version="1.0.0", prompt_version="1.0.0", generation_intent_id=uuid4()),
+            input_payload=_make_input(),
         )
 
         result = executor.execute(request)
@@ -81,8 +104,7 @@ class TestSkillExecutorWithFakeGateway:
 
     def test_fake_gateway_calls_recorded(self) -> None:
         registry = create_default_registry()
-        fake_output = RequirementBrainstormOutput(assistant_reply="recorded", structured_delta=StructuredDelta(actions=[], source_refs=[], assumptions=[]))
-        gateway = FakeModelGateway(result=fake_output)
+        gateway = FakeModelGateway(result=_make_output("recorded"))
         executor = SkillExecutor(registry, gateway)
 
         request = SkillExecutionRequest(
@@ -91,7 +113,7 @@ class TestSkillExecutorWithFakeGateway:
             session_id=uuid4(),
             request_id=uuid4(),
             generation_intent_id=uuid4(),
-            input_payload=RequirementBrainstormInput(session_id=uuid4(), session_mode="exploratory", current_user_message="test message", skill_version="1.0.0", prompt_version="1.0.0", generation_intent_id=uuid4()),
+            input_payload=_make_input("test message"),
         )
 
         executor.execute(request)
