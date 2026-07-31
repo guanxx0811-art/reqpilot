@@ -547,14 +547,20 @@ def get_skill_run_service(
     """
     from uuid import uuid4
 
-    from reqpilot.ai.skills.definitions import _BrainstormOutput
+    from reqpilot.ai.skills.brainstorm_schemas import (
+        RequirementBrainstormOutput,
+        StructuredDelta,
+    )
     from reqpilot.ai.skills.executor import SkillExecutor
     from reqpilot.ai.skills.registry import create_default_registry
     from reqpilot.application.services.skill_run_service import SkillRunService
     from tests.fakes.model_gateway import FakeModelGateway
 
     registry = create_default_registry()
-    fake_output = _BrainstormOutput(reply="stub", task_id=uuid4())
+    fake_output = RequirementBrainstormOutput(
+        assistant_reply="stub reply",
+        structured_delta=StructuredDelta(actions=[], source_refs=[], assumptions=[]),
+    )
     gateway = FakeModelGateway(result=fake_output)
     executor = SkillExecutor(registry, gateway)
     return SkillRunService(uow_factory, executor)

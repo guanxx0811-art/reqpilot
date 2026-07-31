@@ -7,7 +7,11 @@ from uuid import uuid4
 
 import pytest
 
-from reqpilot.ai.skills.definitions import _BrainstormInput, _BrainstormOutput
+from reqpilot.ai.skills.brainstorm_schemas import (
+    RequirementBrainstormInput,
+    RequirementBrainstormOutput,
+    StructuredDelta,
+)
 from reqpilot.ai.skills.executor import SkillExecutor
 from reqpilot.ai.skills.registry import create_default_registry
 from reqpilot.application.services.brainstorm_session_service import (
@@ -26,11 +30,25 @@ from reqpilot.infrastructure.database.unit_of_work import SqlAlchemyUnitOfWork
 from tests.fakes.model_gateway import FakeModelGateway
 
 
+def _make_input(user_message: str = "hello") -> RequirementBrainstormInput:
+    return RequirementBrainstormInput(
+        session_id=uuid4(),
+        session_mode="exploratory",
+        current_user_message=user_message,
+        skill_version="1.0.0",
+        prompt_version="1.0.0",
+        generation_intent_id=uuid4(),
+    )
+
+
 def _make_service(
     uow_factory: Callable[[], SqlAlchemyUnitOfWork],
 ) -> SkillRunService:
     registry = create_default_registry()
-    fake_output = _BrainstormOutput(reply="ok", task_id=uuid4())
+    fake_output = RequirementBrainstormOutput(
+        assistant_reply="ok",
+        structured_delta=StructuredDelta(actions=[], source_refs=[], assumptions=[]),
+    )
     gateway = FakeModelGateway(result=fake_output)
     executor = SkillExecutor(registry, gateway)
     return SkillRunService(uow_factory, executor)
@@ -50,7 +68,7 @@ def test_start_fake_run_succeeds(
         prompt_version="1.0.0",
         request_id=uuid4(),
         generation_intent_id=uuid4(),
-        input_payload=_BrainstormInput(user_message="hello"),
+        input_payload=_make_input(),
     )
     assert run.status == SkillRunStatus.SUCCEEDED
     assert run.model_provider == "fake"
@@ -66,7 +84,7 @@ def test_request_id_idempotent(
 
     service = _make_service(uow_factory)
     request_id = uuid4()
-    payload = _BrainstormInput(user_message="hello")
+    payload = _make_input()
 
     r1 = service.start_run(
         session_id=session.id,
@@ -105,7 +123,7 @@ def test_request_id_conflict_different_payload(
         prompt_version="1.0.0",
         request_id=request_id,
         generation_intent_id=uuid4(),
-        input_payload=_BrainstormInput(user_message="hello"),
+        input_payload=_make_input(),
     )
     with pytest.raises(RequestIdPayloadConflictError):
         service.start_run(
@@ -115,7 +133,7 @@ def test_request_id_conflict_different_payload(
             prompt_version="1.0.0",
             request_id=request_id,
             generation_intent_id=uuid4(),
-            input_payload=_BrainstormInput(user_message="different"),
+            input_payload=_make_input(user_message="different"),
         )
 
 
@@ -135,7 +153,7 @@ def test_second_active_run_rejected(
         prompt_version="1.0.0",
         request_id=uuid4(),
         generation_intent_id=uuid4(),
-        input_payload=_BrainstormInput(user_message="hello"),
+        input_payload=_make_input(),
     )
 
     # 直接插入第二个 active run 到数据库来测试互斥（绕开 service 幂等检查）
@@ -163,7 +181,7 @@ def test_second_active_run_rejected(
             prompt_version="1.0.0",
             request_id=uuid4(),
             generation_intent_id=uuid4(),
-            input_payload=_BrainstormInput(user_message="test"),
+            input_payload=_make_input(user_message="test"),
         )
 
 
@@ -209,7 +227,7 @@ def test_cannot_cancel_succeeded_run(
         prompt_version="1.0.0",
         request_id=uuid4(),
         generation_intent_id=uuid4(),
-        input_payload=_BrainstormInput(user_message="hello"),
+        input_payload=_make_input(),
     )
     assert run.status == SkillRunStatus.SUCCEEDED
 
@@ -233,7 +251,7 @@ def test_different_sessions_independent(
         prompt_version="1.0.0",
         request_id=uuid4(),
         generation_intent_id=uuid4(),
-        input_payload=_BrainstormInput(user_message="hello"),
+        input_payload=_make_input(),
     )
     r2 = service.start_run(
         session_id=s2.id,
@@ -242,7 +260,7 @@ def test_different_sessions_independent(
         prompt_version="1.0.0",
         request_id=uuid4(),
         generation_intent_id=uuid4(),
-        input_payload=_BrainstormInput(user_message="world"),
+        input_payload=_make_input(user_message="world"),
     )
     assert r1.session_id != r2.session_id
     assert r1.status == SkillRunStatus.SUCCEEDED
@@ -261,7 +279,7 @@ def test_session_not_found(
             prompt_version="1.0.0",
             request_id=uuid4(),
             generation_intent_id=uuid4(),
-            input_payload=_BrainstormInput(user_message="hello"),
+            input_payload=_make_input(),
         )
 
 

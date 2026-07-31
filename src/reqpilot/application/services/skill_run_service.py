@@ -60,7 +60,7 @@ class SkillRunService:
 
         with self._uow_factory() as uow:
             # 1. 验证 session 存在
-            session = uow.brainstorm_sessions.get_by_id(session_id)
+            session = uow.brainstorm_sessions.get_by_id_any(session_id)
             if session is None:
                 raise SessionNotFoundError(f"BrainstormSession {session_id} 不存在")
 

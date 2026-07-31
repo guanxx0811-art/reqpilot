@@ -11,20 +11,13 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from reqpilot.ai.skills.brainstorm_schemas import (
+    RequirementBrainstormInput,
+    RequirementBrainstormOutput,
+)
 from reqpilot.domain.modeling import ModelRole
 
-# ── 最小 input/output envelope（仅 10B1-A fake/stub 使用） ──
-
-
-class _BrainstormInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    user_message: str = Field(min_length=1)
-
-
-class _BrainstormOutput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    reply: str
-    task_id: UUID
+# ── 最小 input/output envelope（10B1-A fake/stub 使用；10B1-B 替换为正式 Schema） ──
 
 
 class _StoryGenerationInput(BaseModel):
@@ -72,8 +65,8 @@ REQUIREMENT_BRAINSTORM = SkillDefinition(
     version="1.0.0",
     description="头脑风暴对话——每轮用户输入必经",
     model_role=ModelRole.STANDARD,
-    input_schema=_BrainstormInput,
-    output_schema=_BrainstormOutput,
+    input_schema=RequirementBrainstormInput,
+    output_schema=RequirementBrainstormOutput,
     timeout_seconds=60,
 )
 

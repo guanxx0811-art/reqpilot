@@ -253,9 +253,16 @@ def start_skill_run(
     body: SkillRunStart,
     service: Annotated[SkillRunService, Depends(get_skill_run_service)] = None,  # type: ignore[assignment]
 ) -> SkillRunRead:
-    from reqpilot.ai.skills.definitions import _BrainstormInput
+    from reqpilot.ai.skills.brainstorm_schemas import RequirementBrainstormInput
 
-    input_payload = _BrainstormInput(user_message=str(body.input_payload))
+    input_payload = RequirementBrainstormInput(
+        session_id=session_id,
+        session_mode="exploratory",
+        current_user_message=str(body.input_payload),
+        skill_version="1.0.0",
+        prompt_version="1.0.0",
+        generation_intent_id=body.generation_intent_id,
+    )
 
     try:
         run = service.start_run(
