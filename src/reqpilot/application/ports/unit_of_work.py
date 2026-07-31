@@ -24,6 +24,12 @@ from reqpilot.domain.brainstorm.repository import (
     BrainstormSessionRepository,
     SkillRunRepository,
 )
+from reqpilot.domain.brainstorm.story_repository import (
+    GenerationBatchRepository,
+    UserStoryRepository,
+    UserStorySourceRefRepository,
+    UserStoryVersionRepository,
+)
 from reqpilot.domain.document_versions.repository import DocumentVersionRepository
 from reqpilot.domain.documents.repository import DocumentRepository
 from reqpilot.domain.evidence.repository import EvidenceRepository
@@ -121,6 +127,18 @@ class UnitOfWork(Protocol):
 
     @property
     def session_context_selections(self) -> SessionContextSelectionRepository: ...
+
+    @property
+    def generation_batches(self) -> GenerationBatchRepository: ...
+
+    @property
+    def user_stories(self) -> UserStoryRepository: ...
+
+    @property
+    def user_story_versions(self) -> UserStoryVersionRepository: ...
+
+    @property
+    def user_story_source_refs(self) -> UserStorySourceRefRepository: ...
 
     def __enter__(self) -> UnitOfWork: ...
 

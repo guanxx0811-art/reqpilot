@@ -36,6 +36,9 @@ from reqpilot.infrastructure.database.repositories.document_version_repository i
 from reqpilot.infrastructure.database.repositories.evidence_repository import (
     SqlAlchemyEvidenceRepository,
 )
+from reqpilot.infrastructure.database.repositories.generation_batch_repository import (
+    SqlAlchemyGenerationBatchRepository,
+)
 from reqpilot.infrastructure.database.repositories.issue_repository import (
     SqlAlchemyIssueRepository,
 )
@@ -59,6 +62,15 @@ from reqpilot.infrastructure.database.repositories.session_context_selection_rep
 )
 from reqpilot.infrastructure.database.repositories.skill_run_repository import (
     SqlAlchemySkillRunRepository,
+)
+from reqpilot.infrastructure.database.repositories.user_story_repository import (
+    SqlAlchemyUserStoryRepository,
+)
+from reqpilot.infrastructure.database.repositories.user_story_source_ref_repository import (
+    SqlAlchemyUserStorySourceRefRepository,
+)
+from reqpilot.infrastructure.database.repositories.user_story_version_repository import (
+    SqlAlchemyUserStoryVersionRepository,
 )
 from reqpilot.infrastructure.database.repositories.work_order_edit_lock_repository import (
     SqlAlchemyWorkOrderEditLockRepository,
@@ -108,6 +120,10 @@ class SqlAlchemyUnitOfWork:
         self._conclusion_items: SqlAlchemyConclusionItemRepository | None = None
         self._conclusion_revisions: SqlAlchemyConclusionRevisionRepository | None = None
         self._session_context_selections: SqlAlchemySessionContextSelectionRepository | None = None
+        self._generation_batches: SqlAlchemyGenerationBatchRepository | None = None
+        self._user_stories: SqlAlchemyUserStoryRepository | None = None
+        self._user_story_versions: SqlAlchemyUserStoryVersionRepository | None = None
+        self._user_story_source_refs: SqlAlchemyUserStorySourceRefRepository | None = None
 
     def __enter__(self) -> SqlAlchemyUnitOfWork:
         self._session = self._session_factory()
@@ -141,6 +157,10 @@ class SqlAlchemyUnitOfWork:
         self._session_context_selections = SqlAlchemySessionContextSelectionRepository(
             self._session
         )
+        self._generation_batches = SqlAlchemyGenerationBatchRepository(self._session)
+        self._user_stories = SqlAlchemyUserStoryRepository(self._session)
+        self._user_story_versions = SqlAlchemyUserStoryVersionRepository(self._session)
+        self._user_story_source_refs = SqlAlchemyUserStorySourceRefRepository(self._session)
         return self
 
     def __exit__(
@@ -177,6 +197,10 @@ class SqlAlchemyUnitOfWork:
             self._conclusion_items = None
             self._conclusion_revisions = None
             self._session_context_selections = None
+            self._generation_batches = None
+            self._user_stories = None
+            self._user_story_versions = None
+            self._user_story_source_refs = None
 
     @property
     def work_orders(self) -> SqlAlchemyWorkOrderRepository:
@@ -292,6 +316,26 @@ class SqlAlchemyUnitOfWork:
     def session_context_selections(self) -> SqlAlchemySessionContextSelectionRepository:
         assert self._session_context_selections is not None
         return self._session_context_selections
+
+    @property
+    def generation_batches(self) -> SqlAlchemyGenerationBatchRepository:
+        assert self._generation_batches is not None
+        return self._generation_batches
+
+    @property
+    def user_stories(self) -> SqlAlchemyUserStoryRepository:
+        assert self._user_stories is not None
+        return self._user_stories
+
+    @property
+    def user_story_versions(self) -> SqlAlchemyUserStoryVersionRepository:
+        assert self._user_story_versions is not None
+        return self._user_story_versions
+
+    @property
+    def user_story_source_refs(self) -> SqlAlchemyUserStorySourceRefRepository:
+        assert self._user_story_source_refs is not None
+        return self._user_story_source_refs
 
     def commit(self) -> None:
         assert self._session is not None
