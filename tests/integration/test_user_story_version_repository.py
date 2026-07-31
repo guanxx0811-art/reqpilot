@@ -55,9 +55,7 @@ def _setup(db_session: object) -> tuple:
         )
     )
     us_repo = SqlAlchemyUserStoryRepository(db_session)  # type: ignore[arg-type]
-    story = us_repo.create(
-        UserStory(session_id=bs.id, origin_batch_id=gb.id, story_number=1)
-    )
+    story = us_repo.create(UserStory(session_id=bs.id, origin_batch_id=gb.id, story_number=1))
     return bs, story
 
 

@@ -59,9 +59,7 @@ def _setup(db_session: object) -> object:
         )
     )
     us_repo = SqlAlchemyUserStoryRepository(db_session)  # type: ignore[arg-type]
-    story = us_repo.create(
-        UserStory(session_id=bs.id, origin_batch_id=gb.id, story_number=1)
-    )
+    story = us_repo.create(UserStory(session_id=bs.id, origin_batch_id=gb.id, story_number=1))
     usv_repo = SqlAlchemyUserStoryVersionRepository(db_session)  # type: ignore[arg-type]
     version = usv_repo.create(
         UserStoryVersion(

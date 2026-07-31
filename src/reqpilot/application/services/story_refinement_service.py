@@ -144,15 +144,9 @@ class StoryRefinementService:
                     created_story.id,
                     nr,
                     change_source=(
-                        StoryChangeSource.SPLIT
-                        if operation == "split"
-                        else StoryChangeSource.MERGE
+                        StoryChangeSource.SPLIT if operation == "split" else StoryChangeSource.MERGE
                     ),
-                    source_story_ids=(
-                        [story_id]
-                        if operation == "split"
-                        else related_story_ids
-                    ),
+                    source_story_ids=([story_id] if operation == "split" else related_story_ids),
                 )
                 if nr.source_refs:
                     self._create_refs(uow, version.id, nr.source_refs)
@@ -214,9 +208,7 @@ class StoryRefinementService:
 
             if adopt_immediately:
                 created_story.adopt_version(created_version.id)
-                created_story = uow.user_stories.update(
-                    created_story, expected_row_version=0
-                )
+                created_story = uow.user_stories.update(created_story, expected_row_version=0)
 
             uow.commit()
             return created_story

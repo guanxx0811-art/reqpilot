@@ -23,16 +23,13 @@ _GB_GENERATION_KIND_VALUES = "'initial','regenerate_all','regenerate_selected'"
 _GB_STATUS_VALUES = "'completed'"
 _US_STATUS_VALUES = "'draft','confirmed','discarded'"
 _USV_CHANGE_SOURCE_VALUES = (
-    "'ai_generation','ai_regeneration','ai_refinement',"
-    "'user_edit','user_created','split','merge'"
+    "'ai_generation','ai_regeneration','ai_refinement','user_edit','user_created','split','merge'"
 )
 _USSR_FIELD_NAME_VALUES = (
     "'title','user_role','goal','business_value','description',"
     "'acceptance_criteria','business_rules','assumptions','dependencies','risks'"
 )
-_USSR_SOURCE_TYPE_VALUES = (
-    "'user_message','project_document','requirement_version','ai_inference'"
-)
+_USSR_SOURCE_TYPE_VALUES = "'user_message','project_document','requirement_version','ai_inference'"
 
 
 def upgrade() -> None:
@@ -90,27 +87,15 @@ def upgrade() -> None:
             f"generation_kind IN ({_GB_GENERATION_KIND_VALUES})",
             name="gb_generation_kind_check",
         ),
-        sa.CheckConstraint(
-            f"status IN ({_GB_STATUS_VALUES})", name="gb_status_check"
-        ),
-        sa.CheckConstraint(
-            "batch_number >= 1", name="gb_batch_number_check"
-        ),
-        sa.CheckConstraint(
-            "story_count >= 1", name="gb_story_count_check"
-        ),
+        sa.CheckConstraint(f"status IN ({_GB_STATUS_VALUES})", name="gb_status_check"),
+        sa.CheckConstraint("batch_number >= 1", name="gb_batch_number_check"),
+        sa.CheckConstraint("story_count >= 1", name="gb_story_count_check"),
         sa.ForeignKeyConstraint(
             ["session_id"], ["brainstorm_sessions.id"], name="gb_session_id_fkey"
         ),
-        sa.ForeignKeyConstraint(
-            ["skill_run_id"], ["skill_runs.id"], name="gb_skill_run_id_fkey"
-        ),
-        sa.ForeignKeyConstraint(
-            ["project_id"], ["projects.id"], name="gb_project_id_fkey"
-        ),
-        sa.UniqueConstraint(
-            "session_id", "batch_number", name="gb_session_batch_unique"
-        ),
+        sa.ForeignKeyConstraint(["skill_run_id"], ["skill_runs.id"], name="gb_skill_run_id_fkey"),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], name="gb_project_id_fkey"),
+        sa.UniqueConstraint("session_id", "batch_number", name="gb_session_batch_unique"),
         sa.Index("gb_request_id_idx", "request_id"),
         sa.Index("gb_session_id_idx", "session_id"),
     )
@@ -157,25 +142,18 @@ def upgrade() -> None:
         sa.Column("discarded_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_by", sa.Uuid(), nullable=True),
         sa.PrimaryKeyConstraint("id", name="us_pkey"),
-        sa.CheckConstraint(
-            f"status IN ({_US_STATUS_VALUES})", name="us_status_check"
-        ),
-        sa.CheckConstraint(
-            "story_number >= 1", name="us_story_number_check"
-        ),
+        sa.CheckConstraint(f"status IN ({_US_STATUS_VALUES})", name="us_status_check"),
+        sa.CheckConstraint("story_number >= 1", name="us_story_number_check"),
         sa.ForeignKeyConstraint(
             ["session_id"], ["brainstorm_sessions.id"], name="us_session_id_fkey"
         ),
         sa.ForeignKeyConstraint(
-            ["origin_batch_id"], ["generation_batches.id"],
+            ["origin_batch_id"],
+            ["generation_batches.id"],
             name="us_origin_batch_id_fkey",
         ),
-        sa.ForeignKeyConstraint(
-            ["project_id"], ["projects.id"], name="us_project_id_fkey"
-        ),
-        sa.UniqueConstraint(
-            "session_id", "story_number", name="us_session_story_unique"
-        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], name="us_project_id_fkey"),
+        sa.UniqueConstraint("session_id", "story_number", name="us_session_story_unique"),
         sa.Index("us_session_id_idx", "session_id"),
         sa.Index("us_project_id_idx", "project_id"),
         sa.Index("us_status_idx", "status"),
@@ -192,9 +170,7 @@ def upgrade() -> None:
         sa.Column("user_role", sa.Text(), nullable=False),
         sa.Column("goal", sa.Text(), nullable=False),
         sa.Column("business_value", sa.Text(), nullable=False),
-        sa.Column(
-            "description", sa.Text(), nullable=False, server_default=""
-        ),
+        sa.Column("description", sa.Text(), nullable=False, server_default=""),
         sa.Column(
             "acceptance_criteria",
             JSONB,
@@ -227,9 +203,7 @@ def upgrade() -> None:
         ),
         sa.Column("priority", sa.String(16), nullable=True),
         sa.Column("change_source", sa.String(32), nullable=False),
-        sa.Column(
-            "change_reason", sa.Text(), nullable=False, server_default=""
-        ),
+        sa.Column("change_reason", sa.Text(), nullable=False, server_default=""),
         sa.Column("source_batch_id", sa.Uuid(), nullable=True),
         sa.Column("source_skill_run_id", sa.Uuid(), nullable=True),
         sa.Column("source_story_ids", JSONB, nullable=True),
@@ -245,23 +219,19 @@ def upgrade() -> None:
             f"change_source IN ({_USV_CHANGE_SOURCE_VALUES})",
             name="usv_change_source_check",
         ),
-        sa.CheckConstraint(
-            "version_number >= 1", name="usv_version_number_check"
-        ),
+        sa.CheckConstraint("version_number >= 1", name="usv_version_number_check"),
+        sa.ForeignKeyConstraint(["story_id"], ["user_stories.id"], name="usv_story_id_fkey"),
         sa.ForeignKeyConstraint(
-            ["story_id"], ["user_stories.id"], name="usv_story_id_fkey"
-        ),
-        sa.ForeignKeyConstraint(
-            ["source_batch_id"], ["generation_batches.id"],
+            ["source_batch_id"],
+            ["generation_batches.id"],
             name="usv_source_batch_id_fkey",
         ),
         sa.ForeignKeyConstraint(
-            ["source_skill_run_id"], ["skill_runs.id"],
+            ["source_skill_run_id"],
+            ["skill_runs.id"],
             name="usv_source_skill_run_id_fkey",
         ),
-        sa.UniqueConstraint(
-            "story_id", "version_number", name="usv_story_version_unique"
-        ),
+        sa.UniqueConstraint("story_id", "version_number", name="usv_story_version_unique"),
         sa.Index("usv_story_id_idx", "story_id"),
         sa.Index("usv_story_version_idx", "story_id", "version_number"),
     )
@@ -278,9 +248,7 @@ def upgrade() -> None:
         sa.Column("message_id", sa.Uuid(), nullable=True),
         sa.Column("conclusion_item_id", sa.Uuid(), nullable=True),
         sa.Column("conclusion_revision_id", sa.Uuid(), nullable=True),
-        sa.Column(
-            "display_label", sa.String(300), nullable=False, server_default=""
-        ),
+        sa.Column("display_label", sa.String(300), nullable=False, server_default=""),
         sa.Column("locator", sa.Text(), nullable=True),
         sa.Column(
             "is_inference",
@@ -305,7 +273,8 @@ def upgrade() -> None:
             name="ussr_source_type_check",
         ),
         sa.ForeignKeyConstraint(
-            ["story_version_id"], ["user_story_versions.id"],
+            ["story_version_id"],
+            ["user_story_versions.id"],
             name="ussr_version_id_fkey",
         ),
         sa.Index("ussr_version_id_idx", "story_version_id"),
@@ -324,9 +293,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # 逆向：先删除 adopted_version FK，再按创建逆序删表
-    op.drop_constraint(
-        "us_adopted_version_id_fkey", "user_stories", type_="foreignkey"
-    )
+    op.drop_constraint("us_adopted_version_id_fkey", "user_stories", type_="foreignkey")
     op.drop_table("user_story_source_refs")
     op.drop_table("user_story_versions")
     op.drop_table("user_stories")

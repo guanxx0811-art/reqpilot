@@ -16,7 +16,8 @@ class StoryRefinementInput(BaseModel):
     session_mode: str
     project_id: UUID | None = None
 
-    operation: str  # 'rewrite' | 'supplement' | 'change_role' | 'improve_ac' | 'split' | 'merge' | 'adjust'
+    # 'rewrite' | 'supplement' | 'change_role' | 'improve_ac' | 'split' | 'merge' | 'adjust'
+    operation: str
 
     selected_story_id: UUID
     selected_version_summary: dict[str, object] = Field(default_factory=dict)

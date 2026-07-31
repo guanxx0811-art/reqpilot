@@ -9,7 +9,6 @@ import pytest
 from reqpilot.domain.brainstorm.story_entity import (
     GenerationBatch,
     UserStory,
-    UserStorySourceRef,
     UserStoryVersion,
 )
 from reqpilot.domain.enums import (

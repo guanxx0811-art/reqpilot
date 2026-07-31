@@ -73,7 +73,7 @@ def test_create_story(db_session: object) -> None:
 def test_list_by_session_excludes_discarded(db_session: object) -> None:
     repo = SqlAlchemyUserStoryRepository(db_session)  # type: ignore[arg-type]
     bs, gb = _setup(db_session)
-    s1 = repo.create(UserStory(session_id=bs.id, origin_batch_id=gb.id, story_number=1))
+    repo.create(UserStory(session_id=bs.id, origin_batch_id=gb.id, story_number=1))
     s2 = repo.create(UserStory(session_id=bs.id, origin_batch_id=gb.id, story_number=2))
     s2.discard()
     repo.update(s2)

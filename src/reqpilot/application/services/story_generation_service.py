@@ -126,9 +126,7 @@ class StoryGenerationService:
             # Phase 2: build Skill input
             items = uow.conclusion_items.list_by_session(session_id)
             confirmed = [i for i in items if i.status == ConclusionItemStatus.CONFIRMED]
-            unresolved = [
-                i for i in items if i.status != ConclusionItemStatus.CONFIRMED
-            ]
+            unresolved = [i for i in items if i.status != ConclusionItemStatus.CONFIRMED]
             assumptions: list[str] = []
 
             skill_input = StoryGenerationInput(
@@ -221,9 +219,7 @@ class StoryGenerationService:
                 raise StoryGenerationOutputInvalidError("acceptance_criteria 至少一条")
             for ac in s.acceptance_criteria:
                 if not ac.strip():
-                    raise StoryGenerationOutputInvalidError(
-                        "acceptance_criteria 每项不能为空"
-                    )
+                    raise StoryGenerationOutputInvalidError("acceptance_criteria 每项不能为空")
 
     def _persist_batch(
         self,
@@ -301,9 +297,7 @@ class StoryGenerationService:
                 )
                 created_story = uow.user_stories.create(story)
 
-                version_number = uow.user_story_versions.get_next_version_number(
-                    created_story.id
-                )
+                version_number = uow.user_story_versions.get_next_version_number(created_story.id)
                 version = UserStoryVersion(
                     story_id=created_story.id,
                     version_number=version_number,

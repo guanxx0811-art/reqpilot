@@ -45,7 +45,8 @@ class GenerationBatch:
             raise ValueError("skill_run_id 必须为 UUID")
         if not isinstance(self.generation_kind, GenerationKind):
             raise ValueError(
-                f"generation_kind 必须为 GenerationKind，实际: {type(self.generation_kind).__name__}"
+                f"generation_kind 必须为 GenerationKind，"
+                f"实际: {type(self.generation_kind).__name__}"
             )
         if not isinstance(self.batch_number, int) or self.batch_number < 1:
             raise ValueError(f"batch_number 必须 >= 1，实际: {self.batch_number}")

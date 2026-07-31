@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-import pytest
-
 from reqpilot.domain.brainstorm.entity import BrainstormSession, SkillRun
 from reqpilot.domain.brainstorm.story_entity import GenerationBatch
 from reqpilot.domain.enums import GenerationKind

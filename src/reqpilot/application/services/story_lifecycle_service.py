@@ -71,9 +71,7 @@ class StoryLifecycleService:
             if story is None:
                 raise StoryNotFoundError(f"UserStory {story_id} 不存在")
             if story.adopted_version_id is None:
-                raise StoryAdoptedVersionRequiredError(
-                    f"UserStory {story_id} 无 adopted version"
-                )
+                raise StoryAdoptedVersionRequiredError(f"UserStory {story_id} 无 adopted version")
             if not can_confirm(story.status, has_adopted_version=True):
                 raise StoryAlreadyConfirmedError(
                     f"UserStory {story_id} 状态为 {story.status.value}，不可 confirm"
