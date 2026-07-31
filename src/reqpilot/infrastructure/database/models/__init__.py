@@ -12,6 +12,7 @@ from reqpilot.infrastructure.database.models.document import DocumentRecord
 from reqpilot.infrastructure.database.models.document_chunk import DocumentChunkRecord
 from reqpilot.infrastructure.database.models.document_version import DocumentVersionRecord
 from reqpilot.infrastructure.database.models.evidence import EvidenceRecord
+from reqpilot.infrastructure.database.models.generation_batch import GenerationBatchRecord
 from reqpilot.infrastructure.database.models.issue import IssueRecord
 from reqpilot.infrastructure.database.models.issue_evidence import IssueEvidenceRecord
 from reqpilot.infrastructure.database.models.issue_requirement_version import (
@@ -36,6 +37,13 @@ from reqpilot.infrastructure.database.models.structured_conclusion_item import (
 )
 from reqpilot.infrastructure.database.models.structured_conclusion_revision import (
     StructuredConclusionRevisionRecord,
+)
+from reqpilot.infrastructure.database.models.user_story import UserStoryRecord
+from reqpilot.infrastructure.database.models.user_story_source_ref import (
+    UserStorySourceRefRecord,
+)
+from reqpilot.infrastructure.database.models.user_story_version import (
+    UserStoryVersionRecord,
 )
 from reqpilot.infrastructure.database.models.work_order import WorkOrderRecord
 from reqpilot.infrastructure.database.models.work_order_document_version import (
@@ -68,6 +76,7 @@ __all__ = [
     "DocumentRecord",
     "DocumentVersionRecord",
     "EvidenceRecord",
+    "GenerationBatchRecord",
     "IssueEvidenceRecord",
     "IssueRecord",
     "IssueRequirementVersionRecord",
@@ -84,6 +93,9 @@ __all__ = [
     "SkillRunRecord",
     "StructuredConclusionItemRecord",
     "StructuredConclusionRevisionRecord",
+    "UserStoryRecord",
+    "UserStorySourceRefRecord",
+    "UserStoryVersionRecord",
     "WorkOrderDocumentVersionRecord",
     "WorkOrderEditLockRecord",
     "WorkOrderRecord",

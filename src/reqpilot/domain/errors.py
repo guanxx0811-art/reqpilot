@@ -233,3 +233,82 @@ class ConclusionRowVersionConflictError(BrainstormError):
 
 class RevisionAlreadyResolvedError(BrainstormError):
     """修订记录已被采纳或拒绝，不可重复操作。"""
+
+
+# Phase 10B1-C：User Story 错误
+
+
+class StoryBatchNotFoundError(BrainstormError):
+    """GenerationBatch 不存在。"""
+
+
+class StoryNotFoundError(BrainstormError):
+    """UserStory 不存在或跨项目访问。"""
+
+
+class StoryVersionNotFoundError(BrainstormError):
+    """UserStoryVersion 不存在。"""
+
+
+class StoryProjectMismatchError(BrainstormError):
+    """Story project_id 与请求 project_id 不匹配。"""
+
+
+class StorySessionMismatchError(BrainstormError):
+    """Story session_id 与请求 session_id 不匹配。"""
+
+
+class StoryDiscardedError(BrainstormError):
+    """Story 已废弃，不可写入。"""
+
+
+class StoryAlreadyConfirmedError(BrainstormError):
+    """Story 已确认，不可重复确认。"""
+
+
+class StoryAdoptedVersionRequiredError(BrainstormError):
+    """操作要求存在 adopted version，但当前 Story 无 adopted version。"""
+
+
+class StoryVersionAlreadyAdoptedError(BrainstormError):
+    """版本已是当前 adopted version（version.id == story.adopted_version_id），不可重复 adopt。"""
+
+
+class StoryVersionRowConflictError(BrainstormError):
+    """乐观锁冲突——Story row_version 与 expected 不匹配。"""
+
+
+class StoryVersionWrongStoryError(BrainstormError):
+    """版本不属于指定 Story。"""
+
+
+class StoryGenerationNotReadyError(BrainstormError):
+    """确认信息不足，当前不能生成 Story。"""
+
+
+class StoryGenerationAcknowledgementRequiredError(BrainstormError):
+    """存在未确认项，需要用户显式 acknowledgment。"""
+
+
+class StoryGenerationOutputInvalidError(BrainstormError):
+    """user_story_generation Skill 输出 Schema 或业务规则校验失败。"""
+
+
+class StoryGenerationEmptyResultError(BrainstormError):
+    """Skill 输出 0 条有效 Story——不创建 Batch。"""
+
+
+class StoryRefinementOutputInvalidError(BrainstormError):
+    """user_story_refinement Skill 输出校验失败。"""
+
+
+class StorySplitInvalidError(BrainstormError):
+    """Split 输出无效——未产生 2+ 条 Story 或原 Story 信息丢失。"""
+
+
+class StoryMergeRequiresMultipleStoriesError(BrainstormError):
+    """Merge 需要至少 2 条 Story。"""
+
+
+class StoryVersionSourceRefInvalidError(BrainstormError):
+    """source_ref 校验失败——非法 source_type、missing field 等。"""

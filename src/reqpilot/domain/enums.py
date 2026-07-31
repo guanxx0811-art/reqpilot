@@ -358,3 +358,73 @@ class SourceRefType(StrEnum):
     PROJECT_DOCUMENT = "project_document"
     REQUIREMENT_VERSION = "requirement_version"
     AI_INFERENCE = "ai_inference"
+
+
+# ------------------------------------------------------------------ #
+# Phase 10B1-C：User Story 与版本枚举
+# ------------------------------------------------------------------ #
+
+
+class StoryStatus(StrEnum):
+    """User Story 生命周期状态。"""
+
+    DRAFT = "draft"
+    CONFIRMED = "confirmed"
+    DISCARDED = "discarded"
+
+
+class StoryChangeSource(StrEnum):
+    """Story 版本变更来源。"""
+
+    AI_GENERATION = "ai_generation"
+    AI_REGENERATION = "ai_regeneration"
+    AI_REFINEMENT = "ai_refinement"
+    USER_EDIT = "user_edit"
+    USER_CREATED = "user_created"
+    SPLIT = "split"
+    MERGE = "merge"
+
+
+class GenerationKind(StrEnum):
+    """生成批次类型。"""
+
+    INITIAL = "initial"
+    REGENERATE_ALL = "regenerate_all"
+    REGENERATE_SELECTED = "regenerate_selected"
+
+
+class GenerationBatchStatus(StrEnum):
+    """生成批次状态。"""
+
+    COMPLETED = "completed"
+
+
+class StoryGenerationReadiness(StrEnum):
+    """User Story 生成准备度。"""
+
+    READY = "ready"
+    PARTIAL = "partial"
+    INSUFFICIENT = "insufficient"
+
+
+class FieldDiffType(StrEnum):
+    """字段级版本差异类型。"""
+
+    ADDED = "added"
+    REMOVED = "removed"
+    CHANGED = "changed"
+
+
+class StorySourceFieldName(StrEnum):
+    """UserStoryVersion 中支持 source ref 的业务字段名——受控枚举。"""
+
+    TITLE = "title"
+    USER_ROLE = "user_role"
+    GOAL = "goal"
+    BUSINESS_VALUE = "business_value"
+    DESCRIPTION = "description"
+    ACCEPTANCE_CRITERIA = "acceptance_criteria"
+    BUSINESS_RULES = "business_rules"
+    ASSUMPTIONS = "assumptions"
+    DEPENDENCIES = "dependencies"
+    RISKS = "risks"
