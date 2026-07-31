@@ -78,7 +78,11 @@ apps/web-react/src/features/ai-assistant/
     └── AssistantStatusBanner.module.css
 
 apps/web-react/src/test/
-└── aiAssistant.test.tsx                       — 集中测试文件
+├── aiAssistantApi.test.tsx                       — Task 1：mock adapter 直接测试（8 tests）
+├── aiAssistantSessionsAndConversation.test.tsx   — Task 2-3：会话 + 对话组件测试
+└── aiAssistantConclusionsAndContext.test.tsx     — Task 4-5：结论 + 上下文 + 可访问性 + 路由
+
+# 注：测试文件 2～3 个（实施时根据代码量合并），总覆盖不变，不增加测试矩阵。
 ```
 
 ### Existing Files Modified（Modify）
@@ -317,7 +321,7 @@ import type {
 } from '../schemas';
 
 export interface BrainstormAssistantApi {
-  // ── Sessions ──
+  // ── Sessions（7 methods） ──
   listSessions(params: { projectId?: string; search?: string }): Promise<AssistantSessionView[]>;
   createTemporarySession(): Promise<AssistantSessionView>;
   getSession(sessionId: string): Promise<AssistantSessionView>;
@@ -326,13 +330,13 @@ export interface BrainstormAssistantApi {
   restoreSession(sessionId: string): Promise<AssistantSessionView>;
   deleteSession(sessionId: string): Promise<void>;
 
-  // ── Messages ──
+  // ── Messages / Turns（4 methods） ──
   listMessages(sessionId: string): Promise<AssistantMessageView[]>;
   sendTurn(sessionId: string, content: string): Promise<BrainstormTurnView>;
   cancelRun(sessionId: string, turnId: string): Promise<void>;
   retryStructuredExtraction(sessionId: string, turnId: string): Promise<BrainstormTurnView>;
 
-  // ── Conclusions ──
+  // ── Conclusions（8 methods） ──
   listConclusions(sessionId: string): Promise<ConclusionItemView[]>;
   confirmConclusion(sessionId: string, itemId: string, expectedRowVersion: number): Promise<ConclusionItemView>;
   editConclusion(sessionId: string, itemId: string, content: string, expectedRowVersion: number): Promise<ConclusionItemView>;
@@ -342,30 +346,58 @@ export interface BrainstormAssistantApi {
   rejectRevision(sessionId: string, itemId: string, revisionId: string): Promise<void>;
   resolveClarification(sessionId: string, itemId: string, resolution: string, expectedRowVersion: number): Promise<ConclusionItemView>;
 
-  // ── Context ──
+  // ── Context（3 methods） ──
   listContextSelections(sessionId: string): Promise<ContextSelectionView[]>;
   addContextSelection(sessionId: string, params: { contextType: 'document_version' | 'requirement_version'; resourceId: string }): Promise<ContextSelectionView>;
   removeContextSelection(sessionId: string, selectionId: string): Promise<void>;
-
-  // ── Test support ──
-  reset(): void;
-  setScenario(scenario: ScenarioKey): void;
 }
-
-export type ScenarioKey =
-  | 'empty'
-  | 'project-session'
-  | 'multi-turn'
-  | 'mixed-conclusions'
-  | 'proposed-change'
-  | 'unavailable-source'
-  | 'structured-failed'
-  | 'archived-session'
-  | 'conflict'
-  | 'access-denied';
 ```
 
-接口方法仅包含当前有 UI 消费者的 20 个方法。`reset()` 和 `setScenario()` 是测试支持方法，允许测试重置 mock 状态和切换到预置场景。
+正式业务接口共 **22 个方法**（session 7 + message/turn 4 + conclusion 8 + context 3）。`BrainstormAssistantApi` 不含任何测试支持方法——测试场景通过 mock factory 参数创建。
+
+#### 接口消费映射
+
+22 个方法全部存在当前 UI 消费者，无未来空方法：
+
+| # | Method | Consumer Hook | UI Component |
+|---|--------|--------------|-------------|
+| 1 | `listSessions` | `useSessions` | `SessionSidebar` |
+| 2 | `createTemporarySession` | `useCreateTemporarySession` | `SessionSidebar`（新建按钮） |
+| 3 | `getSession` | `useSession` | `AssistantHeader`、`ContextSelectionPanel` |
+| 4 | `renameSession` | `useRenameSession` | `AssistantHeader`（重命名） |
+| 5 | `archiveSession` | `useArchiveSession` | `SessionSidebar`（归档操作） |
+| 6 | `restoreSession` | `useRestoreSession` | `SessionSidebar`（恢复操作） |
+| 7 | `deleteSession` | `useDeleteSession` | `SessionSidebar`（删除确认） |
+| 8 | `listMessages` | `useMessages` | `ConversationPanel`、`MessageBubble` |
+| 9 | `sendTurn` | `useSendTurn` | `MessageComposer`（发送按钮） |
+| 10 | `cancelRun` | `useCancelRun` | `MessageComposer`（停止按钮） |
+| 11 | `retryStructuredExtraction` | `useRetryStructuredExtraction` | `MessageBubble`（重新整理按钮） |
+| 12 | `listConclusions` | `useConclusions` | `StructuredConclusionPanel` |
+| 13 | `confirmConclusion` | `useConfirmConclusion` | `ConclusionItemCard`（确认操作） |
+| 14 | `editConclusion` | `useEditConclusion` | `ConclusionItemCard`（编辑操作） |
+| 15 | `discardConclusion` | `useDiscardConclusion` | `ConclusionItemCard`（废弃操作） |
+| 16 | `listRevisions` | `useRevisions` | `RevisionHistoryDrawer` |
+| 17 | `adoptRevision` | `useAdoptRevision` | `ConclusionItemCard`（采用 proposal） |
+| 18 | `rejectRevision` | `useRejectRevision` | `ConclusionItemCard`（拒绝 proposal） |
+| 19 | `resolveClarification` | `useResolveClarification` | `ConclusionItemCard`（解决待澄清） |
+| 20 | `listContextSelections` | `useContextSelections` | `ContextSelectionPanel` |
+| 21 | `addContextSelection` | `useAddContextSelection` | `ContextSelectionPanel`（添加按钮） |
+| 22 | `removeContextSelection` | `useRemoveContextSelection` | `ContextSelectionPanel`（移除按钮） |
+
+测试场景类型和 factory 在 `mock.ts` 中独立导出，不侵入业务接口：
+
+```typescript
+// mock.ts 中导出（不属于 BrainstormAssistantApi）
+export type BrainstormScenario = 'empty' | 'project-session' | 'multi-turn'
+  | 'mixed-conclusions' | 'proposed-change' | 'unavailable-source'
+  | 'structured-failed' | 'archived-session' | 'conflict' | 'access-denied';
+
+export function createMockBrainstormAssistantApi(
+  scenario?: BrainstormScenario,
+): BrainstormAssistantApi { /* ... */ }
+```
+
+Provider 注入时只暴露 `BrainstormAssistantApi` 类型，页面组件无法访问 `BrainstormScenario` 或 `createMockBrainstormAssistantApi`。
 
 #### Step 1.4：创建 `src/features/ai-assistant/api/mock-fixtures.ts`
 
@@ -389,10 +421,10 @@ export type ScenarioKey =
 #### Step 1.5：创建 `src/features/ai-assistant/api/mock.ts`
 
 ```typescript
-import type { BrainstormAssistantApi, ScenarioKey } from './interface';
+import type { BrainstormAssistantApi } from './interface';
 import type { AssistantSessionView, AssistantMessageView, ConclusionItemView, ConclusionRevisionView, ContextSelectionView, BrainstormTurnView } from '../schemas';
 import { AssistantApiError } from './errors';
-import { FIXTURES } from './mock-fixtures';
+import { loadFixture } from './mock-fixtures';
 
 const MOCK_DELAY_MS = 300;
 
@@ -400,21 +432,39 @@ function delay(): Promise<void> {
   return new Promise((r) => setTimeout(r, MOCK_DELAY_MS));
 }
 
-export class MockBrainstormAssistantApi implements BrainstormAssistantApi {
+// ── Scenario type（独立导出，不属于 BrainstormAssistantApi） ──
+
+export type BrainstormScenario = 'empty' | 'project-session' | 'multi-turn'
+  | 'mixed-conclusions' | 'proposed-change' | 'unavailable-source'
+  | 'structured-failed' | 'archived-session' | 'conflict' | 'access-denied';
+
+// ── Factory（测试调用，Provider 不使用） ──
+
+export function createMockBrainstormAssistantApi(
+  scenario?: BrainstormScenario,
+): BrainstormAssistantApi {
+  return new MockBrainstormAssistantApiImpl(scenario);
+}
+
+// ── 内部实现 ──
+
+class MockBrainstormAssistantApiImpl implements BrainstormAssistantApi {
   private sessions: Map<string, AssistantSessionView> = new Map();
   private messages: Map<string, AssistantMessageView[]> = new Map();
   private conclusions: Map<string, ConclusionItemView[]> = new Map();
   private contextSelections: Map<string, ContextSelectionView[]> = new Map();
-  private currentScenario: ScenarioKey = 'empty';
 
-  reset(): void { /* 清空所有 Map，重新加载默认 fixtures */ }
-  setScenario(scenario: ScenarioKey): void { /* 加载指定场景的预置数据 */ }
+  constructor(scenario?: BrainstormScenario) {
+    if (scenario) {
+      loadFixture(this, scenario);
+    }
+  }
 
   // 所有方法：delay() → 场景判断 → 返回确定性数据或抛出 AssistantApiError
-  async listSessions(params) { await delay(); /* ... */ }
+  async listSessions(params) { await delay(); /* 从 Map 过滤 */ }
   async createTemporarySession() { await delay(); /* 生成固定 UUID 的新会话 */ }
-  async getSession(sessionId) { await delay(); /* scenario === 'access-denied' 时抛错 */ }
-  async renameSession(sessionId, title) { await delay(); /* 更新 title，返回新对象 */ }
+  async getSession(sessionId) { await delay(); /* 查 Map，无则 404 抛错 */ }
+  async renameSession(sessionId, title) { await delay(); /* 更新 title */ }
   async archiveSession(sessionId) { await delay(); /* status → 'archived' */ }
   async restoreSession(sessionId) { await delay(); /* status → 'active' */ }
   async deleteSession(sessionId) { await delay(); /* 从 Map 删除 */ }
@@ -422,12 +472,12 @@ export class MockBrainstormAssistantApi implements BrainstormAssistantApi {
   async listMessages(sessionId) { await delay(); /* ... */ }
   async sendTurn(sessionId, content) { await delay(); /* 创建 user + assistant 消息 → turn */ }
   async cancelRun(sessionId, turnId) { await delay(); /* turn status → 'cancelled' */ }
-  async retryStructuredExtraction(sessionId, turnId) { await delay(); /* scenario === 'structured-failed' → 成功 */ }
+  async retryStructuredExtraction(sessionId, turnId) { await delay(); /* structured-failed → 成功 */ }
 
   async listConclusions(sessionId) { await delay(); /* ... */ }
   async confirmConclusion(sessionId, itemId, expectedRowVersion) {
     await delay();
-    /* scenario === 'conflict' → throw AssistantApiError('CONCLUSION_ROW_VERSION_CONFLICT', ...) */
+    /* conflict fixture → throw AssistantApiError('CONCLUSION_ROW_VERSION_CONFLICT', ...) */
     /* 正常 → status → 'confirmed', rowVersion++ */
   }
   async editConclusion(sessionId, itemId, content, expectedRowVersion) { await delay(); /* ... */ }
@@ -443,7 +493,7 @@ export class MockBrainstormAssistantApi implements BrainstormAssistantApi {
 }
 ```
 
-所有方法签名与 `BrainstormAssistantApi` 完全一致。未使用的接口方法不在此 adapter 中实现。
+`BrainstormAssistantApi` 仅定义 22 个业务方法。`createMockBrainstormAssistantApi(scenario?)` 是独立 factory，返回实现了接口的匿名 adapter 实例。`BrainstormScenario` 类型和 factory 函数在测试文件和 Provider 中显式 import，不属于业务接口。
 
 #### Step 1.6：创建 `src/features/ai-assistant/api/http.ts`
 
@@ -452,7 +502,7 @@ import type { BrainstormAssistantApi } from './interface';
 
 export class HttpBrainstormAssistantApi implements BrainstormAssistantApi {
   private notImplemented(): never {
-    throw new Error('HttpBrainstormAssistantApi not implemented — use MockBrainstormAssistantApi for Frontend Foundation');
+    throw new Error('HttpBrainstormAssistantApi not implemented — use createMockBrainstormAssistantApi for Frontend Foundation');
   }
 
   async listSessions(): Promise<never> { this.notImplemented(); }
@@ -477,10 +527,10 @@ export class HttpBrainstormAssistantApi implements BrainstormAssistantApi {
   async listContextSelections(): Promise<never> { this.notImplemented(); }
   async addContextSelection(): Promise<never> { this.notImplemented(); }
   async removeContextSelection(): Promise<never> { this.notImplemented(); }
-  reset(): void {}
-  setScenario(): void {}
 }
 ```
+
+HttpAdapter 只实现 22 个业务方法，不含任何测试支持方法。
 
 #### Step 1.7：创建 `src/features/ai-assistant/labels.ts`
 
@@ -527,12 +577,15 @@ export const SESSION_STATUS_LABELS = {
 ```typescript
 import { createContext, useContext, useRef, type ReactNode } from 'react';
 import type { BrainstormAssistantApi } from './api/interface';
-import { MockBrainstormAssistantApi } from './api/mock';
+import { createMockBrainstormAssistantApi } from './api/mock';
 
 const BrainstormApiContext = createContext<BrainstormAssistantApi | null>(null);
 
 export function BrainstormApiProvider({ children }: { children: ReactNode }) {
-  const api = useRef<BrainstormAssistantApi>(new MockBrainstormAssistantApi()).current;
+  // factory 默认 empty 场景，后续切换到 HttpBrainstormAssistantApi 时只改这一行
+  const api = useRef<BrainstormAssistantApi>(
+    createMockBrainstormAssistantApi('empty'),
+  ).current;
   return (
     <BrainstormApiContext.Provider value={api}>
       {children}
@@ -546,6 +599,8 @@ export function useBrainstormApi(): BrainstormAssistantApi {
   return ctx;
 }
 ```
+
+Provider 只暴露 `BrainstormAssistantApi` 类型。页面组件无法访问 `createMockBrainstormAssistantApi` 或 `BrainstormScenario`。后续切换到 `HttpBrainstormAssistantApi` 时只修改 Provider 中的一行 factory 调用。
 
 #### Step 1.9：创建 `src/features/ai-assistant/hooks.ts`
 
@@ -830,40 +885,45 @@ export function useRemoveContextSelection() {
 
 #### Step 1.10：失败测试 — Task 1
 
-在 `apps/web-react/src/test/aiAssistant.test.tsx` 中编写（与后续 Task 的测试合并到同一文件）：
+测试文件按职责拆分，推荐 2 个文件（实施时根据实际代码量可合并为 2 个或拆为 3 个，不超过 3 个）：
+
+```
+apps/web-react/src/test/
+├── aiAssistantApi.test.tsx                       — API adapter 直接测试（Task 1）
+├── aiAssistantSessionsAndConversation.test.tsx   — 会话 + 对话组件测试（Task 2-3）
+└── aiAssistantConclusionsAndContext.test.tsx     — 结论 + 上下文组件测试（Task 4-5，含路由/可访问性）
+```
+
+在 `apps/web-react/src/test/aiAssistantApi.test.tsx` 中编写 Task 1 测试：
 
 ```typescript
-import { describe, it, expect, beforeEach } from 'vitest';
-import { MockBrainstormAssistantApi } from '@/features/ai-assistant/api/mock';
+import { describe, it, expect } from 'vitest';
+import { createMockBrainstormAssistantApi } from '@/features/ai-assistant/api/mock';
 import { AssistantApiError } from '@/features/ai-assistant/api/errors';
 
-describe('MockBrainstormAssistantApi (Task 1)', () => {
-  let api: MockBrainstormAssistantApi;
-
-  beforeEach(() => {
-    api = new MockBrainstormAssistantApi();
-    api.reset();
-  });
-
+describe('Mock adapter (Task 1)', () => {
   it('creates a temporary session with mode=temporary', async () => {
+    const api = createMockBrainstormAssistantApi('empty');
     const s = await api.createTemporarySession();
     expect(s.mode).toBe('temporary');
     expect(s.projectId).toBeNull();
   });
 
-  it('returns empty session list by default', async () => {
+  it('returns empty session list with empty fixture', async () => {
+    const api = createMockBrainstormAssistantApi('empty');
     const list = await api.listSessions({});
     expect(list).toEqual([]);
   });
 
   it('listSessions includes created sessions', async () => {
+    const api = createMockBrainstormAssistantApi('empty');
     await api.createTemporarySession();
     const list = await api.listSessions({});
     expect(list).toHaveLength(1);
   });
 
   it('confirms an ai_suggested conclusion', async () => {
-    api.setScenario('mixed-conclusions');
+    const api = createMockBrainstormAssistantApi('mixed-conclusions');
     const conclusions = await api.listConclusions('session-1');
     const target = conclusions.find((c) => c.status === 'ai_suggested')!;
     const result = await api.confirmConclusion('session-1', target.id, target.rowVersion);
@@ -872,45 +932,47 @@ describe('MockBrainstormAssistantApi (Task 1)', () => {
   });
 
   it('throws CONFLICT on row version mismatch', async () => {
-    api.setScenario('conflict');
+    const api = createMockBrainstormAssistantApi('conflict');
     await expect(
       api.confirmConclusion('session-1', 'item-1', 99),
     ).rejects.toThrow(AssistantApiError);
   });
 
   it('throws ACCESS_DENIED for forbidden project', async () => {
-    api.setScenario('access-denied');
+    const api = createMockBrainstormAssistantApi('access-denied');
     await expect(api.getSession('session-1')).rejects.toThrow(AssistantApiError);
   });
 
   it('archives and restores a session', async () => {
-    api.setScenario('project-session');
+    const api = createMockBrainstormAssistantApi('project-session');
     const archived = await api.archiveSession('session-1');
     expect(archived.status).toBe('archived');
     const restored = await api.restoreSession('session-1');
     expect(restored.status).toBe('active');
   });
 
-  it('retryStructuredExtraction succeeds after failed scenario', async () => {
-    api.setScenario('structured-failed');
+  it('retryStructuredExtraction succeeds', async () => {
+    const api = createMockBrainstormAssistantApi('structured-failed');
     const turn = await api.retryStructuredExtraction('session-1', 'turn-1');
     expect(turn.assistantMessage?.structuredExtractionStatus).toBe('succeeded');
   });
 });
 ```
 
+每个测试通过 `createMockBrainstormAssistantApi(scenario)` 获取独立 adapter 实例，无需共享状态、无需 `reset()`。
+
 #### Step 1.11：运行失败测试
 
 ```bash
 cd apps/web-react
-pnpm vitest run --reporter=verbose src/test/aiAssistant.test.tsx
+pnpm vitest run --reporter=verbose src/test/aiAssistantApi.test.tsx
 ```
 
 #### Step 1.12：通过测试命令
 
 ```bash
 cd apps/web-react
-pnpm vitest run src/test/aiAssistant.test.tsx
+pnpm vitest run src/test/aiAssistantApi.test.tsx
 ```
 
 预期：8 tests passed。
@@ -928,7 +990,7 @@ git add apps/web-react/src/features/ai-assistant/api/mock.ts
 git add apps/web-react/src/features/ai-assistant/api/http.ts
 git add apps/web-react/src/features/ai-assistant/context.tsx
 git add apps/web-react/src/features/ai-assistant/hooks.ts
-git add apps/web-react/src/test/aiAssistant.test.tsx
+git add apps/web-react/src/test/aiAssistantApi.test.tsx
 git commit -m "feat: add AI assistant frontend contracts and mock adapter"
 ```
 
@@ -1059,13 +1121,13 @@ onClick={() => {
 
 #### Step 2.7：失败测试 — Task 2
 
-在 `aiAssistant.test.tsx` 中追加：
+在 `apps/web-react/src/test/aiAssistantSessionsAndConversation.test.tsx` 中编写：
 
 ```typescript
 import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { createTestWrapper } from './testUtils';
 import { AppRouter } from '@/app/router';
+import { AssistantPage } from '@/features/ai-assistant/pages/AssistantPage';
 
 describe('AssistantPage routing and shell (Task 2)', () => {
   it('renders AssistantPage at /ai-assistant', async () => {
@@ -1084,7 +1146,6 @@ describe('AssistantPage routing and shell (Task 2)', () => {
 
   it('shows empty state when no sessions', async () => {
     render(<AssistantPage />, { wrapper: createTestWrapper() });
-    // Mock adapter 默认为 empty 场景
     await waitFor(() => {
       expect(screen.getByText(/暂无会话/)).toBeDefined();
     });
@@ -1111,7 +1172,7 @@ git add apps/web-react/src/features/ai-assistant/pages/AssistantPage.module.css
 git add apps/web-react/src/features/ai-assistant/components/AssistantHeader.tsx
 git add apps/web-react/src/features/ai-assistant/components/SessionSidebar.tsx
 git add apps/web-react/src/features/ai-assistant/components/SessionSidebar.module.css
-git add apps/web-react/src/test/aiAssistant.test.tsx
+git add apps/web-react/src/test/aiAssistantSessionsAndConversation.test.tsx
 git commit -m "feat: add AI assistant route and session workspace"
 ```
 
@@ -1179,17 +1240,16 @@ git commit -m "feat: add AI assistant route and session workspace"
 
 #### Step 3.5：失败测试 — Task 3
 
-在 `aiAssistant.test.tsx` 中追加：
+在 `apps/web-react/src/test/aiAssistantSessionsAndConversation.test.tsx` 中追加：
 
 ```typescript
 describe('Conversation (Task 3)', () => {
   it('shows welcome when no messages', async () => {
-    // mock adapter 默认 empty → 创建临时会话 → 无消息
-    // 验证欢迎文案存在
+    // mock adapter 默认 empty → 创建临时会话 → 无消息 → 验证欢迎文案
   });
 
   it('renders user and assistant messages', async () => {
-    // setScenario('multi-turn') → 验证 3 轮消息气泡
+    // mock adapter multi-turn → 验证 3 轮消息气泡
   });
 
   it('shows pending state after send', async () => {
@@ -1201,15 +1261,15 @@ describe('Conversation (Task 3)', () => {
   });
 
   it('shows structured failure banner', async () => {
-    // setScenario('structured-failed') → 验证 banner 和"重新整理"按钮
+    // structured-failed → 验证 banner 和"重新整理"按钮
   });
 
   it('retry clears failure state', async () => {
-    // setScenario('structured-failed') → 点击"重新整理" → 验证 banner 消失
+    // structured-failed → 点击"重新整理" → 验证 banner 消失
   });
 
   it('disables composer for archived session', async () => {
-    // setScenario('archived-session') → 验证输入框 disabled
+    // archived-session → 验证输入框 disabled
   });
 
   it('Enter sends, Shift+Enter inserts newline', async () => {
@@ -1228,7 +1288,7 @@ git add apps/web-react/src/features/ai-assistant/components/MessageBubble.tsx
 git add apps/web-react/src/features/ai-assistant/components/MessageBubble.module.css
 git add apps/web-react/src/features/ai-assistant/components/MessageComposer.tsx
 git add apps/web-react/src/features/ai-assistant/pages/AssistantPage.tsx
-git add apps/web-react/src/test/aiAssistant.test.tsx
+git add apps/web-react/src/test/aiAssistantSessionsAndConversation.test.tsx
 git commit -m "feat: add mock AI assistant conversation flow"
 ```
 
@@ -1322,12 +1382,12 @@ git commit -m "feat: add mock AI assistant conversation flow"
 
 #### Step 4.6：失败测试 — Task 4
 
-在 `aiAssistant.test.tsx` 中追加：
+在 `apps/web-react/src/test/aiAssistantConclusionsAndContext.test.tsx` 中编写：
 
 ```typescript
 describe('Conclusions and Context (Task 4)', () => {
   it('confirms an ai_suggested item', async () => {
-    // setScenario('mixed-conclusions') → 点击确认 → 验证状态变化
+    // mixed-conclusions → 点击确认 → 验证状态变化
   });
 
   it('edits a conclusion item', async () => {
@@ -1335,23 +1395,23 @@ describe('Conclusions and Context (Task 4)', () => {
   });
 
   it('adopts AI proposed change', async () => {
-    // setScenario('proposed-change') → 点击采用 → 验证内容更新
+    // proposed-change → 点击采用 → 验证内容更新
   });
 
   it('rejects AI proposed change', async () => {
-    // setScenario('proposed-change') → 点击拒绝 → 验证 proposal 清除
+    // proposed-change → 点击拒绝 → 验证 proposal 清除
   });
 
   it('resolves clarification item', async () => {
-    // needs_clarification item → 点击解决 → 输入回复 → 验证状态变为 confirmed
+    // needs_clarification → 点击解决 → 输入回复 → 验证状态变为 confirmed
   });
 
   it('shows source references', async () => {
-    // setScenario('mixed-conclusions') → 点击查看来源 → 验证 sourceRefs 展示
+    // mixed-conclusions → 点击查看来源 → 验证 sourceRefs 展示
   });
 
   it('shows unavailable source label', async () => {
-    // setScenario('unavailable-source') → 验证"来源当前不可用"
+    // unavailable-source → 验证"来源当前不可用"
   });
 
   it('adds and removes context selection', async () => {
@@ -1363,7 +1423,7 @@ describe('Conclusions and Context (Task 4)', () => {
   });
 
   it('shows conflict banner on row version mismatch', async () => {
-    // setScenario('conflict') → 点击确认 → 验证 banner 提示
+    // conflict → 点击确认 → 验证 banner 提示
   });
 
   it('shows revision history', async () => {
@@ -1384,7 +1444,7 @@ git add apps/web-react/src/features/ai-assistant/components/RevisionHistoryDrawe
 git add apps/web-react/src/features/ai-assistant/components/ContextSelectionPanel.tsx
 git add apps/web-react/src/features/ai-assistant/components/ContextSelectionPanel.module.css
 git add apps/web-react/src/features/ai-assistant/pages/AssistantPage.tsx
-git add apps/web-react/src/test/aiAssistant.test.tsx
+git add apps/web-react/src/test/aiAssistantConclusionsAndContext.test.tsx
 git commit -m "feat: add structured conclusions and context controls"
 ```
 
@@ -1477,7 +1537,17 @@ git commit -m "feat: add structured conclusions and context controls"
 
 #### Step 5.5：最终测试
 
-合并全部测试到 `apps/web-react/src/test/aiAssistant.test.tsx`，覆盖核心 16 项：
+测试文件最终保持在 2～3 个（实施时根据实际代码量决定，不超过 3 个）：
+
+| 文件 | 覆盖范围 |
+|------|---------|
+| `aiAssistantApi.test.tsx` | Task 1：mock adapter 22 个方法直接测试 |
+| `aiAssistantSessionsAndConversation.test.tsx` | Task 2-3：路由、shell、会话 CRUD、对话状态、send/cancel/retry |
+| `aiAssistantConclusionsAndContext.test.tsx` | Task 4-5：结论操作、revision、上下文、冲突、accessible names |
+
+如果 `aiAssistantConclusionsAndContext.test.tsx` 的内容足够小（与 Task 5 的可访问性测试合并后仍 < 200 行），可允许合并到 `aiAssistantSessionsAndConversation.test.tsx` 成为 2 个文件。
+
+核心测试覆盖（不分文件、不增加测试矩阵）：
 
 1. 路由替换 placeholder → `AssistantPage` 渲染
 2. 工作台菜单入口 → `SidebarNavigation` 中 AI 需求助手存在
@@ -1495,8 +1565,6 @@ git commit -m "feat: add structured conclusions and context controls"
 14. temporary session context forbidden → disabled + tooltip
 15. optimistic conflict → banner 提示
 16. accessible names → 按钮有 aria-label 或可读文本
-
-测试可以合理合并（如 confirm/edit/adopt/reject 合并到一个 describe），不要求 16 个独立 test 文件。
 
 #### Step 5.6：最终质量门
 
@@ -1529,7 +1597,8 @@ git add apps/web-react/src/features/ai-assistant/components/MessageBubble.tsx
 git add apps/web-react/src/features/ai-assistant/components/ConclusionItemCard.tsx
 git add apps/web-react/src/features/ai-assistant/components/ContextSelectionPanel.tsx
 git add apps/web-react/src/features/ai-assistant/components/RevisionHistoryDrawer.tsx
-git add apps/web-react/src/test/aiAssistant.test.tsx
+git add apps/web-react/src/test/aiAssistantSessionsAndConversation.test.tsx
+git add apps/web-react/src/test/aiAssistantConclusionsAndContext.test.tsx
 git commit -m "feat: finish AI assistant frontend foundation"
 ```
 
@@ -1580,9 +1649,12 @@ git commit -m "feat: finish AI assistant frontend foundation"
 - [x] View Model 与后端解耦
 - [x] 页面组件不直接 fetch
 - [x] mock data 不散落
-- [x] API 方法都有真实消费者（20 个方法，对应现有 UI 交互）
-- [x] 没有未来空方法（HttpBrainstormAssistantApi 除外，作为明确标记的占位）
-- [x] 组件不过度拆分（实际创建 10 个主要组件文件 + 1 个页面 + 样式文件）
+- [x] API 方法都有真实消费者（22 个方法，均有 UI 消费映射）
+- [x] 测试支持方法不属于正式接口
+- [x] HttpAdapter 不需要实现测试能力
+- [x] 没有未来空方法（HttpBrainstormAssistantApi 占位只含 22 个业务方法）
+- [x] 组件不过度拆分（10 个主要组件文件 + 1 个页面 + 样式文件）
+- [x] 测试文件控制在 1～3 个
 - [x] 任务恰好 5 个
 - [x] 文件路径来自实际仓库
 - [x] 类型和函数名一致
