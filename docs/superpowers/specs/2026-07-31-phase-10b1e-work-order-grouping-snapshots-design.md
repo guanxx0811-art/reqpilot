@@ -692,25 +692,41 @@ SHA256(canonical_json(snapshot_payload) + canonical_json(source_refs_snapshot))
 
 ### 13.1 Confirm 事务步骤
 
-在单个 `SqlAlchemyUnitOfWork` 事务中：
+在单个 `SqlAlchemyUnitOfWork` 事务中，使用行级锁保证并发安全：
+
+**Phase 1：加载与锁定**
 
 1. 加载 session，验证 mode==project_bound、未归档
-2. 加载 selected Stories（WHERE session_id + story_ids），验证全部属于此 session
-3. 校验所有 Story 状态（confirmed + not discarded + adopted_version_id 非空）
-4. 校验 row_version 和 adopted_version_id 未变化
-5. 加载 adopted Versions
-6. 校验 version 属于对应 story
-7. 加载 SourceRefs
+2. **按 story_id 稳定排序后，使用 `SELECT ... FOR UPDATE` 对所有 selected Story 行加锁**
+3. 锁后验证所有 Story 属于当前 session
+
+**Phase 2：锁后重新验证**
+
+4. 重新校验所有 Story 状态（confirmed + not discarded + adopted_version_id 非空）
+5. 重新校验 row_version 和 adopted_version_id 未变化（锁后值）
+6. 重新计算 source_fingerprint，与请求匹配
+7. **检查 selected Story 是否已有初始 WorkOrder snapshot——任一已有则全部失败**
 8. 校验 groups exactly-once（所有 selected story 恰好出现一次）
-9. 重新计算 source_fingerprint，与请求匹配
-10. 检查 request_id 幂等
-11. 验证 project_id 来自 session 绑定
-12. 对每个 group：
+9. 检查 request_id 幂等
+10. 验证 project_id 来自 session 绑定
+
+**Phase 3：加载关联数据**
+
+11. 加载 adopted Versions
+12. 校验 version 属于对应 story
+13. 加载 SourceRefs
+
+**Phase 4：创建**
+
+14. 对每个 group：
     a. 验证 group 非空
     b. 验证 name、original_requirement 满足约束
-    c. 调用现有 `WorkOrderService.create_work_order()` 创建 WorkOrder
+    c. 构建 `WorkOrder` domain entity 并通过 `uow.work_orders.create()` 持久化
     d. 对 group 中每个 Story 构建 `WorkOrderStorySnapshotRecord` 并 add
-13. `uow.commit()`
+15. 保存幂等映射记录
+16. `uow.commit()`
+
+**锁顺序规则**：所有 Confirm 请求按 story_id 升序锁定 Story 行，重叠请求使用相同锁顺序，降低死锁风险。
 
 任一步失败：
 - 不创建任何 WorkOrder
@@ -763,23 +779,44 @@ orchestration service
 - 同 `request_id` + 不同 payload：返回 409 `WORK_ORDER_GROUPING_REQUEST_CONFLICT`
 - 两个不同 `request_id` 同时确认同一组 Story：通过乐观锁（row_version）或业务校验避免重复
 
-### 14.4 并发重复防护
+### 14.4 并发重复防护：SELECT FOR UPDATE + 锁后检查
 
-采用方案 A（服务层校验）：
+**核心设计**：
 
-在 Confirm 事务中，检查 selected Story 是否已经存在于任何 `work_order_story_snapshots` 中。
+1. Confirm 事务按 story_id 稳定排序
+2. 使用 `SELECT ... FOR UPDATE` 对所有选中 Story 行加排他行锁
+3. 获取锁后重新检查：
+   - Story eligibility（status、discarded_at、adopted_version_id）
+   - row_version
+   - adopted_version_id
+   - source_fingerprint
+   - **是否已存在初始 WorkOrder snapshot（跨 WorkOrder 去重）**
+4. 任一 Story 已创建初始 WorkOrder 时，整个请求失败——不创建任何 WorkOrder
+5. 不允许部分成功
+6. 重叠请求使用相同锁顺序（按 story_id 升序），降低死锁风险
+7. `UNIQUE(work_order_id, story_id)` 保留作为同一 WorkOrder 内去重的数据库最后防线，但不作为跨 WorkOrder 去重保障
 
-**设计决策**：10B1-E 不阻止同一 Story 多次用于创建 WorkOrder（设计规格允许），但同一组 Story 同时被两个 request 确认是并发冲突。通过以下机制保护：
+**锁后检查实现**：
 
-- `row_version` 乐观锁：Confirm 前读取的 row_version 与当前数据库值比较
-- snapshot 的唯一约束提供数据库最后防线
-- story 的 adopted_version_id 变化也会使 fingerprint 失效
+在 FOR UPDATE 锁获取后，查询 `work_order_story_snapshots` 表：
 
-**并发窗口**：在读取 row_version 和 commit 之间的窗口。依赖 PostgreSQL 的 SERIALIZABLE 或行级锁（SELECT ... FOR UPDATE）来闭合。实施时确定具体隔离级别。
+```sql
+SELECT story_id FROM work_order_story_snapshots
+WHERE story_id IN (:locked_story_ids)
+```
+
+如果返回任何行，则该 Story 已被其他请求创建过初始 WorkOrder，当前请求返回 409 `WORK_ORDER_GROUPING_ALREADY_CREATED`。
+
+**并发窗口闭合**：
+- 请求 A 和请求 B 同时选择同一组 Story
+- 两者都尝试 SELECT ... FOR UPDATE
+- PostgreSQL 按 story_id 升序授予锁——先获得锁的请求继续
+- 后获得锁的请求发现 snapshot 已存在或 story 已变化，请求失败
+- row_version 乐观锁本身不足以闭合窗口（两个请求可同时读到相同 row_version），行锁是关键防线
 
 ### 14.5 不添加全局 UNIQUE(story_id)
 
-因为未来 Change WorkOrder 可能需要再次引用同一 Story。如果需要区分 initial/change WorkOrder：
+因为未来 Change WorkOrder 可能需要再次引用同一 Story。如果要区分 initial/change WorkOrder：
 - 复用现有 WorkOrder 字段（如通过 `source_work_order_id` 语义区分）
 - 不在 10B1-E 预建 10C 状态机
 
