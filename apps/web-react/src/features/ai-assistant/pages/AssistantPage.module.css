@@ -1,0 +1,63 @@
+.page {
+  display: flex;
+  height: calc(100vh - 60px);
+  overflow: hidden;
+}
+
+.sidebar {
+  width: 280px;
+  flex-shrink: 0;
+  border-right: 1px solid var(--rp-normal-border);
+  display: flex;
+  flex-direction: column;
+  background: var(--rp-white, #fff);
+}
+
+.conversation {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--rp-page-bg, #f5f5f5);
+}
+
+.analysis {
+  width: 420px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--rp-normal-border);
+  display: flex;
+  flex-direction: column;
+  background: var(--rp-white, #fff);
+  overflow-y: auto;
+}
+
+.welcome {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+
+/* 900px - 1200px: narrower analysis panel */
+@media (max-width: 1200px) {
+  .analysis {
+    width: 360px;
+  }
+}
+
+/* < 900px: analysis → hidden (use Drawer via JS) */
+@media (max-width: 900px) {
+  .analysis {
+    display: none;
+  }
+}
+
+.mockNotice {
+  padding: 4px 16px;
+  font-size: 12px;
+  color: var(--rp-secondary, #667085);
+  background: var(--rp-secondary-purple-bg, #f9f5ff);
+  border-bottom: 1px solid var(--rp-normal-border);
+  text-align: center;
+}

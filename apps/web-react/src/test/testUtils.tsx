@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ConfigProvider } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import { ProjectProvider } from '@/features/projects/context';
+import { BrainstormApiProvider } from '@/features/ai-assistant/context';
 import type { ReactNode } from 'react';
 
 interface CreateWrapperOptions {
@@ -21,7 +22,9 @@ export function createTestWrapper(opts: CreateWrapperOptions = {}) {
       <QueryClientProvider client={queryClient}>
         <ConfigProvider>
           <MemoryRouter initialEntries={[initialRoute]}>
-            <ProjectProvider>{children}</ProjectProvider>
+            <BrainstormApiProvider>
+              <ProjectProvider>{children}</ProjectProvider>
+            </BrainstormApiProvider>
           </MemoryRouter>
         </ConfigProvider>
       </QueryClientProvider>
