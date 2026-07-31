@@ -53,9 +53,7 @@ class SessionContextSelectionRecord(Base):
         ForeignKeyConstraint(
             ["session_id"], ["brainstorm_sessions.id"], name="sccs_session_id_fkey"
         ),
-        ForeignKeyConstraint(
-            ["project_id"], ["projects.id"], name="sccs_project_id_fkey"
-        ),
+        ForeignKeyConstraint(["project_id"], ["projects.id"], name="sccs_project_id_fkey"),
         Index(
             "sccs_session_resource_unique",
             "session_id",

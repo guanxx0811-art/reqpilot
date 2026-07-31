@@ -337,11 +337,10 @@ def cancel_skill_run(
 )
 def execute_brainstorm_turn(
     session_id: UUID,
-    body: "BrainstormTurnRequest",
+    body: BrainstormTurnRequest,
     uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
-) -> "BrainstormTurnResponse":
+) -> BrainstormTurnResponse:
     from apps.api.dependencies import get_context_service as _ctx
-    from apps.api.schemas.brainstorm import BrainstormTurnResponse as BTR
     from reqpilot.ai.skills.brainstorm_schemas import (
         ConclusionDeltaItem,
         RequirementBrainstormOutput,
@@ -352,7 +351,11 @@ def execute_brainstorm_turn(
     from reqpilot.application.services.brainstorm_turn_service import (
         BrainstormTurnService,
     )
-    from reqpilot.domain.enums import ConclusionCategory, ConclusionDeltaAction, ConclusionItemStatus
+    from reqpilot.domain.enums import (
+        ConclusionCategory,
+        ConclusionDeltaAction,
+        ConclusionItemStatus,
+    )
     from tests.fakes.model_gateway import FakeModelGateway
 
     registry = create_default_registry()
@@ -388,12 +391,12 @@ def execute_brainstorm_turn(
     context_service = _ctx(uow_factory)
     svc = BrainstormTurnService(uow_factory, executor, context_service)
     from reqpilot.domain.errors import (
-        SessionNotFoundError,
         SessionArchivedError,
-        TemporarySessionContextForbiddenError,
+        SessionNotFoundError,
         SkillRunAlreadyActiveError,
         StaleSkillResultError,
         StructuredOutputInvalidError,
+        TemporarySessionContextForbiddenError,
     )
 
     try:
@@ -402,8 +405,12 @@ def execute_brainstorm_turn(
             user_content=body.content,
             request_id=body.request_id,
             generation_intent_id=body.generation_intent_id,
-            turn_context_additions=body.turn_context_additions if body.turn_context_additions else None,
-            turn_context_exclusions=body.turn_context_exclusions if body.turn_context_exclusions else None,
+            turn_context_additions=body.turn_context_additions
+            if body.turn_context_additions
+            else None,
+            turn_context_exclusions=body.turn_context_exclusions
+            if body.turn_context_exclusions
+            else None,
         )
     except SessionNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
@@ -461,9 +468,9 @@ def execute_brainstorm_turn(
 def retry_structured_extraction(
     session_id: UUID,
     run_id: UUID,
-    body: "StructuredRetryRequest",
+    body: StructuredRetryRequest,
     uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
-) -> "BrainstormTurnResponse":
+) -> BrainstormTurnResponse:
     from apps.api.dependencies import get_context_service as _ctx
     from reqpilot.ai.skills.brainstorm_schemas import (
         RequirementBrainstormOutput,
@@ -487,9 +494,9 @@ def retry_structured_extraction(
     svc = BrainstormTurnService(uow_factory, executor, context_service)
     from reqpilot.domain.errors import (
         SkillRunNotFoundError,
-        StructuredRetryNotAllowedError,
         StaleSkillResultError,
         StructuredOutputInvalidError,
+        StructuredRetryNotAllowedError,
     )
 
     try:
@@ -540,7 +547,7 @@ def retry_structured_extraction(
 def list_conclusions(
     session_id: UUID,
     uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
-) -> list["ConclusionItemRead"]:
+) -> list[ConclusionItemRead]:
     from apps.api.schemas.brainstorm import ConclusionItemRead
     from reqpilot.application.services.conclusion_service import ConclusionService
 
@@ -570,14 +577,15 @@ def list_conclusions(
     "/sessions/{session_id}/conclusions/{item_id}",
     response_model=ConclusionItemRead,
 )
-def get_conclusion(session_id: UUID, item_id: UUID, uow_factory: Annotated[Any, Depends(get_uow_factory)] = None) -> "ConclusionItemRead":
+def get_conclusion(
+    session_id: UUID, item_id: UUID, uow_factory: Annotated[Any, Depends(get_uow_factory)] = None
+) -> ConclusionItemRead:
     from reqpilot.application.services.conclusion_service import ConclusionService
 
     svc = ConclusionService(uow_factory)
     from apps.api.schemas.brainstorm import ConclusionItemRead
-    from reqpilot.domain.errors import ConclusionNotFoundError
-
     from reqpilot.application.services.conclusion_service import ConclusionService
+    from reqpilot.domain.errors import ConclusionNotFoundError
 
     svc = ConclusionService(uow_factory)
     try:
@@ -605,12 +613,13 @@ def get_conclusion(session_id: UUID, item_id: UUID, uow_factory: Annotated[Any, 
     "/sessions/{session_id}/conclusions/{item_id}/revisions",
     response_model=list[ConclusionRevisionRead],
 )
-def list_revisions(session_id: UUID, item_id: UUID, uow_factory: Annotated[Any, Depends(get_uow_factory)] = None) -> list["ConclusionRevisionRead"]:
+def list_revisions(
+    session_id: UUID, item_id: UUID, uow_factory: Annotated[Any, Depends(get_uow_factory)] = None
+) -> list[ConclusionRevisionRead]:
     from reqpilot.application.services.conclusion_service import ConclusionService
 
     svc = ConclusionService(uow_factory)
     from apps.api.schemas.brainstorm import ConclusionRevisionRead
-
     from reqpilot.application.services.conclusion_service import ConclusionService
 
     svc = ConclusionService(uow_factory)
@@ -641,16 +650,16 @@ def list_revisions(session_id: UUID, item_id: UUID, uow_factory: Annotated[Any, 
     response_model=ConclusionItemRead,
 )
 def confirm_conclusion(
-    session_id: UUID, item_id: UUID, body: "ConclusionConfirmRequest",
+    session_id: UUID,
+    item_id: UUID,
+    body: ConclusionConfirmRequest,
     uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
-) -> "ConclusionItemRead":
+) -> ConclusionItemRead:
     from reqpilot.application.services.conclusion_service import ConclusionService
 
     svc = ConclusionService(uow_factory)
-    from apps.api.schemas.brainstorm import ConclusionConfirmRequest, ConclusionItemRead
-    from reqpilot.domain.errors import ConclusionNotFoundError, ConclusionRowVersionConflictError
-
     from reqpilot.application.services.conclusion_service import ConclusionService
+    from reqpilot.domain.errors import ConclusionNotFoundError, ConclusionRowVersionConflictError
 
     svc = ConclusionService(uow_factory)
     try:
@@ -667,16 +676,16 @@ def confirm_conclusion(
     response_model=ConclusionItemRead,
 )
 def edit_conclusion(
-    session_id: UUID, item_id: UUID, body: "ConclusionEditRequest",
+    session_id: UUID,
+    item_id: UUID,
+    body: ConclusionEditRequest,
     uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
-) -> "ConclusionItemRead":
+) -> ConclusionItemRead:
     from reqpilot.application.services.conclusion_service import ConclusionService
 
     svc = ConclusionService(uow_factory)
-    from apps.api.schemas.brainstorm import ConclusionEditRequest, ConclusionItemRead
-    from reqpilot.domain.errors import ConclusionNotFoundError, ConclusionRowVersionConflictError
-
     from reqpilot.application.services.conclusion_service import ConclusionService
+    from reqpilot.domain.errors import ConclusionNotFoundError, ConclusionRowVersionConflictError
 
     svc = ConclusionService(uow_factory)
     try:
@@ -699,16 +708,16 @@ def edit_conclusion(
     response_model=ConclusionItemRead,
 )
 def discard_conclusion(
-    session_id: UUID, item_id: UUID, body: "ConclusionConfirmRequest",
+    session_id: UUID,
+    item_id: UUID,
+    body: ConclusionConfirmRequest,
     uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
-) -> "ConclusionItemRead":
+) -> ConclusionItemRead:
     from reqpilot.application.services.conclusion_service import ConclusionService
 
     svc = ConclusionService(uow_factory)
-    from apps.api.schemas.brainstorm import ConclusionConfirmRequest, ConclusionItemRead
-    from reqpilot.domain.errors import ConclusionNotFoundError, ConclusionRowVersionConflictError
-
     from reqpilot.application.services.conclusion_service import ConclusionService
+    from reqpilot.domain.errors import ConclusionNotFoundError, ConclusionRowVersionConflictError
 
     svc = ConclusionService(uow_factory)
     try:
@@ -728,20 +737,18 @@ def adopt_revision(
     session_id: UUID,
     item_id: UUID,
     revision_id: UUID,
-    body: "ConclusionConfirmRequest",
+    body: ConclusionConfirmRequest,
     uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
-) -> "ConclusionItemRead":
+) -> ConclusionItemRead:
     from reqpilot.application.services.conclusion_service import ConclusionService
 
     svc = ConclusionService(uow_factory)
-    from apps.api.schemas.brainstorm import ConclusionConfirmRequest, ConclusionItemRead
+    from reqpilot.application.services.conclusion_service import ConclusionService
     from reqpilot.domain.errors import (
         ConclusionRevisionNotFoundError,
-        RevisionAlreadyResolvedError,
         ConclusionRowVersionConflictError,
+        RevisionAlreadyResolvedError,
     )
-
-    from reqpilot.application.services.conclusion_service import ConclusionService
 
     svc = ConclusionService(uow_factory)
     try:
@@ -760,19 +767,19 @@ def adopt_revision(
     response_model=ConclusionRevisionRead,
 )
 def reject_revision(
-    session_id: UUID, item_id: UUID, revision_id: UUID,
+    session_id: UUID,
+    item_id: UUID,
+    revision_id: UUID,
     uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
-) -> "ConclusionRevisionRead":
+) -> ConclusionRevisionRead:
     from reqpilot.application.services.conclusion_service import ConclusionService
 
     svc = ConclusionService(uow_factory)
-    from apps.api.schemas.brainstorm import ConclusionRevisionRead
+    from reqpilot.application.services.conclusion_service import ConclusionService
     from reqpilot.domain.errors import (
         ConclusionRevisionNotFoundError,
         RevisionAlreadyResolvedError,
     )
-
-    from reqpilot.application.services.conclusion_service import ConclusionService
 
     svc = ConclusionService(uow_factory)
     try:
@@ -791,19 +798,14 @@ def reject_revision(
 def resolve_clarification(
     session_id: UUID,
     item_id: UUID,
-    body: "ConclusionResolveClarificationRequest",
+    body: ConclusionResolveClarificationRequest,
     uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
-) -> "ConclusionItemRead":
+) -> ConclusionItemRead:
     from reqpilot.application.services.conclusion_service import ConclusionService
 
     svc = ConclusionService(uow_factory)
-    from apps.api.schemas.brainstorm import (
-        ConclusionResolveClarificationRequest,
-        ConclusionItemRead,
-    )
-    from reqpilot.domain.errors import ConclusionNotFoundError, ConclusionRowVersionConflictError
-
     from reqpilot.application.services.conclusion_service import ConclusionService
+    from reqpilot.domain.errors import ConclusionNotFoundError, ConclusionRowVersionConflictError
 
     svc = ConclusionService(uow_factory)
     try:
@@ -859,17 +861,17 @@ def list_context_selections(
 )
 def add_context_selection(
     session_id: UUID,
-    body: "ContextAddRequest",
+    body: ContextAddRequest,
     uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
-) -> "ContextSelectionRead":
-    from apps.api.schemas.brainstorm import ContextAddRequest, ContextSelectionRead
+) -> ContextSelectionRead:
+    from apps.api.schemas.brainstorm import ContextSelectionRead
     from reqpilot.application.services.context_service import ContextService
     from reqpilot.domain.enums import ContextResourceType
     from reqpilot.domain.errors import (
-        SessionNotFoundError,
-        TemporarySessionContextForbiddenError,
         ContextResourceNotFoundError,
         ContextResourceProjectMismatchError,
+        SessionNotFoundError,
+        TemporarySessionContextForbiddenError,
     )
 
     svc = ContextService(uow_factory)
@@ -911,7 +913,7 @@ def remove_context_selection(
     session_id: UUID,
     selection_id: UUID,
     uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
-) -> "ContextSelectionRead":
+) -> ContextSelectionRead:
     from apps.api.schemas.brainstorm import ContextSelectionRead
     from reqpilot.application.services.context_service import ContextService
     from reqpilot.domain.errors import ContextNotSelectedError
@@ -972,8 +974,8 @@ def _run_to_read(run: SkillRun) -> SkillRunRead:
 
 
 def _item_to_read(
-    it: "Any",
-) -> "Any":
+    it: Any,
+) -> Any:
     from apps.api.schemas.brainstorm import ConclusionItemRead
 
     return ConclusionItemRead(
@@ -994,8 +996,8 @@ def _item_to_read(
 
 
 def _revision_to_read(
-    r: "Any",
-) -> "Any":
+    r: Any,
+) -> Any:
     from apps.api.schemas.brainstorm import ConclusionRevisionRead
 
     return ConclusionRevisionRead(

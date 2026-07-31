@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from reqpilot.domain.brainstorm.conclusion_entity import StructuredConclusionItem
-from reqpilot.domain.brainstorm.source_ref_schemas import SourceRef, validate_source_refs
+from reqpilot.domain.brainstorm.source_ref_schemas import validate_source_refs
 from reqpilot.domain.enums import ConclusionCategory, ConclusionItemStatus
 from reqpilot.domain.errors import ConclusionRowVersionConflictError, NotFoundError
 from reqpilot.infrastructure.database.models.structured_conclusion_item import (
@@ -73,7 +73,8 @@ class SqlAlchemyConclusionItemRepository:
 
         if expected_row_version is not None and record.row_version != expected_row_version:
             raise ConclusionRowVersionConflictError(
-                f"Item {item.id} row_version {record.row_version} != expected {expected_row_version}"
+                f"Item {item.id} row_version {record.row_version} "
+                f"!= expected {expected_row_version}"
             )
 
         record.category = item.category.value

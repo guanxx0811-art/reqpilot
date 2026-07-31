@@ -12,6 +12,11 @@ from typing import Protocol
 from reqpilot.application.ports.chunk_repository import ChunkRepository
 from reqpilot.domain.action_items.repository import ActionItemRepository
 from reqpilot.domain.analysis_decisions.repository import AnalysisDecisionRepository
+from reqpilot.domain.brainstorm.repository import (
+    BrainstormMessageRepository,
+    BrainstormSessionRepository,
+    SkillRunRepository,
+)
 from reqpilot.domain.document_versions.repository import DocumentVersionRepository
 from reqpilot.domain.documents.repository import DocumentRepository
 from reqpilot.domain.evidence.repository import EvidenceRepository
@@ -35,11 +40,6 @@ from reqpilot.domain.work_orders.review_decision_repository import (
 )
 from reqpilot.domain.work_orders.review_submission_repository import (
     WorkOrderReviewSubmissionRepository,
-)
-from reqpilot.domain.brainstorm.repository import (
-    BrainstormMessageRepository,
-    BrainstormSessionRepository,
-    SkillRunRepository,
 )
 
 

@@ -8,7 +8,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from reqpilot.domain.enums import ConclusionCategory, ConclusionDeltaAction, ConclusionItemStatus
 
-
 # ── 输入 ──
 
 
@@ -60,9 +59,7 @@ class RequirementBrainstormInput(BaseModel):
     bound_project_id: UUID | None = None
 
     current_user_message: str = Field(min_length=1)
-    recent_message_history: list[RecentMessageSummary] = Field(
-        default_factory=list, max_length=20
-    )
+    recent_message_history: list[RecentMessageSummary] = Field(default_factory=list, max_length=20)
     current_conclusions: list[ConclusionSummary] = Field(default_factory=list)
 
     default_context_refs: list[BrainstormContextRef] = Field(default_factory=list)

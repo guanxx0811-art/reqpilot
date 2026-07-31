@@ -40,9 +40,7 @@ class SessionContextSelection:
             )
         if not isinstance(self.resource_id, UUID):
             raise ValueError("resource_id 必须为 UUID")
-        if self.resource_version_id is not None and not isinstance(
-            self.resource_version_id, UUID
-        ):
+        if self.resource_version_id is not None and not isinstance(self.resource_version_id, UUID):
             raise ValueError("resource_version_id 必须为 UUID 或 None")
         if not isinstance(self.display_label, str):
             raise ValueError("display_label 必须为 str")

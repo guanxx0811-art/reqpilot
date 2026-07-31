@@ -80,9 +80,7 @@ class BrainstormTurnService:
                 raise SessionArchivedError(f"Session {session_id} 已归档，不可写入")
 
             if session.project_id is None and turn_context_additions:
-                raise TemporarySessionContextForbiddenError(
-                    "临时会话不可使用项目上下文追加"
-                )
+                raise TemporarySessionContextForbiddenError("临时会话不可使用项目上下文追加")
 
         # Phase 2: 持久化用户消息
         with self._uow_factory() as uow:
@@ -101,9 +99,7 @@ class BrainstormTurnService:
                 created_user_msg = uow.brainstorm_messages.create(user_msg)
                 uow.commit()
             except Exception:
-                existing = uow.brainstorm_messages.find_by_request_id(
-                    session_id, request_id
-                )
+                existing = uow.brainstorm_messages.find_by_request_id(session_id, request_id)
                 if existing is not None:
                     created_user_msg = existing
                     uow.commit()
@@ -111,9 +107,7 @@ class BrainstormTurnService:
                     raise
 
         # Phase 3: 解析上下文
-        default_ctx, _has_project_access = self._context_service.resolve_default_context(
-            session
-        )
+        default_ctx, _has_project_access = self._context_service.resolve_default_context(session)
         effective_additions: list[dict[str, object]] = []
         excluded_ids: list[UUID] = []
         if session.project_id is not None:
@@ -223,9 +217,7 @@ class BrainstormTurnService:
         with self._uow_factory() as uow:
             original_run = uow.skill_runs.get_by_id(original_run_id)
             if original_run is None:
-                raise StructuredRetryNotAllowedError(
-                    f"SkillRun {original_run_id} 不存在"
-                )
+                raise StructuredRetryNotAllowedError(f"SkillRun {original_run_id} 不存在")
             if original_run.status != SkillRunStatus.SUCCEEDED:
                 raise StructuredRetryNotAllowedError(
                     f"SkillRun {original_run_id} 状态为 {original_run.status.value}，不可重试"
@@ -303,6 +295,7 @@ class BrainstormTurnService:
                 if existing.payload_fingerprint == fp:
                     return existing, None  # 幂等返回
                 from reqpilot.domain.errors import RequestIdPayloadConflictError
+
                 raise RequestIdPayloadConflictError(
                     f"request_id {request_id} 已存在但 payload fingerprint 不同"
                 )
@@ -373,9 +366,7 @@ class BrainstormTurnService:
             fresh.model_params_snapshot = {"provider": "fake", "model": "stub"}
             fresh.started_at = now
             fresh.completed_at = datetime.now(UTC)
-            fresh.latency_ms = int(
-                (fresh.completed_at - now).total_seconds() * 1000
-            )
+            fresh.latency_ms = int((fresh.completed_at - now).total_seconds() * 1000)
 
             updated = uow.skill_runs.update(fresh)
             uow.commit()
@@ -398,14 +389,9 @@ class BrainstormTurnService:
         with self._uow_factory() as uow:
             messages = uow.brainstorm_messages.list_by_session(session_id)
         recent = [m for m in messages if exclude_msg_id is None or m.id != exclude_msg_id][-20:]
-        return [
-            RecentMessageSummary(role=m.role.value, content=m.content[:500])
-            for m in recent
-        ]
+        return [RecentMessageSummary(role=m.role.value, content=m.content[:500]) for m in recent]
 
-    def _build_conclusion_summaries(
-        self, session_id: UUID
-    ) -> list[ConclusionSummary]:
+    def _build_conclusion_summaries(self, session_id: UUID) -> list[ConclusionSummary]:
         with self._uow_factory() as uow:
             items = uow.conclusion_items.list_by_session(session_id)
         return [
@@ -435,9 +421,7 @@ class BrainstormTurnService:
                 pass
         return None
 
-    def _validate_delta(
-        self, delta: object, session_id: UUID
-    ) -> None:
+    def _validate_delta(self, delta: object, session_id: UUID) -> None:
         """校验 structured_delta 的业务规则。"""
         from reqpilot.ai.skills.brainstorm_schemas import StructuredDelta
 
@@ -548,9 +532,7 @@ class BrainstormTurnService:
                         item.current_revision_number = new_rev_num
                         if action.action == ConclusionDeltaAction.MARK_CLARIFICATION:
                             item.status = ConclusionItemStatus.NEEDS_CLARIFICATION
-                        uow.conclusion_items.update(
-                            item, expected_row_version=item.row_version
-                        )
+                        uow.conclusion_items.update(item, expected_row_version=item.row_version)
                         updates.append(
                             {
                                 "item_id": str(item.id),

@@ -68,9 +68,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["session_id"], ["brainstorm_sessions.id"], name="sccs_session_id_fkey"
         ),
-        sa.ForeignKeyConstraint(
-            ["project_id"], ["projects.id"], name="sccs_project_id_fkey"
-        ),
+        sa.ForeignKeyConstraint(["project_id"], ["projects.id"], name="sccs_project_id_fkey"),
         sa.Index("sccs_session_id_idx", "session_id"),
     )
     # Partial unique index：每个 session 每种资源最多一个 active 选择
@@ -89,12 +87,8 @@ def upgrade() -> None:
         sa.Column("session_id", sa.Uuid(), nullable=False),
         sa.Column("category", sa.String(32), nullable=False),
         sa.Column("content", sa.Text(), nullable=False),
-        sa.Column(
-            "status", sa.String(32), nullable=False, server_default="ai_suggested"
-        ),
-        sa.Column(
-            "source_refs", JSONB, nullable=False, server_default=sa.text("'[]'::jsonb")
-        ),
+        sa.Column("status", sa.String(32), nullable=False, server_default="ai_suggested"),
+        sa.Column("source_refs", JSONB, nullable=False, server_default=sa.text("'[]'::jsonb")),
         sa.Column(
             "assumptions_marker",
             sa.Boolean(),
@@ -107,12 +101,8 @@ def upgrade() -> None:
             nullable=False,
             server_default="0",
         ),
-        sa.Column(
-            "row_version", sa.Integer(), nullable=False, server_default="0"
-        ),
-        sa.Column(
-            "sort_order", sa.Integer(), nullable=False, server_default="0"
-        ),
+        sa.Column("row_version", sa.Integer(), nullable=False, server_default="0"),
+        sa.Column("sort_order", sa.Integer(), nullable=False, server_default="0"),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -159,9 +149,7 @@ def upgrade() -> None:
             server_default=sa.text("'[]'::jsonb"),
         ),
         sa.Column("change_source", sa.String(32), nullable=False),
-        sa.Column(
-            "change_reason", sa.Text(), nullable=False, server_default=""
-        ),
+        sa.Column("change_reason", sa.Text(), nullable=False, server_default=""),
         sa.Column(
             "resolution_status",
             sa.String(16),
@@ -190,9 +178,7 @@ def upgrade() -> None:
             f"proposed_by IN ({_SCCR_PROPOSED_BY_VALUES})",
             name="sccr_proposed_by_check",
         ),
-        sa.CheckConstraint(
-            "revision_number >= 1", name="sccr_revision_number_check"
-        ),
+        sa.CheckConstraint("revision_number >= 1", name="sccr_revision_number_check"),
         sa.ForeignKeyConstraint(
             ["item_id"],
             ["structured_conclusion_items.id"],
@@ -203,9 +189,7 @@ def upgrade() -> None:
             ["structured_conclusion_revisions.id"],
             name="sccr_previous_revision_fkey",
         ),
-        sa.UniqueConstraint(
-            "item_id", "revision_number", name="sccr_item_revision_unique"
-        ),
+        sa.UniqueConstraint("item_id", "revision_number", name="sccr_item_revision_unique"),
         sa.Index("sccr_item_id_idx", "item_id"),
         sa.Index("sccr_item_revision_idx", "item_id", "revision_number"),
     )

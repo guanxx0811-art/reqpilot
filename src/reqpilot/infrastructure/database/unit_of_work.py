@@ -138,7 +138,9 @@ class SqlAlchemyUnitOfWork:
         self._skill_runs = SqlAlchemySkillRunRepository(self._session)
         self._conclusion_items = SqlAlchemyConclusionItemRepository(self._session)
         self._conclusion_revisions = SqlAlchemyConclusionRevisionRepository(self._session)
-        self._session_context_selections = SqlAlchemySessionContextSelectionRepository(self._session)
+        self._session_context_selections = SqlAlchemySessionContextSelectionRepository(
+            self._session
+        )
         return self
 
     def __exit__(

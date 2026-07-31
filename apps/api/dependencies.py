@@ -545,7 +545,6 @@ def get_skill_run_service(
 
     10B1-A 使用 FakeModelGateway；后续批次替换为真实 ModelGateway。
     """
-    from uuid import uuid4
 
     from reqpilot.ai.skills.brainstorm_schemas import (
         RequirementBrainstormOutput,

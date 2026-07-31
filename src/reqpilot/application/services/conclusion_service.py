@@ -53,18 +53,14 @@ class ConclusionService:
 
     # ── 用户操作 ──
 
-    def confirm_item(
-        self, item_id: UUID, *, expected_row_version: int
-    ) -> StructuredConclusionItem:
+    def confirm_item(self, item_id: UUID, *, expected_row_version: int) -> StructuredConclusionItem:
         """用户确认 AI 建议 → user_confirmation revision + item.status → confirmed。"""
         with self._uow_factory() as uow:
             item = uow.conclusion_items.get_by_id(item_id)
             if item is None:
                 raise ConclusionNotFoundError(f"StructuredConclusionItem {item_id} 不存在")
             if not can_confirm(item.status):
-                raise ConclusionNotFoundError(
-                    f"Item {item_id} status={item.status.value} 不可确认"
-                )
+                raise ConclusionNotFoundError(f"Item {item_id} status={item.status.value} 不可确认")
 
             new_rev_num = item.current_revision_number + 1
             rev = StructuredConclusionRevision(
@@ -80,9 +76,7 @@ class ConclusionService:
 
             item.status = ConclusionItemStatus.CONFIRMED
             item.current_revision_number = new_rev_num
-            updated = uow.conclusion_items.update(
-                item, expected_row_version=expected_row_version
-            )
+            updated = uow.conclusion_items.update(item, expected_row_version=expected_row_version)
             uow.commit()
             return updated
 
@@ -120,15 +114,11 @@ class ConclusionService:
 
                 item.category = ConclusionCategory(category)
             item.current_revision_number = new_rev_num
-            updated = uow.conclusion_items.update(
-                item, expected_row_version=expected_row_version
-            )
+            updated = uow.conclusion_items.update(item, expected_row_version=expected_row_version)
             uow.commit()
             return updated
 
-    def discard_item(
-        self, item_id: UUID, *, expected_row_version: int
-    ) -> StructuredConclusionItem:
+    def discard_item(self, item_id: UUID, *, expected_row_version: int) -> StructuredConclusionItem:
         """用户废弃结论 → user_discard revision + discarded_at 设置。"""
         with self._uow_factory() as uow:
             item = uow.conclusion_items.get_by_id(item_id)
@@ -149,9 +139,7 @@ class ConclusionService:
 
             item.current_revision_number = new_rev_num
             item.discarded_at = datetime.now(UTC)
-            updated = uow.conclusion_items.update(
-                item, expected_row_version=expected_row_version
-            )
+            updated = uow.conclusion_items.update(item, expected_row_version=expected_row_version)
             uow.commit()
             return updated
 
@@ -235,9 +223,7 @@ class ConclusionService:
             item.content = resolution_content
             item.status = ConclusionItemStatus.CONFIRMED
             item.current_revision_number = new_rev_num
-            updated = uow.conclusion_items.update(
-                item, expected_row_version=expected_row_version
-            )
+            updated = uow.conclusion_items.update(item, expected_row_version=expected_row_version)
             uow.commit()
             return updated
 

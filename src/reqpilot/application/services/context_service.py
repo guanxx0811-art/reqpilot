@@ -11,7 +11,6 @@ from reqpilot.domain.brainstorm.entity import BrainstormSession
 from reqpilot.domain.enums import ContextResourceType
 from reqpilot.domain.errors import (
     ContextResourceNotFoundError,
-    ContextResourceProjectMismatchError,
     NotFoundError,
     SessionNotFoundError,
     TemporarySessionContextForbiddenError,
@@ -129,9 +128,7 @@ class ContextService:
 
                 # 服务端权限验证
                 if session.project_id is None:
-                    raise TemporarySessionContextForbiddenError(
-                        "临时会话不可使用临时上下文追加"
-                    )
+                    raise TemporarySessionContextForbiddenError("临时会话不可使用临时上下文追加")
 
                 with self._uow_factory() as uow:
                     self._validate_resource(
@@ -217,9 +214,7 @@ class ContextService:
         if resource_type == ContextResourceType.PROJECT_DOCUMENT:
             doc = uow.documents.get_by_id(project_id, resource_id)
             if doc is None:
-                raise ContextResourceNotFoundError(
-                    f"Document {resource_id} 不存在"
-                )
+                raise ContextResourceNotFoundError(f"Document {resource_id} 不存在")
             if resource_version_id is not None:
                 versions = uow.document_versions.list_by_document(project_id, resource_id)
                 if not any(v.id == resource_version_id for v in versions):
@@ -230,9 +225,7 @@ class ContextService:
         elif resource_type == ContextResourceType.REQUIREMENT_VERSION:
             req = uow.requirements.get_by_id(project_id, resource_id)
             if req is None:
-                raise ContextResourceNotFoundError(
-                    f"Requirement {resource_id} 不存在"
-                )
+                raise ContextResourceNotFoundError(f"Requirement {resource_id} 不存在")
             if resource_version_id is not None:
                 versions = uow.requirements.list_versions(project_id, resource_id)
                 if not any(v.id == resource_version_id for v in versions):

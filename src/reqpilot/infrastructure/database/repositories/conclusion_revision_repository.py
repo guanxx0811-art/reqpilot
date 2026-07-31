@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -44,9 +43,7 @@ class SqlAlchemyConclusionRevisionRepository:
             previous_revision_id=revision.previous_revision_id,
             content_snapshot=revision.content_snapshot,
             status_snapshot=revision.status_snapshot.value,
-            source_refs_snapshot=[
-                ref.model_dump() for ref in revision.source_refs_snapshot
-            ],
+            source_refs_snapshot=[ref.model_dump() for ref in revision.source_refs_snapshot],
             change_source=revision.change_source.value,
             change_reason=revision.change_reason,
             resolution_status=revision.resolution_status.value,
@@ -101,9 +98,7 @@ def _revision_to_entity(
     record: StructuredConclusionRevisionRecord,
 ) -> StructuredConclusionRevision:
     raw_refs: list[dict[str, object]] = (
-        list(record.source_refs_snapshot)
-        if isinstance(record.source_refs_snapshot, list)
-        else []
+        list(record.source_refs_snapshot) if isinstance(record.source_refs_snapshot, list) else []
     )
     return StructuredConclusionRevision(
         id=record.id,

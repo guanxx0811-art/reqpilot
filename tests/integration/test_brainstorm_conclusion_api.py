@@ -167,7 +167,6 @@ def test_conclusion_discard(client: object) -> None:
 def test_context_selection_workflow(client: object) -> None:
     """上下文选择 CRUD + 临时会话阻断。"""
     # Create project session
-    from reqpilot.domain.projects.entity import Project
 
     # Create a project first via API
     proj_resp = client.post(

@@ -41,38 +41,26 @@ class StructuredConclusionItemRecord(Base):
     status: Mapped[str] = mapped_column(
         String(32), nullable=False, default="ai_suggested", server_default="ai_suggested"
     )
-    source_refs: Mapped[object] = mapped_column(
-        JSONB, nullable=False, default=lambda: []
-    )
+    source_refs: Mapped[object] = mapped_column(JSONB, nullable=False, default=lambda: [])
     assumptions_marker: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
     current_revision_number: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
-    row_version: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0"
-    )
-    sort_order: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0"
-    )
+    row_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()
     )
-    discarded_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    discarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
-        CheckConstraint(
-            f"category IN ({_CATEGORY_VALUES})", name="scci_category_check"
-        ),
-        CheckConstraint(
-            f"status IN ({_STATUS_VALUES})", name="scci_status_check"
-        ),
+        CheckConstraint(f"category IN ({_CATEGORY_VALUES})", name="scci_category_check"),
+        CheckConstraint(f"status IN ({_STATUS_VALUES})", name="scci_status_check"),
         ForeignKeyConstraint(
             ["session_id"], ["brainstorm_sessions.id"], name="scci_session_id_fkey"
         ),

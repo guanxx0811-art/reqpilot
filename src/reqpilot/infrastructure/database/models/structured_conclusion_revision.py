@@ -39,13 +39,9 @@ class StructuredConclusionRevisionRecord(Base):
     previous_revision_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
     content_snapshot: Mapped[str] = mapped_column(Text, nullable=False)
     status_snapshot: Mapped[str] = mapped_column(String(32), nullable=False)
-    source_refs_snapshot: Mapped[object] = mapped_column(
-        JSONB, nullable=False, default=lambda: []
-    )
+    source_refs_snapshot: Mapped[object] = mapped_column(JSONB, nullable=False, default=lambda: [])
     change_source: Mapped[str] = mapped_column(String(32), nullable=False)
-    change_reason: Mapped[str] = mapped_column(
-        Text, nullable=False, default="", server_default=""
-    )
+    change_reason: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default="")
     resolution_status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="proposed", server_default="proposed"
     )
@@ -53,12 +49,8 @@ class StructuredConclusionRevisionRecord(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()
     )
-    adopted_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    rejected_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    adopted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         CheckConstraint(
@@ -73,9 +65,7 @@ class StructuredConclusionRevisionRecord(Base):
             f"proposed_by IN ({_PROPOSED_BY_VALUES})",
             name="sccr_proposed_by_check",
         ),
-        CheckConstraint(
-            "revision_number >= 1", name="sccr_revision_number_check"
-        ),
+        CheckConstraint("revision_number >= 1", name="sccr_revision_number_check"),
         ForeignKeyConstraint(
             ["item_id"],
             ["structured_conclusion_items.id"],
@@ -86,9 +76,7 @@ class StructuredConclusionRevisionRecord(Base):
             ["structured_conclusion_revisions.id"],
             name="sccr_previous_revision_fkey",
         ),
-        UniqueConstraint(
-            "item_id", "revision_number", name="sccr_item_revision_unique"
-        ),
+        UniqueConstraint("item_id", "revision_number", name="sccr_item_revision_unique"),
         Index("sccr_item_id_idx", "item_id"),
         Index("sccr_item_revision_idx", "item_id", "revision_number"),
     )
