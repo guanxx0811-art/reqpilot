@@ -229,14 +229,8 @@ class StoryAdoptedVersionRequiredError(BrainstormError):
     """操作要求存在 adopted version，但当前 Story 无 adopted version。"""
 
 
-class StoryVersionNotCandidateError(BrainstormError):
-    """版本已是当前 adopted version（通过 version.id == story.adopted_version_id 派生），
-    不可重复 adopt。"""
-
-
 class StoryVersionAlreadyAdoptedError(BrainstormError):
-    """版本已是当前 adopted version（version.id == story.adopted_version_id），
-    与 StoryVersionNotCandidateError 语义一致，保留两者仅为向后兼容错误消费者。"""
+    """版本已是当前 adopted version（version.id == story.adopted_version_id），不可重复 adopt。"""
 
 
 class StoryVersionRowConflictError(BrainstormError):
@@ -1968,7 +1962,6 @@ from reqpilot.domain.errors import (
     StoryDiscardedError,
     StoryNotFoundError,
     StoryVersionAlreadyAdoptedError,
-    StoryVersionNotCandidateError,
     StoryVersionRowConflictError,
     StoryVersionWrongStoryError,
 )
@@ -2220,9 +2213,9 @@ class StoryVersionRead(BaseModel):
     source_skill_run_id: UUID | None
     source_story_ids: list[UUID] | None
     created_at: datetime
-    # 以下为派生字段（不从数据库读取，由 response mapper 从 story.adopted_version_id 计算）
+    # is_adopted 为派生字段：由 response mapper 按 version.id == story.adopted_version_id 计算。
+    # 不提供 is_candidate——当前模型不记录版本采用历史，无法区分「从未采用」与「曾采用后被替换」。
     is_adopted: bool
-    is_candidate: bool
 
 
 class StorySourceRefRead(BaseModel):
@@ -2563,7 +2556,6 @@ API 路径前缀为 `/brainstorm`，与现有 brainstorm router 共用前缀。�
 - `StoryDiscardedError` → 409
 - `StoryAlreadyConfirmedError` → 409
 - `StoryAdoptedVersionRequiredError` → 409
-- `StoryVersionNotCandidateError` → 409
 - `StoryVersionAlreadyAdoptedError` → 409
 - `StoryVersionRowConflictError` → 409
 - `StoryVersionWrongStoryError` → 409
@@ -2702,7 +2694,7 @@ uv run --locked --default-index https://pypi.org/simple python -m pytest tests/i
 - `DELETE /brainstorm/sessions/{id}/stories/{sid}` → 200（discard）
 - `POST /brainstorm/sessions/{id}/stories/{sid}/refine` → 201
 - `GET /brainstorm/sessions/{id}/stories/{sid}/versions` → 200
-- `GET /brainstorm/sessions/{id}/stories/{sid}/versions/{vid}` → 200 + is_adopted/is_candidate 派生字段
+- `GET /brainstorm/sessions/{id}/stories/{sid}/versions/{vid}` → 200 + is_adopted 派生字段
 - `POST /brainstorm/sessions/{id}/stories/{sid}/versions/{vid}/adopt` → 200
 - `GET /brainstorm/sessions/{id}/stories/{sid}/versions/compare` → 200 + field diffs
 - `PATCH /brainstorm/sessions/{id}/stories/{sid}` → 200（manual edit）
@@ -2956,7 +2948,8 @@ git diff -- uv.lock
 - [x] 没有「适当处理」「类似前面」等模糊语言
 - [x] UserStoryVersion 完全不可变（content/change_source 不执行 UPDATE）
 - [x] adopted_version_id 是唯一持久化采用事实源
-- [x] API is_adopted/is_candidate 为派生字段（由 response mapper 从 story.adopted_version_id 计算）
+- [x] is_candidate 已从所有 Schema、API、错误码和测试中删除
+- [x] API is_adopted 为派生字段（由 response mapper 从 story.adopted_version_id 计算），不返回 is_candidate
 - [x] Adopt 不修改 UserStoryVersion（仅更新 UserStory.adopted_version_id + row_version）
 - [x] ORM 声明 adopted_version_id ForeignKey（Migration 与 ORM metadata 一致）
 - [x] wrong-story adopt 被服务层阻断（get_version_for_story + StoryVersionWrongStoryError）
@@ -2965,6 +2958,8 @@ git diff -- uv.lock
 - [x] 任何内容变化都创建新版本（不执行 UPDATE 现有版本）
 - [x] confirmed Story 可以继续产生新的未采用版本
 - [x] 没有 version_status 列、CHECK constraint 或 persisted 采用状态
+- [x] 没有 is_candidate 派生字段、candidate 状态字段或 candidate 错误码
+- [x] 用户可重新采用任意历史版本（version 属于同一 Story + Story 未 discarded）
 - [x] 没有 superseded/mark_adopted/mark_superseded/reject 等版本状态变更操作
 - [x] Task 数量为 6
 - [x] 计划可由不了解项目上下文的工程师执行
