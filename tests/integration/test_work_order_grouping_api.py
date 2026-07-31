@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from uuid import uuid4
 
-import pytest
 from fastapi.testclient import TestClient
 
 from reqpilot.infrastructure.database.models.brainstorm_session import (
@@ -15,7 +13,6 @@ from reqpilot.infrastructure.database.models.user_story import UserStoryRecord
 from reqpilot.infrastructure.database.models.user_story_version import (
     UserStoryVersionRecord,
 )
-from reqpilot.infrastructure.database.unit_of_work import SqlAlchemyUnitOfWork
 
 
 def _setup_session_and_story(
@@ -93,14 +90,6 @@ def test_preview_temporary_session_returns_403(
     client: TestClient,
     db_session: object,
 ) -> None:
-    from reqpilot.domain.projects.entity import Project
-    from reqpilot.infrastructure.database.repositories.project_repository import (
-        SqlAlchemyProjectRepository,
-    )
-
-    proj_repo = SqlAlchemyProjectRepository(db_session)  # type: ignore[arg-type]
-    project = proj_repo.create(Project(name="tmp-proj"))
-
     session_id = uuid4()
     story_id = uuid4()
     version_id = uuid4()
@@ -203,7 +192,7 @@ def test_confirm_stale_fingerprint_returns_409(
         f"/brainstorm/sessions/{session_id}/work-orders/from-stories",
         json={
             "request_id": str(uuid4()),
-            "expected_source_fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+            "expected_source_fingerprint": "0" * 64,
             "groups": [
                 {
                     "group_key": "group-001",

@@ -7,13 +7,13 @@ from uuid import uuid4
 
 import pytest
 
+from reqpilot.domain.projects.entity import Project
+from reqpilot.domain.work_orders.entity import WorkOrder
 from reqpilot.domain.work_orders.snapshot_entity import (
     SourceRefsSnapshot,
     StorySnapshotPayload,
     WorkOrderStorySnapshot,
 )
-from reqpilot.domain.work_orders.entity import WorkOrder
-from reqpilot.domain.projects.entity import Project
 from reqpilot.infrastructure.database.models.brainstorm_session import (
     BrainstormSessionRecord,
 )
@@ -225,7 +225,9 @@ def test_unique_constraint_work_order_story(db_session: object) -> None:
     sid, vid = _create_story_and_version(db_session)
     snap_repo.create(_make_snapshot(wo.id, sid, vid))
 
-    with pytest.raises(Exception):
+    from sqlalchemy.exc import IntegrityError
+
+    with pytest.raises(IntegrityError):
         snap_repo.create(_make_snapshot(wo.id, sid, vid))
     db_session.rollback()  # type: ignore[union-attr]
 
