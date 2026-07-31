@@ -312,3 +312,58 @@ class StoryMergeRequiresMultipleStoriesError(BrainstormError):
 
 class StoryVersionSourceRefInvalidError(BrainstormError):
     """source_ref 校验失败——非法 source_type、missing field 等。"""
+
+
+# Phase 10B1-D：User Story 导出错误
+
+
+class StoryExportNoStoriesError(BrainstormError):
+    """Session 中没有可导出的 Story。"""
+
+
+class StoryExportStoryNotFoundError(BrainstormError):
+    """请求的 Story 不存在或不属于当前 Session。"""
+
+
+class StoryExportSessionMismatchError(BrainstormError):
+    """Story 的 session_id 与请求 session_id 不匹配。"""
+
+
+class StoryExportProjectMismatchError(BrainstormError):
+    """导出跨越了项目边界。"""
+
+
+class StoryExportDiscardedStoryError(BrainstormError):
+    """选定的 Story 中包含已废弃 Story。"""
+
+
+class StoryExportAdoptedVersionRequiredError(BrainstormError):
+    """Story 没有 adopted version，不可导出。"""
+
+
+class StoryExportAdoptedVersionNotFoundError(BrainstormError):
+    """adopted_version_id 指向的版本不存在（数据完整性错误）。"""
+
+
+class StoryExportWrongStoryVersionError(BrainstormError):
+    """adopted version 不属于对应 Story。"""
+
+
+class StoryExportInvalidScopeError(BrainstormError):
+    """导出 scope 参数非法。"""
+
+
+class StoryExportInvalidFormatError(BrainstormError):
+    """导出 format 参数非法。"""
+
+
+class StoryExportEmptySelectionError(BrainstormError):
+    """selected 模式下 story_ids 为空。"""
+
+
+class StoryExportXlsxContentTooLongError(BrainstormError):
+    """Story 内容超过 XLSX 单元格限制。"""
+
+
+class StoryExportRenderFailedError(BrainstormError):
+    """Renderer 内部错误。"""
