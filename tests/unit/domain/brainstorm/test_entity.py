@@ -41,9 +41,7 @@ class TestBrainstormSessionCreation:
 
     def test_exploratory_requires_no_project_id(self) -> None:
         with pytest.raises(ValueError, match="EXPLORATORY"):
-            BrainstormSession(
-                mode=BrainstormSessionMode.EXPLORATORY, project_id=uuid4()
-            )
+            BrainstormSession(mode=BrainstormSessionMode.EXPLORATORY, project_id=uuid4())
 
     def test_title_stripped(self) -> None:
         session = BrainstormSession(title="  你好  ")

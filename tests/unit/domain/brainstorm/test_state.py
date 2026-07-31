@@ -54,32 +54,22 @@ class TestSkillRunStatusRules:
         assert can_transition_run(SkillRunStatus.RUNNING, SkillRunStatus.FAILED)
 
     def test_queued_to_cancellation_requested_valid(self) -> None:
-        assert can_transition_run(
-            SkillRunStatus.QUEUED, SkillRunStatus.CANCELLATION_REQUESTED
-        )
+        assert can_transition_run(SkillRunStatus.QUEUED, SkillRunStatus.CANCELLATION_REQUESTED)
 
     def test_running_to_cancelled_valid(self) -> None:
         assert can_transition_run(SkillRunStatus.RUNNING, SkillRunStatus.CANCELLED)
 
     def test_cancellation_requested_to_cancelled_valid(self) -> None:
-        assert can_transition_run(
-            SkillRunStatus.CANCELLATION_REQUESTED, SkillRunStatus.CANCELLED
-        )
+        assert can_transition_run(SkillRunStatus.CANCELLATION_REQUESTED, SkillRunStatus.CANCELLED)
 
     def test_succeeded_is_terminal(self) -> None:
-        assert not can_transition_run(
-            SkillRunStatus.SUCCEEDED, SkillRunStatus.RUNNING
-        )
+        assert not can_transition_run(SkillRunStatus.SUCCEEDED, SkillRunStatus.RUNNING)
 
     def test_failed_is_terminal(self) -> None:
         assert not can_transition_run(SkillRunStatus.FAILED, SkillRunStatus.RUNNING)
 
     def test_cancelled_is_terminal(self) -> None:
-        assert not can_transition_run(
-            SkillRunStatus.CANCELLED, SkillRunStatus.RUNNING
-        )
+        assert not can_transition_run(SkillRunStatus.CANCELLED, SkillRunStatus.RUNNING)
 
     def test_queued_to_succeeded_invalid(self) -> None:
-        assert not can_transition_run(
-            SkillRunStatus.QUEUED, SkillRunStatus.SUCCEEDED
-        )
+        assert not can_transition_run(SkillRunStatus.QUEUED, SkillRunStatus.SUCCEEDED)

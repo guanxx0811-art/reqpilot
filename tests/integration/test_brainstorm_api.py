@@ -62,9 +62,7 @@ def test_update_session_title(client: TestClient) -> None:
     resp = client.post("/brainstorm/sessions", json={"title": "旧标题"})
     session_id = resp.json()["id"]
 
-    resp = client.patch(
-        f"/brainstorm/sessions/{session_id}", json={"title": "新标题"}
-    )
+    resp = client.patch(f"/brainstorm/sessions/{session_id}", json={"title": "新标题"})
     assert resp.status_code == 200
     assert resp.json()["title"] == "新标题"
 
@@ -142,15 +140,11 @@ def test_message_request_id_idempotent(client: TestClient) -> None:
     request_id = str(uuid4())
     payload = {"role": "user", "content": "相同请求", "request_id": request_id}
 
-    r1 = client.post(
-        f"/brainstorm/sessions/{session_id}/messages", json=payload
-    )
+    r1 = client.post(f"/brainstorm/sessions/{session_id}/messages", json=payload)
     assert r1.status_code == 201
 
     # 相同 request_id + 相同 payload → 幂等返回已有消息
-    r2 = client.post(
-        f"/brainstorm/sessions/{session_id}/messages", json=payload
-    )
+    r2 = client.post(f"/brainstorm/sessions/{session_id}/messages", json=payload)
     assert r2.status_code == 201
     assert r2.json()["id"] == r1.json()["id"]
 
@@ -216,14 +210,9 @@ def test_get_skill_run(client: TestClient) -> None:
 
 def test_cancel_skill_run(client: TestClient) -> None:
     """通过 API 启动一个 SkillRun 然后取消另一个直接创建的 run。"""
-    from uuid import UUID
-
-    from reqpilot.domain.brainstorm.entity import SkillRun
-    from reqpilot.domain.enums import SkillRunStatus
 
     session_resp = client.post("/brainstorm/sessions", json={"title": "cancel"})
     session_id = session_resp.json()["id"]
-    session_id_uuid = UUID(session_id)
 
     # 直接通过 client 的 override 来创建 QUEUED 状态的 run
     # 先通过 API 正常完成一个 run
@@ -245,9 +234,7 @@ def test_cancel_skill_run(client: TestClient) -> None:
     run_id = run1_resp.json()["id"]
 
     # 对已完成的 run cancel 应返回 409
-    resp = client.post(
-        f"/brainstorm/sessions/{session_id}/skill-runs/{run_id}/cancel"
-    )
+    resp = client.post(f"/brainstorm/sessions/{session_id}/skill-runs/{run_id}/cancel")
     assert resp.status_code == 409
 
 

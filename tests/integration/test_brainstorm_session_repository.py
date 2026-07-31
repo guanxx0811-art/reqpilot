@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-import pytest
-
 from reqpilot.domain.brainstorm.entity import BrainstormSession
 from reqpilot.domain.enums import BrainstormSessionMode, BrainstormSessionStatus
 from reqpilot.domain.projects.entity import Project

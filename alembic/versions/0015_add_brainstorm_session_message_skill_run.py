@@ -124,9 +124,7 @@ def upgrade() -> None:
             nullable=False,
             server_default=sa.func.current_timestamp(),
         ),
-        sa.CheckConstraint(
-            f"status IN ({_SR_STATUS_VALUES})", name="sr_status_check"
-        ),
+        sa.CheckConstraint(f"status IN ({_SR_STATUS_VALUES})", name="sr_status_check"),
         sa.CheckConstraint(
             f"result_status IN ({_SR_RESULT_STATUS_VALUES})",
             name="sr_result_status_check",

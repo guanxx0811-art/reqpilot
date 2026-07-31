@@ -45,20 +45,14 @@ class SkillRunRecord(Base):
     )
     model_provider: Mapped[str | None] = mapped_column(String(100), nullable=True)
     model_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    model_params_snapshot: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    model_params_snapshot: Mapped[dict[str, object] | None] = mapped_column(JSONB, nullable=True)
     input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     error_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    retry_count: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default="0"
-    )
-    started_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
+    retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()
     )
@@ -72,9 +66,7 @@ class SkillRunRecord(Base):
             f"result_status IN ({_RESULT_STATUS_VALUES})",
             name="sr_result_status_check",
         ),
-        ForeignKeyConstraint(
-            ["session_id"], ["brainstorm_sessions.id"], name="sr_session_id_fkey"
-        ),
+        ForeignKeyConstraint(["session_id"], ["brainstorm_sessions.id"], name="sr_session_id_fkey"),
         UniqueConstraint("session_id", "request_id", name="sr_request_unique"),
         Index("sr_session_id_idx", "session_id"),
         Index("sr_status_idx", "status"),

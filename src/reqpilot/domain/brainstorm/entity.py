@@ -54,17 +54,12 @@ class BrainstormSession:
 
         # mode
         if not isinstance(self.mode, BrainstormSessionMode):
-            raise ValueError(
-                f"mode 必须为 BrainstormSessionMode，实际: {type(self.mode).__name__}"
-            )
+            raise ValueError(f"mode 必须为 BrainstormSessionMode，实际: {type(self.mode).__name__}")
 
         # mode ↔ project_id 一致性
         if self.mode == BrainstormSessionMode.PROJECT_BOUND and self.project_id is None:
             raise ValueError("PROJECT_BOUND 模式必须有 project_id")
-        if (
-            self.mode == BrainstormSessionMode.EXPLORATORY
-            and self.project_id is not None
-        ):
+        if self.mode == BrainstormSessionMode.EXPLORATORY and self.project_id is not None:
             raise ValueError("EXPLORATORY 模式的 project_id 必须为 None")
 
         # status
@@ -150,9 +145,7 @@ class BrainstormMessage:
 
         # role
         if not isinstance(self.role, BrainstormMessageRole):
-            raise ValueError(
-                f"role 必须为 BrainstormMessageRole，实际: {type(self.role).__name__}"
-            )
+            raise ValueError(f"role 必须为 BrainstormMessageRole，实际: {type(self.role).__name__}")
 
         # content
         if not isinstance(self.content, str):
@@ -257,9 +250,7 @@ class SkillRun:
 
         # status
         if not isinstance(self.status, SkillRunStatus):
-            raise ValueError(
-                f"status 必须为 SkillRunStatus，实际: {type(self.status).__name__}"
-            )
+            raise ValueError(f"status 必须为 SkillRunStatus，实际: {type(self.status).__name__}")
 
         # result_status
         if not isinstance(self.result_status, SkillRunResultStatus):

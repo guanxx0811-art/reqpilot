@@ -14,12 +14,10 @@ from pydantic import BaseModel
 from reqpilot.ai.skills.registry import SkillRegistry
 from reqpilot.application.ports.model_gateway import ModelGateway
 from reqpilot.domain.enums import SkillRunStatus
-from reqpilot.domain.errors import SkillNotRegisteredError
 from reqpilot.domain.modeling import (
     ModelCallContext,
     ModelMessage,
     ModelMessageRole,
-    ModelRole,
 )
 
 
@@ -93,9 +91,7 @@ class SkillExecutor:
             return SkillExecutionResult(
                 skill_name=request.skill_name,
                 skill_version=request.skill_version,
-                task_id=UUID(
-                    str(getattr(output, "task_id", request.generation_intent_id))
-                ),
+                task_id=UUID(str(getattr(output, "task_id", request.generation_intent_id))),
                 status=SkillRunStatus.SUCCEEDED,
                 output_payload=output,
                 model_provider=model_provider,

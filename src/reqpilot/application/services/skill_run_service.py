@@ -117,9 +117,7 @@ class SkillRunService:
                 raise SkillRunNotFoundError(f"SkillRun {created.id} 不存在")
 
             # 迟到结果拒绝：检查是否有更新的 intent
-            newer = uow.skill_runs.find_newer_intent(
-                session_id, generation_intent_id
-            )
+            newer = uow.skill_runs.find_newer_intent(session_id, generation_intent_id)
             if newer is not None:
                 # 当前 run 标记为 STALE
                 fresh.result_status = SkillRunResultStatus.STALE
@@ -156,9 +154,7 @@ class SkillRunService:
             fresh.model_params_snapshot = {"provider": "fake", "model": "stub"}
             fresh.started_at = now
             fresh.completed_at = datetime.now(UTC)
-            fresh.latency_ms = int(
-                (fresh.completed_at - now).total_seconds() * 1000
-            )
+            fresh.latency_ms = int((fresh.completed_at - now).total_seconds() * 1000)
 
             updated = uow.skill_runs.update(fresh)
             uow.commit()

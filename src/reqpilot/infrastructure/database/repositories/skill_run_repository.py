@@ -87,9 +87,7 @@ class SqlAlchemySkillRunRepository:
         record = self._session.execute(stmt).scalar_one_or_none()
         return _run_to_entity(record) if record else None
 
-    def find_by_request_id(
-        self, session_id: UUID, request_id: UUID
-    ) -> SkillRun | None:
+    def find_by_request_id(self, session_id: UUID, request_id: UUID) -> SkillRun | None:
         stmt = select(SkillRunRecord).where(
             SkillRunRecord.session_id == session_id,
             SkillRunRecord.request_id == request_id,
@@ -129,9 +127,7 @@ class SqlAlchemySkillRunRepository:
         self._session.flush()
         return _run_to_entity(record)
 
-    def find_newer_intent(
-        self, session_id: UUID, generation_intent_id: UUID
-    ) -> SkillRun | None:
+    def find_newer_intent(self, session_id: UUID, generation_intent_id: UUID) -> SkillRun | None:
         stmt = (
             select(SkillRunRecord)
             .where(

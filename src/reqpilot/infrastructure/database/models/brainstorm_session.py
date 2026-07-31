@@ -31,9 +31,7 @@ class BrainstormSessionRecord(Base):
     status: Mapped[str] = mapped_column(
         String(32), nullable=False, default="active", server_default="active"
     )
-    title: Mapped[str] = mapped_column(
-        String(300), nullable=False, default="", server_default=""
-    )
+    title: Mapped[str] = mapped_column(String(300), nullable=False, default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()
     )

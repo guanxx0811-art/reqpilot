@@ -13,7 +13,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from reqpilot.domain.modeling import ModelRole
 
-
 # ── 最小 input/output envelope（仅 10B1-A fake/stub 使用） ──
 
 

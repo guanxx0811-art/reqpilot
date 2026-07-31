@@ -545,12 +545,13 @@ def get_skill_run_service(
 
     10B1-A 使用 FakeModelGateway；后续批次替换为真实 ModelGateway。
     """
+    from uuid import uuid4
+
     from reqpilot.ai.skills.definitions import _BrainstormOutput
     from reqpilot.ai.skills.executor import SkillExecutor
     from reqpilot.ai.skills.registry import create_default_registry
     from reqpilot.application.services.skill_run_service import SkillRunService
     from tests.fakes.model_gateway import FakeModelGateway
-    from uuid import uuid4
 
     registry = create_default_registry()
     fake_output = _BrainstormOutput(reply="stub", task_id=uuid4())

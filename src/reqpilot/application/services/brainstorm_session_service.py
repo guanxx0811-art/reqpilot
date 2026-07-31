@@ -10,7 +10,6 @@ from reqpilot.domain.brainstorm.entity import BrainstormSession
 from reqpilot.domain.enums import BrainstormSessionMode
 from reqpilot.domain.errors import (
     NotFoundError,
-    SessionAlreadyBoundError,
     SessionNotFoundError,
 )
 
@@ -42,21 +41,15 @@ class BrainstormSessionService:
             uow.commit()
             return created
 
-    def get_session(
-        self, session_id: UUID, *, project_id: UUID | None = None
-    ) -> BrainstormSession:
+    def get_session(self, session_id: UUID, *, project_id: UUID | None = None) -> BrainstormSession:
         """获取单个会话，支持 project isolation。"""
         with self._uow_factory() as uow:
-            session = uow.brainstorm_sessions.get_by_id(
-                session_id, project_id=project_id
-            )
+            session = uow.brainstorm_sessions.get_by_id(session_id, project_id=project_id)
             if session is None:
                 raise SessionNotFoundError(f"BrainstormSession {session_id} 不存在")
             return session
 
-    def list_sessions(
-        self, *, project_id: UUID | None = None
-    ) -> Sequence[BrainstormSession]:
+    def list_sessions(self, *, project_id: UUID | None = None) -> Sequence[BrainstormSession]:
         """列出会话——临时会话列表或项目会话列表。"""
         with self._uow_factory() as uow:
             return uow.brainstorm_sessions.list_all(project_id=project_id)

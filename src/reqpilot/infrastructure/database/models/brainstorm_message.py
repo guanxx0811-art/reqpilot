@@ -40,9 +40,7 @@ class BrainstormMessageRecord(Base):
 
     __table_args__ = (
         CheckConstraint(f"role IN ({_ROLE_VALUES})", name="bm_role_check"),
-        ForeignKeyConstraint(
-            ["session_id"], ["brainstorm_sessions.id"], name="bm_session_id_fkey"
-        ),
+        ForeignKeyConstraint(["session_id"], ["brainstorm_sessions.id"], name="bm_session_id_fkey"),
         UniqueConstraint("session_id", "sequence", name="bm_session_sequence_unique"),
         UniqueConstraint("session_id", "request_id", name="bm_request_unique"),
         Index("bm_session_id_idx", "session_id"),

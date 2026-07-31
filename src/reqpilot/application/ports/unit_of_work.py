@@ -36,6 +36,11 @@ from reqpilot.domain.work_orders.review_decision_repository import (
 from reqpilot.domain.work_orders.review_submission_repository import (
     WorkOrderReviewSubmissionRepository,
 )
+from reqpilot.domain.brainstorm.repository import (
+    BrainstormMessageRepository,
+    BrainstormSessionRepository,
+    SkillRunRepository,
+)
 
 
 class UnitOfWork(Protocol):
@@ -91,6 +96,15 @@ class UnitOfWork(Protocol):
 
     @property
     def work_order_edit_locks(self) -> WorkOrderEditLockRepository: ...
+
+    @property
+    def brainstorm_sessions(self) -> BrainstormSessionRepository: ...
+
+    @property
+    def brainstorm_messages(self) -> BrainstormMessageRepository: ...
+
+    @property
+    def skill_runs(self) -> SkillRunRepository: ...
 
     def __enter__(self) -> UnitOfWork: ...
 

@@ -6,8 +6,6 @@ import pytest
 
 from reqpilot.ai.skills.definitions import (
     REQUIREMENT_BRAINSTORM,
-    USER_STORY_GENERATION,
-    USER_STORY_REFINEMENT,
     SkillDefinition,
 )
 from reqpilot.ai.skills.registry import SkillRegistry, create_default_registry

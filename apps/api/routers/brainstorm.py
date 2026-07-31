@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -26,6 +26,7 @@ from reqpilot.application.services.brainstorm_session_service import (
     BrainstormSessionService,
 )
 from reqpilot.application.services.skill_run_service import SkillRunService
+from reqpilot.domain.brainstorm.entity import BrainstormSession, SkillRun
 from reqpilot.domain.enums import BrainstormMessageRole
 from reqpilot.domain.errors import (
     NotFoundError,
@@ -48,9 +49,7 @@ def create_session(
     service: Annotated[BrainstormSessionService, Depends(get_brainstorm_session_service)],
 ) -> BrainstormSessionRead:
     try:
-        session = service.create_session(
-            project_id=body.project_id, title=body.title
-        )
+        session = service.create_session(project_id=body.project_id, title=body.title)
     except NotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     return _session_to_read(session)
@@ -159,7 +158,7 @@ def create_message(
     session_id: UUID,
     body: BrainstormMessageCreate,
     service: Annotated[BrainstormSessionService, Depends(get_brainstorm_session_service)] = None,  # type: ignore[assignment]
-    uow_factory: Annotated[object, Depends(get_uow_factory)] = None,
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
 ) -> BrainstormMessageRead:
     try:
         # 验证 session 存在
@@ -167,9 +166,10 @@ def create_message(
     except SessionNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
-    from reqpilot.domain.brainstorm.entity import BrainstormMessage
     from hashlib import sha256
     from json import dumps
+
+    from reqpilot.domain.brainstorm.entity import BrainstormMessage
 
     with uow_factory() as uow:
         seq = uow.brainstorm_sessions.get_next_sequence(session_id)
@@ -205,7 +205,7 @@ def create_message(
         content=created.content,
         sequence=created.sequence,
         request_id=created.request_id,
-        created_at=created.created_at,  # type: ignore[arg-type]
+        created_at=created.created_at,
     )
 
 
@@ -216,7 +216,7 @@ def create_message(
 def list_messages(
     session_id: UUID,
     service: Annotated[BrainstormSessionService, Depends(get_brainstorm_session_service)] = None,  # type: ignore[assignment]
-    uow_factory: Annotated[object, Depends(get_uow_factory)] = None,
+    uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
 ) -> list[BrainstormMessageRead]:
     # 验证 session 存在
     try:
@@ -234,7 +234,7 @@ def list_messages(
             content=m.content,
             sequence=m.sequence,
             request_id=m.request_id,
-            created_at=m.created_at,  # type: ignore[arg-type]
+            created_at=m.created_at,
         )
         for m in messages
     ]
@@ -313,34 +313,34 @@ def cancel_skill_run(
 # ── helpers ──
 
 
-def _session_to_read(session: object) -> BrainstormSessionRead:
+def _session_to_read(session: BrainstormSession) -> BrainstormSessionRead:
     return BrainstormSessionRead(
-        id=session.id,  # type: ignore[union-attr]
-        project_id=session.project_id,  # type: ignore[union-attr]
-        mode=session.mode.value,  # type: ignore[union-attr]
-        status=session.status.value,  # type: ignore[union-attr]
-        title=session.title,  # type: ignore[union-attr]
-        created_at=session.created_at,  # type: ignore[union-attr]
-        updated_at=session.updated_at,  # type: ignore[union-attr]
+        id=session.id,
+        project_id=session.project_id,
+        mode=session.mode.value,
+        status=session.status.value,
+        title=session.title,
+        created_at=session.created_at,  # type: ignore[arg-type]
+        updated_at=session.updated_at,  # type: ignore[arg-type]
     )
 
 
-def _run_to_read(run: object) -> SkillRunRead:
+def _run_to_read(run: SkillRun) -> SkillRunRead:
     return SkillRunRead(
-        id=run.id,  # type: ignore[union-attr]
-        session_id=run.session_id,  # type: ignore[union-attr]
-        skill_name=run.skill_name,  # type: ignore[union-attr]
-        skill_version=run.skill_version,  # type: ignore[union-attr]
-        status=run.status.value,  # type: ignore[union-attr]
-        result_status=run.result_status.value,  # type: ignore[union-attr]
-        model_provider=run.model_provider,  # type: ignore[union-attr]
-        model_name=run.model_name,  # type: ignore[union-attr]
-        input_tokens=run.input_tokens,  # type: ignore[union-attr]
-        output_tokens=run.output_tokens,  # type: ignore[union-attr]
-        latency_ms=run.latency_ms,  # type: ignore[union-attr]
-        error_type=run.error_type,  # type: ignore[union-attr]
-        retry_count=run.retry_count,  # type: ignore[union-attr]
-        started_at=run.started_at,  # type: ignore[union-attr]
-        completed_at=run.completed_at,  # type: ignore[union-attr]
-        created_at=run.created_at,  # type: ignore[union-attr]
+        id=run.id,
+        session_id=run.session_id,
+        skill_name=run.skill_name,
+        skill_version=run.skill_version,
+        status=run.status.value,
+        result_status=run.result_status.value,
+        model_provider=run.model_provider,
+        model_name=run.model_name,
+        input_tokens=run.input_tokens,
+        output_tokens=run.output_tokens,
+        latency_ms=run.latency_ms,
+        error_type=run.error_type,
+        retry_count=run.retry_count,
+        started_at=run.started_at,
+        completed_at=run.completed_at,
+        created_at=run.created_at,  # type: ignore[arg-type]
     )

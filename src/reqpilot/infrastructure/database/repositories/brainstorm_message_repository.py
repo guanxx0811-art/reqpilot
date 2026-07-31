@@ -45,9 +45,7 @@ class SqlAlchemyBrainstormMessageRepository:
             self._session.flush()
         except IntegrityError:
             self._session.rollback()
-            existing2 = self.find_by_request_id(
-                message.session_id, message.request_id
-            )
+            existing2 = self.find_by_request_id(message.session_id, message.request_id)
             if existing2 is not None:
                 if existing2.payload_fingerprint == message.payload_fingerprint:
                     return existing2
@@ -66,9 +64,7 @@ class SqlAlchemyBrainstormMessageRepository:
         records = self._session.execute(stmt).scalars().all()
         return [_message_to_entity(r) for r in records]
 
-    def find_by_request_id(
-        self, session_id: UUID, request_id: UUID
-    ) -> BrainstormMessage | None:
+    def find_by_request_id(self, session_id: UUID, request_id: UUID) -> BrainstormMessage | None:
         stmt = select(BrainstormMessageRecord).where(
             BrainstormMessageRecord.session_id == session_id,
             BrainstormMessageRecord.request_id == request_id,

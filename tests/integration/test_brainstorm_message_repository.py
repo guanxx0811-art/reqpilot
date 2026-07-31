@@ -23,7 +23,7 @@ def test_create_and_list_by_session(db_session: object) -> None:
 
     session = session_repo.create(BrainstormSession(title="test"))
 
-    m1 = msg_repo.create(
+    msg_repo.create(
         BrainstormMessage(
             session_id=session.id,
             role=BrainstormMessageRole.USER,
@@ -32,7 +32,7 @@ def test_create_and_list_by_session(db_session: object) -> None:
             request_id=uuid4(),
         )
     )
-    m2 = msg_repo.create(
+    msg_repo.create(
         BrainstormMessage(
             session_id=session.id,
             role=BrainstormMessageRole.ASSISTANT,

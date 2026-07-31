@@ -56,12 +56,8 @@ class SqlAlchemyBrainstormSessionRepository:
         record = self._session.execute(stmt).scalar_one_or_none()
         return _session_to_entity(record) if record else None
 
-    def list_all(
-        self, *, project_id: UUID | None = None
-    ) -> Sequence[BrainstormSession]:
-        stmt = select(BrainstormSessionRecord).order_by(
-            BrainstormSessionRecord.updated_at.desc()
-        )
+    def list_all(self, *, project_id: UUID | None = None) -> Sequence[BrainstormSession]:
+        stmt = select(BrainstormSessionRecord).order_by(BrainstormSessionRecord.updated_at.desc())
         if project_id is not None:
             stmt = stmt.where(BrainstormSessionRecord.project_id == project_id)
         else:
@@ -98,9 +94,9 @@ class SqlAlchemyBrainstormSessionRepository:
         self._session.flush()
 
     def get_next_sequence(self, session_id: UUID) -> int:
-        stmt = select(
-            func.coalesce(func.max(BrainstormMessageRecord.sequence), -1)
-        ).where(BrainstormMessageRecord.session_id == session_id)
+        stmt = select(func.coalesce(func.max(BrainstormMessageRecord.sequence), -1)).where(
+            BrainstormMessageRecord.session_id == session_id
+        )
         max_val = self._session.execute(stmt).scalar_one()
         return int(max_val) + 1
 
