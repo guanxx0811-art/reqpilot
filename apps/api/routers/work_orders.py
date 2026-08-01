@@ -1022,18 +1022,20 @@ def get_work_order_story_snapshots(
     with uow_factory() as uow:
         snapshots = uow.work_order_story_snapshots.list_by_work_order(work_order_id)
         for snap in snapshots:
-            results.append({
-                "id": str(snap.id),
-                "work_order_id": str(snap.work_order_id),
-                "story_id": str(snap.story_id),
-                "story_version_id": str(snap.story_version_id),
-                "story_number": snap.story_number,
-                "snapshot_schema_version": snap.snapshot_schema_version,
-                "title": snap.snapshot_payload.title,
-                "version_number": snap.snapshot_payload.version_number,
-                "snapshot_checksum": snap.snapshot_checksum,
-                "contains_assumptions": snap.snapshot_payload.contains_assumptions,
-                "source_ref_count": len(snap.source_refs_snapshot.items),
-                "created_at": snap.created_at.isoformat() if snap.created_at else None,
-            })
+            results.append(
+                {
+                    "id": str(snap.id),
+                    "work_order_id": str(snap.work_order_id),
+                    "story_id": str(snap.story_id),
+                    "story_version_id": str(snap.story_version_id),
+                    "story_number": snap.story_number,
+                    "snapshot_schema_version": snap.snapshot_schema_version,
+                    "title": snap.snapshot_payload.title,
+                    "version_number": snap.snapshot_payload.version_number,
+                    "snapshot_checksum": snap.snapshot_checksum,
+                    "contains_assumptions": snap.snapshot_payload.contains_assumptions,
+                    "source_ref_count": len(snap.source_refs_snapshot.items),
+                    "created_at": snap.created_at.isoformat() if snap.created_at else None,
+                }
+            )
     return results

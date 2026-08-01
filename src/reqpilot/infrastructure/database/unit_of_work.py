@@ -165,9 +165,7 @@ class SqlAlchemyUnitOfWork:
         self._user_stories = SqlAlchemyUserStoryRepository(self._session)
         self._user_story_versions = SqlAlchemyUserStoryVersionRepository(self._session)
         self._user_story_source_refs = SqlAlchemyUserStorySourceRefRepository(self._session)
-        self._work_order_story_snapshots = SqlAlchemyWorkOrderStorySnapshotRepository(
-            self._session
-        )
+        self._work_order_story_snapshots = SqlAlchemyWorkOrderStorySnapshotRepository(self._session)
         return self
 
     def __exit__(

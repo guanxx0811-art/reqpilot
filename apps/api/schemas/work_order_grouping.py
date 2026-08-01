@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class WorkOrderGroupingPreviewRequest(BaseModel):
     """分组预览请求。"""
+
     model_config = ConfigDict(extra="forbid")
 
     story_ids: list[UUID] = Field(min_length=1)
@@ -20,6 +21,7 @@ class WorkOrderGroupingPreviewRequest(BaseModel):
 
 class StoryGroupingSummaryRead(BaseModel):
     """Preview 中的单条 Story 摘要。"""
+
     model_config = ConfigDict(extra="forbid")
 
     story_id: UUID
@@ -33,6 +35,7 @@ class StoryGroupingSummaryRead(BaseModel):
 
 class WorkOrderGroupPreviewRead(BaseModel):
     """单个分组预览。"""
+
     model_config = ConfigDict(extra="forbid")
 
     group_key: str
@@ -47,6 +50,7 @@ class WorkOrderGroupPreviewRead(BaseModel):
 
 class WorkOrderGroupingPreviewResponse(BaseModel):
     """分组预览完整响应。"""
+
     model_config = ConfigDict(extra="forbid")
 
     session_id: UUID
@@ -64,6 +68,7 @@ class WorkOrderGroupingPreviewResponse(BaseModel):
 
 class WorkOrderGroupConfirmItem(BaseModel):
     """单个确认分组——映射到一个 WorkOrder。"""
+
     model_config = ConfigDict(extra="forbid")
 
     group_key: str
@@ -77,6 +82,7 @@ class WorkOrderGroupConfirmItem(BaseModel):
 
 class WorkOrderGroupingConfirmRequest(BaseModel):
     """用户确认的分组结构。"""
+
     model_config = ConfigDict(extra="forbid")
 
     request_id: UUID
@@ -86,6 +92,7 @@ class WorkOrderGroupingConfirmRequest(BaseModel):
 
 class WorkOrderGroupMappingRead(BaseModel):
     """单个 group → WorkOrder 映射。"""
+
     model_config = ConfigDict(extra="forbid")
 
     group_key: str
@@ -95,6 +102,7 @@ class WorkOrderGroupMappingRead(BaseModel):
 
 class WorkOrderGroupingConfirmResponse(BaseModel):
     """Confirm 创建结果。"""
+
     model_config = ConfigDict(extra="forbid")
 
     request_id: UUID
@@ -108,6 +116,7 @@ class WorkOrderGroupingConfirmResponse(BaseModel):
 
 class WorkOrderStorySnapshotRead(BaseModel):
     """只读 snapshot 响应。"""
+
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 
     id: UUID

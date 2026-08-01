@@ -77,6 +77,7 @@ class WorkOrderStorySnapshot:
         snapshot_payload: StorySnapshotPayload,
         source_refs_snapshot: SourceRefsSnapshot,
         request_id: UUID | None = None,
+        request_payload_fingerprint: str | None = None,
         created_by: UUID | None = None,
         id: UUID | None = None,
         snapshot_schema_version: int = 1,
@@ -92,6 +93,7 @@ class WorkOrderStorySnapshot:
         self.source_refs_snapshot = source_refs_snapshot
         self.snapshot_checksum = _compute_checksum(snapshot_payload, source_refs_snapshot)
         self.request_id = request_id
+        self.request_payload_fingerprint = request_payload_fingerprint
         self.created_at = created_at
         self.created_by = created_by
 

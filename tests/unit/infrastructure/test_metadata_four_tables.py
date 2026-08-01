@@ -1,4 +1,4 @@
-"""ORM metadata 包含所有 Migration 0001–0016 业务表，且关键时间字段为 timestamptz。"""
+"""ORM metadata 包含所有 Migration 0001–0019 业务表，且关键时间字段为 timestamptz。"""
 
 from __future__ import annotations
 
@@ -39,6 +39,7 @@ _EXPECTED_TABLES = {
     "review_runs",
     "review_workflow_executions",
     "work_order_document_versions",
+    "work_order_story_snapshots",
     "work_orders",
 }
 

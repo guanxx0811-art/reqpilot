@@ -37,15 +37,14 @@ class SqlAlchemyWorkOrderStorySnapshotRepository:
             source_refs_snapshot=snapshot.source_refs_snapshot.model_dump(mode="json"),
             snapshot_checksum=snapshot.snapshot_checksum,
             request_id=snapshot.request_id,
+            request_payload_fingerprint=snapshot.request_payload_fingerprint,
             created_by=snapshot.created_by,
         )
         self._session.add(record)
         self._session.flush()
         return _record_to_entity(record)
 
-    def list_by_work_order(
-        self, work_order_id: UUID
-    ) -> Sequence[WorkOrderStorySnapshot]:
+    def list_by_work_order(self, work_order_id: UUID) -> Sequence[WorkOrderStorySnapshot]:
         stmt = (
             select(WorkOrderStorySnapshotRecord)
             .where(WorkOrderStorySnapshotRecord.work_order_id == work_order_id)
@@ -54,13 +53,18 @@ class SqlAlchemyWorkOrderStorySnapshotRepository:
         records = self._session.execute(stmt).scalars().all()
         return [_record_to_entity(r) for r in records]
 
-    def find_by_story_ids(
-        self, story_ids: frozenset[UUID]
-    ) -> Sequence[WorkOrderStorySnapshot]:
+    def find_by_story_ids(self, story_ids: frozenset[UUID]) -> Sequence[WorkOrderStorySnapshot]:
         if not story_ids:
             return []
         stmt = select(WorkOrderStorySnapshotRecord).where(
             WorkOrderStorySnapshotRecord.story_id.in_(story_ids)
+        )
+        records = self._session.execute(stmt).scalars().all()
+        return [_record_to_entity(r) for r in records]
+
+    def find_by_request_id(self, request_id: UUID) -> Sequence[WorkOrderStorySnapshot]:
+        stmt = select(WorkOrderStorySnapshotRecord).where(
+            WorkOrderStorySnapshotRecord.request_id == request_id
         )
         records = self._session.execute(stmt).scalars().all()
         return [_record_to_entity(r) for r in records]
@@ -83,6 +87,7 @@ def _record_to_entity(record: WorkOrderStorySnapshotRecord) -> WorkOrderStorySna
         snapshot_payload=payload_obj,
         source_refs_snapshot=refs_obj,
         request_id=record.request_id,
+        request_payload_fingerprint=record.request_payload_fingerprint,
         created_at=record.created_at,
         created_by=record.created_by,
     )

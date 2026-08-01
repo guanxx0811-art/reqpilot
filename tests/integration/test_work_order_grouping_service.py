@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -252,3 +252,46 @@ def test_preview_stable_ordering(
     assert len(preview.groups) == 3
     titles = [g.suggested_title for g in preview.groups]
     assert titles == ["Story 1", "Story 2", "Story 3"]
+
+
+def test_confirm_request_id_persisted_on_snapshots(
+    uow_factory: Callable[[], SqlAlchemyUnitOfWork],
+    db_session: object,
+) -> None:
+    session_id, story_id, _ = _create_session_and_story(db_session)
+
+    svc = WorkOrderGroupingService(uow_factory)
+    preview = svc.build_preview(session_id, [story_id])
+    fingerprint = preview.source_fingerprint
+
+    request_id = uuid4()
+    result = svc.confirm_and_create(
+        session_id=session_id,
+        request_id=request_id,
+        expected_source_fingerprint=fingerprint,
+        groups=[
+            {
+                "group_key": "group-001",
+                "name": "Test",
+                "original_requirement": "Req",
+                "story_ids": [story_id],
+            }
+        ],
+    )
+    assert result["is_replay"] is False
+
+    # Verify snapshots have request_id
+    uow = uow_factory()
+    with uow:
+        wo_id = UUID(result["created_work_orders"][0]["work_order_id"])
+        snaps = uow.work_order_story_snapshots.list_by_work_order(wo_id)
+        assert len(snaps) == 1
+        assert snaps[0].request_id == request_id
+        assert snaps[0].request_payload_fingerprint is not None
+
+        # Verify find_by_request_id works
+        found = uow.work_order_story_snapshots.find_by_request_id(request_id)
+        assert len(found) == 1
+        assert found[0].story_id == story_id
+
+        uow.commit()

@@ -21,6 +21,7 @@ from reqpilot.domain.errors import (
     WorkOrderGroupingEmptyGroupError,
     WorkOrderGroupingNoStoriesError,
     WorkOrderGroupingProjectMismatchError,
+    WorkOrderGroupingRequestConflictError,
     WorkOrderGroupingSessionMismatchError,
     WorkOrderGroupingStaleError,
     WorkOrderGroupingStoryDiscardedError,
@@ -139,14 +140,10 @@ class WorkOrderGroupingService:
                     "临时会话不能创建 WorkOrder，请先绑定项目"
                 )
             if session.project_id is None:
-                raise WorkOrderGroupingTemporarySessionError(
-                    "会话未绑定项目，不能创建 WorkOrder"
-                )
+                raise WorkOrderGroupingTemporarySessionError("会话未绑定项目，不能创建 WorkOrder")
 
             project_id = session.project_id
-            stories = self._load_and_validate_stories(
-                uow, session_id, project_id, story_ids
-            )
+            stories = self._load_and_validate_stories(uow, session_id, project_id, story_ids)
 
             if not stories:
                 raise WorkOrderGroupingNoStoriesError("没有符合条件的 Story")
@@ -179,9 +176,7 @@ class WorkOrderGroupingService:
                 ac_preview = list(version.acceptance_criteria)
                 assumptions_warning = story.contains_assumptions
                 if assumptions_warning:
-                    all_warnings.append(
-                        f"US-{story.story_number:03d} 包含 AI 假设，请检查后再确认"
-                    )
+                    all_warnings.append(f"US-{story.story_number:03d} 包含 AI 假设，请检查后再确认")
 
                 groups.append(
                     _WorkOrderGroupPreview(
@@ -222,17 +217,13 @@ class WorkOrderGroupingService:
         for sid in story_ids:
             story = uow.user_stories.get_by_id(sid, project_id=None)
             if story is None:
-                raise WorkOrderGroupingStoryNotFoundError(
-                    f"Story {sid} 不存在"
-                )
+                raise WorkOrderGroupingStoryNotFoundError(f"Story {sid} 不存在")
             if story.session_id != session_id:
                 raise WorkOrderGroupingSessionMismatchError(
                     f"Story {sid} 不属于 session {session_id}"
                 )
             if story.project_id != project_id:
-                raise WorkOrderGroupingProjectMismatchError(
-                    f"Story {sid} 项目归属不一致"
-                )
+                raise WorkOrderGroupingProjectMismatchError(f"Story {sid} 项目归属不一致")
 
             self._check_eligibility(story)
             selected.append(story)
@@ -243,9 +234,7 @@ class WorkOrderGroupingService:
     def _check_eligibility(story: UserStory) -> None:
         """单条 Story 资格校验——抛出对应异常。"""
         if story.discarded_at is not None:
-            raise WorkOrderGroupingStoryDiscardedError(
-                f"Story {story.id} 已废弃"
-            )
+            raise WorkOrderGroupingStoryDiscardedError(f"Story {story.id} 已废弃")
         if story.status != StoryStatus.CONFIRMED:
             raise WorkOrderGroupingStoryNotConfirmedError(
                 f"Story {story.id} status={story.status.value}，需要 confirmed"
@@ -259,9 +248,7 @@ class WorkOrderGroupingService:
         self, uow: SqlAlchemyUnitOfWork, story: UserStory
     ) -> UserStoryVersion:
         assert story.adopted_version_id is not None
-        version = uow.user_story_versions.get_version_for_story(
-            story.id, story.adopted_version_id
-        )
+        version = uow.user_story_versions.get_version_for_story(story.id, story.adopted_version_id)
         if version is None:
             raise WorkOrderGroupingAdoptedVersionRequiredError(
                 f"Story {story.id} adopted version {story.adopted_version_id} 不存在"
@@ -301,13 +288,9 @@ class WorkOrderGroupingService:
             if session is None:
                 raise NotFoundError(f"Session {session_id} 不存在")
             if session.mode == BrainstormSessionMode.EXPLORATORY:
-                raise WorkOrderGroupingTemporarySessionError(
-                    "临时会话不能创建 WorkOrder"
-                )
+                raise WorkOrderGroupingTemporarySessionError("临时会话不能创建 WorkOrder")
             if session.project_id is None:
-                raise WorkOrderGroupingTemporarySessionError(
-                    "会话未绑定项目"
-                )
+                raise WorkOrderGroupingTemporarySessionError("会话未绑定项目")
             project_id = session.project_id
 
             # Collect all story_ids from groups
@@ -326,6 +309,23 @@ class WorkOrderGroupingService:
 
             # Validate groups: exactly-once
             self._validate_groups_exactly_once(all_request_story_ids, groups)
+
+            # ── Phase 1.5: 请求级幂等检查（在锁之前，避免不必要锁定）───
+            request_payload_fp = _compute_request_fingerprint(all_request_story_ids, groups)
+            existing_snaps = uow.work_order_story_snapshots.find_by_request_id(request_id)
+            if existing_snaps:
+                stored_fp = (
+                    existing_snaps[0].request_payload_fingerprint if existing_snaps else None
+                )
+                if stored_fp and stored_fp == request_payload_fp:
+                    # 相同 request_id + 相同 payload → replay
+                    replay_result = _build_replay_result(list(existing_snaps), request_id)
+                    uow.commit()
+                    return replay_result
+                # 相同 request_id + 不同 payload → 冲突
+                raise WorkOrderGroupingRequestConflictError(
+                    f"request_id {request_id} 已有不同的 payload"
+                )
 
             # Phase 2: Lock stories with FOR UPDATE
             stories = self._lock_and_validate_stories(
@@ -370,9 +370,7 @@ class WorkOrderGroupingService:
                             group_story_ids.append(sid)
 
                 if not group_story_ids:
-                    raise WorkOrderGroupingEmptyGroupError(
-                        f"Group {group_key} 没有 Story"
-                    )
+                    raise WorkOrderGroupingEmptyGroupError(f"Group {group_key} 没有 Story")
 
                 # Find matching stories
                 group_stories: list[
@@ -392,21 +390,15 @@ class WorkOrderGroupingService:
 
                 original_requirement = str(group.get("original_requirement", ""))
                 if not original_requirement.strip():
-                    raise ValueError(
-                        f"Group {group_key}: original_requirement 必填"
-                    )
+                    raise ValueError(f"Group {group_key}: original_requirement 必填")
                 original_requirement = original_requirement.strip()
 
                 background_val = group.get("background")
                 background = str(background_val).strip() if background_val else None
                 ai_review_goal_val = group.get("ai_review_goal")
-                ai_review_goal = (
-                    str(ai_review_goal_val).strip() if ai_review_goal_val else None
-                )
+                ai_review_goal = str(ai_review_goal_val).strip() if ai_review_goal_val else None
                 ubv_val = group.get("user_business_version")
-                user_business_version = (
-                    str(ubv_val).strip() if ubv_val else None
-                )
+                user_business_version = str(ubv_val).strip() if ubv_val else None
 
                 # Create WorkOrder
                 wo = WorkOrder(
@@ -427,17 +419,20 @@ class WorkOrderGroupingService:
                     snapshot = _build_snapshot(
                         work_order_id=created_wo.id,
                         request_id=request_id,
+                        request_payload_fingerprint=request_payload_fp,
                         story=story,
                         version=version,
                         source_refs=source_refs,
                     )
                     uow.work_order_story_snapshots.create(snapshot)
 
-                created_results.append({
-                    "group_key": group_key,
-                    "work_order_id": str(created_wo.id),
-                    "story_ids": [str(s[0].id) for s in group_stories],
-                })
+                created_results.append(
+                    {
+                        "group_key": group_key,
+                        "work_order_id": str(created_wo.id),
+                        "story_ids": [str(s[0].id) for s in group_stories],
+                    }
+                )
 
             uow.commit()
 
@@ -460,9 +455,7 @@ class WorkOrderGroupingService:
         seen: set[UUID] = set()
         for sid in all_request_story_ids:
             if sid in seen:
-                raise WorkOrderGroupingDuplicateStoryError(
-                    f"Story {sid} 在请求中重复出现"
-                )
+                raise WorkOrderGroupingDuplicateStoryError(f"Story {sid} 在请求中重复出现")
             seen.add(sid)
 
         # Check no empty groups
@@ -501,18 +494,14 @@ class WorkOrderGroupingService:
         if len(records) != len(sorted_ids):
             found = {r.id for r in records}
             missing = [sid for sid in sorted_ids if sid not in found]
-            raise WorkOrderGroupingStoryNotFoundError(
-                f"Story 不存在: {missing}"
-            )
+            raise WorkOrderGroupingStoryNotFoundError(f"Story 不存在: {missing}")
 
         from reqpilot.domain.enums import StoryStatus as SS
 
         stories: list[UserStory] = []
         for record in records:
             if record.session_id != session_id:
-                raise WorkOrderGroupingSessionMismatchError(
-                    f"Story {record.id} session 不匹配"
-                )
+                raise WorkOrderGroupingSessionMismatchError(f"Story {record.id} session 不匹配")
             story = UserStory(
                 id=record.id,
                 session_id=record.session_id,
@@ -543,9 +532,7 @@ class WorkOrderGroupingService:
 
         actual = _compute_source_fingerprint(stories, "one_story_per_work_order")
         if actual != expected_fingerprint:
-            raise WorkOrderGroupingStaleError(
-                "Story 数据在 Preview 后发生变化，请重新生成 Preview"
-            )
+            raise WorkOrderGroupingStaleError("Story 数据在 Preview 后发生变化，请重新生成 Preview")
 
 
 # ── Helpers ──
@@ -598,9 +585,7 @@ def _compute_source_fingerprint(
     parts: dict[str, object] = {
         "story_ids": sorted(str(s.id) for s in stories),
         "adopted_version_ids": sorted(
-            str(s.adopted_version_id)
-            for s in stories
-            if s.adopted_version_id is not None
+            str(s.adopted_version_id) for s in stories if s.adopted_version_id is not None
         ),
         "row_versions": sorted(str(s.row_version) for s in stories),
         "strategy": strategy,
@@ -609,9 +594,64 @@ def _compute_source_fingerprint(
     return sha256(canonical.encode("utf-8")).hexdigest()
 
 
+def _compute_request_fingerprint(
+    story_ids: list[UUID],
+    groups: list[dict[str, object]],
+) -> str:
+    """计算请求 payload 指纹——用于请求级幂等。"""
+    group_fps: list[dict[str, object]] = []
+    for g in groups:
+        group_fps.append(
+            {
+                "group_key": str(g.get("group_key", "")),
+                "name": str(g.get("name", "")),
+                "original_requirement": str(g.get("original_requirement", "")),
+                "story_ids": sorted(
+                    str(s) for raw in [g.get("story_ids", [])] if isinstance(raw, list) for s in raw
+                ),
+            }
+        )
+    parts: dict[str, object] = {
+        "story_ids": sorted(str(s) for s in story_ids),
+        "groups": group_fps,
+    }
+    canonical = dumps(parts, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _build_replay_result(
+    snapshots: list[WorkOrderStorySnapshot],
+    request_id: UUID,
+) -> dict[str, object]:
+    """从已有 snapshot 重构 replay 结果。"""
+    wo_map: dict[UUID, list[UUID]] = {}
+    for snap in snapshots:
+        wo_map.setdefault(snap.work_order_id, []).append(snap.story_id)
+
+    created: list[dict[str, object]] = []
+    idx = 0
+    for wo_id, story_ids in wo_map.items():
+        idx += 1
+        created.append(
+            {
+                "group_key": f"group-{idx:03d}",
+                "work_order_id": str(wo_id),
+                "story_ids": [str(s) for s in story_ids],
+            }
+        )
+
+    return {
+        "request_id": str(request_id),
+        "created_work_orders": created,
+        "snapshot_count": len(snapshots),
+        "is_replay": True,
+    }
+
+
 def _build_snapshot(
     work_order_id: UUID,
     request_id: UUID,
+    request_payload_fingerprint: str,
     story: UserStory,
     version: UserStoryVersion,
     source_refs: list[UserStorySourceRef],
@@ -648,9 +688,7 @@ def _build_snapshot(
                 display_label=str(getattr(ref, "display_label", "")),
                 locator=getattr(ref, "locator", None),
                 is_inference=bool(getattr(ref, "is_inference", False)),
-                was_unavailable=bool(
-                    getattr(ref, "unavailable_snapshot", None) is not None
-                ),
+                was_unavailable=bool(getattr(ref, "unavailable_snapshot", None) is not None),
             )
         )
 
@@ -667,4 +705,5 @@ def _build_snapshot(
         snapshot_payload=payload,
         source_refs_snapshot=refs_snapshot,
         request_id=request_id,
+        request_payload_fingerprint=request_payload_fingerprint,
     )

@@ -51,9 +51,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["work_order_id"], ["work_orders.id"], name="woss_work_order_id_fkey"
         ),
-        sa.ForeignKeyConstraint(
-            ["story_id"], ["user_stories.id"], name="woss_story_id_fkey"
-        ),
+        sa.ForeignKeyConstraint(["story_id"], ["user_stories.id"], name="woss_story_id_fkey"),
         sa.ForeignKeyConstraint(
             ["story_version_id"],
             ["user_story_versions.id"],

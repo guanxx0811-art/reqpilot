@@ -35,11 +35,13 @@ from reqpilot.infrastructure.database.repositories.work_order_story_snapshot_rep
 def _create_story_and_version(db_session: object) -> tuple[object, object]:
     """在测试库中创建最小 brainstorm_session + user_story + user_story_version 行。"""
     session_id = uuid4()
-    db_session.add(BrainstormSessionRecord(  # type: ignore[union-attr]
-        id=session_id,
-        mode="project_bound",
-        title="test-session",
-    ))
+    db_session.add(
+        BrainstormSessionRecord(  # type: ignore[union-attr]
+            id=session_id,
+            mode="project_bound",
+            title="test-session",
+        )
+    )
     db_session.flush()  # type: ignore[union-attr]
 
     story_id = uuid4()
@@ -55,17 +57,19 @@ def _create_story_and_version(db_session: object) -> tuple[object, object]:
     db_session.add(story)  # type: ignore[union-attr]
     db_session.flush()  # type: ignore[union-attr]
 
-    db_session.add(UserStoryVersionRecord(  # type: ignore[union-attr]
-        id=version_id,
-        story_id=story_id,
-        version_number=1,
-        title="测试故事",
-        user_role="用户",
-        goal="目标",
-        business_value="价值",
-        change_source="ai_generation",
-        acceptance_criteria=["AC1"],
-    ))
+    db_session.add(
+        UserStoryVersionRecord(  # type: ignore[union-attr]
+            id=version_id,
+            story_id=story_id,
+            version_number=1,
+            title="测试故事",
+            user_role="用户",
+            goal="目标",
+            business_value="价值",
+            change_source="ai_generation",
+            acceptance_criteria=["AC1"],
+        )
+    )
     db_session.flush()  # type: ignore[union-attr]
 
     story.adopted_version_id = version_id

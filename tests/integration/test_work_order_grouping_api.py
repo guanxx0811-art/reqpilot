@@ -32,12 +32,14 @@ def _setup_session_and_story(
     story_id = uuid4()
     version_id = uuid4()
 
-    db_session.add(BrainstormSessionRecord(  # type: ignore[union-attr]
-        id=session_id,
-        project_id=project.id,
-        mode="project_bound",
-        title="api-test-session",
-    ))
+    db_session.add(
+        BrainstormSessionRecord(  # type: ignore[union-attr]
+            id=session_id,
+            project_id=project.id,
+            mode="project_bound",
+            title="api-test-session",
+        )
+    )
     db_session.flush()  # type: ignore[union-attr]
 
     story = UserStoryRecord(
@@ -51,17 +53,19 @@ def _setup_session_and_story(
     db_session.add(story)  # type: ignore[union-attr]
     db_session.flush()  # type: ignore[union-attr]
 
-    db_session.add(UserStoryVersionRecord(  # type: ignore[union-attr]
-        id=version_id,
-        story_id=story_id,
-        version_number=1,
-        title="API 测试故事",
-        user_role="用户",
-        goal="目标",
-        business_value="价值",
-        change_source="ai_generation",
-        acceptance_criteria=["AC1", "AC2"],
-    ))
+    db_session.add(
+        UserStoryVersionRecord(  # type: ignore[union-attr]
+            id=version_id,
+            story_id=story_id,
+            version_number=1,
+            title="API 测试故事",
+            user_role="用户",
+            goal="目标",
+            business_value="价值",
+            change_source="ai_generation",
+            acceptance_criteria=["AC1", "AC2"],
+        )
+    )
     db_session.flush()  # type: ignore[union-attr]
     story.adopted_version_id = version_id
     db_session.flush()  # type: ignore[union-attr]
@@ -94,12 +98,14 @@ def test_preview_temporary_session_returns_403(
     story_id = uuid4()
     version_id = uuid4()
 
-    db_session.add(BrainstormSessionRecord(  # type: ignore[union-attr]
-        id=session_id,
-        project_id=None,
-        mode="exploratory",
-        title="tmp-session",
-    ))
+    db_session.add(
+        BrainstormSessionRecord(  # type: ignore[union-attr]
+            id=session_id,
+            project_id=None,
+            mode="exploratory",
+            title="tmp-session",
+        )
+    )
     db_session.flush()  # type: ignore[union-attr]
 
     story = UserStoryRecord(
@@ -113,17 +119,19 @@ def test_preview_temporary_session_returns_403(
     db_session.add(story)  # type: ignore[union-attr]
     db_session.flush()  # type: ignore[union-attr]
 
-    db_session.add(UserStoryVersionRecord(  # type: ignore[union-attr]
-        id=version_id,
-        story_id=story_id,
-        version_number=1,
-        title="tmp story",
-        user_role="user",
-        goal="goal",
-        business_value="value",
-        change_source="ai_generation",
-        acceptance_criteria=["AC"],
-    ))
+    db_session.add(
+        UserStoryVersionRecord(  # type: ignore[union-attr]
+            id=version_id,
+            story_id=story_id,
+            version_number=1,
+            title="tmp story",
+            user_role="user",
+            goal="goal",
+            business_value="value",
+            change_source="ai_generation",
+            acceptance_criteria=["AC"],
+        )
+    )
     db_session.flush()  # type: ignore[union-attr]
     story.adopted_version_id = version_id
     db_session.flush()  # type: ignore[union-attr]
@@ -204,3 +212,101 @@ def test_confirm_stale_fingerprint_returns_409(
         },
     )
     assert confirm_resp.status_code == 409
+
+
+def test_confirm_idempotent_replay(
+    client: TestClient,
+    db_session: object,
+) -> None:
+    session_id, story_id, _ = _setup_session_and_story(db_session, client)
+
+    preview_resp = client.post(
+        f"/brainstorm/sessions/{session_id}/work-order-grouping/preview",
+        json={"story_ids": [story_id]},
+    )
+    assert preview_resp.status_code == 200
+    fingerprint = preview_resp.json()["source_fingerprint"]
+
+    request_id = str(uuid4())
+    payload = {
+        "request_id": request_id,
+        "expected_source_fingerprint": fingerprint,
+        "groups": [
+            {
+                "group_key": "group-001",
+                "name": "Replay Test",
+                "original_requirement": "Replay requirement",
+                "story_ids": [story_id],
+            }
+        ],
+    }
+
+    r1 = client.post(
+        f"/brainstorm/sessions/{session_id}/work-orders/from-stories",
+        json=payload,
+    )
+    assert r1.status_code == 201
+    d1 = r1.json()
+    assert d1["is_replay"] is False
+    wo_count_1 = len(d1["created_work_orders"])
+
+    r2 = client.post(
+        f"/brainstorm/sessions/{session_id}/work-orders/from-stories",
+        json=payload,
+    )
+    assert r2.status_code == 201  # endpoint always returns 201, check is_replay in body
+    d2 = r2.json()
+    assert d2["is_replay"] is True
+    assert len(d2["created_work_orders"]) == wo_count_1
+    d1_wo_id = d1["created_work_orders"][0]["work_order_id"]
+    d2_wo_id = d2["created_work_orders"][0]["work_order_id"]
+    assert d1_wo_id == d2_wo_id
+
+
+def test_confirm_same_request_different_payload_returns_409(
+    client: TestClient,
+    db_session: object,
+) -> None:
+    session_id, story_id, _ = _setup_session_and_story(db_session, client)
+
+    preview_resp = client.post(
+        f"/brainstorm/sessions/{session_id}/work-order-grouping/preview",
+        json={"story_ids": [story_id]},
+    )
+    assert preview_resp.status_code == 200
+    fingerprint = preview_resp.json()["source_fingerprint"]
+
+    request_id = str(uuid4())
+    r1 = client.post(
+        f"/brainstorm/sessions/{session_id}/work-orders/from-stories",
+        json={
+            "request_id": request_id,
+            "expected_source_fingerprint": fingerprint,
+            "groups": [
+                {
+                    "group_key": "group-001",
+                    "name": "First Payload",
+                    "original_requirement": "First content",
+                    "story_ids": [story_id],
+                }
+            ],
+        },
+    )
+    assert r1.status_code == 201
+
+    r2 = client.post(
+        f"/brainstorm/sessions/{session_id}/work-orders/from-stories",
+        json={
+            "request_id": request_id,
+            "expected_source_fingerprint": fingerprint,
+            "groups": [
+                {
+                    "group_key": "group-001",
+                    "name": "Different Name",
+                    "original_requirement": "Different content",
+                    "story_ids": [story_id],
+                }
+            ],
+        },
+    )
+    assert r2.status_code == 409
