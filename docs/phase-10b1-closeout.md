@@ -50,12 +50,37 @@
 | pytest（非 real_model） | **2872 passed, 0 failed** | 5 skipped, 6 deselected, 2 SAWarning（已知） |
 | Ruff Check | **All checks passed** | — |
 | Ruff Format Check | **586 files already formatted** | 2 个测试文件有既有格式问题，已自动修复（仅空白调整） |
-| Mypy | **57 errors in 13 files** | ⚠️ 全部为后端分支 ea86a05 既有问题，非 merge 引入。详见下方 |
+| Mypy | **❌ 57 errors in 13 files** | 全部为后端分支 ea86a05 既有问题，非 merge 引入。integration 未新增任何错误。详见下方 Mypy 基线对比 |
 | Alembic heads | **0019** | ✅ |
 | Alembic current | **0019** | ✅ |
 | API 启动与 health | **`{"status":"ok"}`** | ✅ |
 
-**Mypy 既有错误分布**：`domain/work_orders/edit_lock.py`、`application/services/work_order_service.py`、`application/services/work_order_registration_service.py`、`application/services/work_order_ai_service.py`、`application/services/work_order_edit_lock_service.py`、`infrastructure/database/repositories/workflow_execution_repository.py`、`infrastructure/database/repositories/work_order_edit_lock_repository.py`、`infrastructure/database/repositories/work_order_review_decision_repository.py`、`infrastructure/database/models/work_order_review_decision.py`、`apps/web/layout.py`、`apps/web/Home.py`、`apps/api/routers/work_orders.py`。总计 57 errors 在 13 个文件中。这些错误在源分支 `ea86a05` 上已存在，不属于集成引入。
+**Mypy 基线对比**：在 `ea86a05`（后端源分支）和 `5a60d39`（integration HEAD）上分别运行 `mypy src apps`，结果逐条 diff 完全一致：
+
+| 基线 | errors | files | source files |
+| --- | --- | --- | --- |
+| ea86a05 | 57 | 13 | 321 |
+| 5a60d39 | 57 | 13 | 321 |
+
+**既有错误分布**（13 files）：
+
+| 文件 | 错误数 | 主要类别 |
+| --- | --- | --- |
+| `apps/api/routers/work_orders.py` | 23 | `type-arg`、`no-untyped-def`、`arg-type`、`unused-ignore`、`no-any-return`、`attr-defined` |
+| `src/reqpilot/application/services/work_order_registration_service.py` | 9 | `type-arg`、`no-untyped-def`、`no-any-return`、`attr-defined`、`unused-ignore` |
+| `src/reqpilot/application/services/work_order_ai_service.py` | 5 | `arg-type` |
+| `src/reqpilot/domain/work_orders/edit_lock.py` | 5 | `no-untyped-call`、`no-untyped-def` |
+| `apps/web/layout.py` | 3 | `arg-type`、`call-overload` |
+| `src/reqpilot/infrastructure/database/repositories/work_order_edit_lock_repository.py` | 2 | `attr-defined` |
+| `src/reqpilot/infrastructure/database/repositories/workflow_execution_repository.py` | 2 | `attr-defined` |
+| `src/reqpilot/infrastructure/database/repositories/work_order_review_decision_repository.py` | 2 | `type-arg` |
+| `src/reqpilot/application/services/work_order_service.py` | 2 | `type-arg`、`operator` |
+| `src/reqpilot/application/services/work_order_edit_lock_service.py` | 1 | `no-untyped-def` |
+| `src/reqpilot/domain/work_orders/edited_content_snapshot.py` | 1 | `no-untyped-def` |
+| `src/reqpilot/infrastructure/database/models/work_order_review_decision.py` | 1 | `type-arg` |
+| `apps/web/Home.py` | 1 | `valid-type` |
+
+所有 57 个错误在源分支 `ea86a05` 上已存在，integration 未新增任何错误文件或错误项。本阶段作为已接受技术债记录，不冒充 Mypy 质量门通过。
 
 ### 前端
 
@@ -153,9 +178,17 @@
 
 ## 9. 交付签名
 
-- 自动化质量门：✅ 通过（mypy 既有错误已记录）
-- HTTP 系统闭环：✅ 通过（fake gateway）
-- 真实模型验证：❌ 未执行（无 ZAI_API_KEY）
-- 浏览器人工端到端：⏳ 待用户确认
+| 项目 | 状态 | 说明 |
+| --- | --- | --- |
+| pytest（2872 tests） | ✅ 通过 | 0 failed |
+| Ruff Check / Format | ✅ 通过 | 586 files already formatted |
+| Alembic（head 0019） | ✅ 通过 | current = 0019 |
+| Mypy | ❌ 未通过 | 57 errors / 13 files，全部为 ea86a05 基线继承，integration 未新增 |
+| 前端质量门（Vitest / tsc / ESLint / build） | ✅ 通过 | 253 tests, 0 type errors, 0 lint |
+| HTTP 系统闭环 | ✅ 通过 | fake gateway，21 端点全部正常响应 |
+| 真实模型验证 | ❌ 未执行 | 无 ZAI_API_KEY |
+| 浏览器人工端到端 | ⏳ 待确认 | 见第 6 节验收清单 |
 
-**Phase 10B1 集成分支已建立，自动质量门与 HTTP 闭环完成，等待最终浏览器验收。**
+**Mypy 57 个错误为后端基线 `ea86a05` 继承的技术债，integration 未新增任何 Mypy 错误。本阶段不冒充 Mypy 质量门通过。**
+
+**Phase 10B1 集成分支已建立，自动质量门（除 Mypy 继承错误外）与 HTTP 闭环完成，等待最终浏览器验收。**
