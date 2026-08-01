@@ -324,34 +324,28 @@ function mockSnapshots(workOrderId: string): WorkOrderStorySnapshot[] {
 export class MockWorkOrderGroupingApi implements WorkOrderGroupingApi {
   private _previewOk: boolean;
   private _confirmError: GroupingErrorCode | null;
-  private _fingerprint: string;
 
   constructor(scenario?: GroupingMockScenario) {
     switch (scenario) {
       case 'temporary-session':
         this._previewOk = false;
         this._confirmError = 'TEMPORARY_SESSION';
-        this._fingerprint = '';
         break;
       case 'stale-preview':
         this._previewOk = true;
         this._confirmError = 'STALE_PREVIEW';
-        this._fingerprint = 'stale-fingerprint-0000000000000000000000000000000000000000000000000000000000000000';
         break;
       case 'story-already-used':
         this._previewOk = true;
         this._confirmError = 'STORY_ALREADY_USED';
-        this._fingerprint = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6a7b8c9d0e1f2a3b4c5d6a7b8c9d0';
         break;
       case 'network-error':
         this._previewOk = false;
         this._confirmError = 'NETWORK_ERROR';
-        this._fingerprint = '';
         break;
       default: // normal-2-stories, single-story, undefined
         this._previewOk = true;
         this._confirmError = null;
-        this._fingerprint = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6a7b8c9d0e1f2a3b4c5d6a7b8c9d0';
         break;
     }
   }
