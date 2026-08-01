@@ -256,17 +256,17 @@ export function AssistantPage() {
                 : 'User Stories 工作区'}
             </div>
           </div>
-        </div>
-        <div className={styles.modeSwitch}>
-          <Segmented
-            options={[
-              { label: '对话', value: 'chat' },
-              { label: 'User Stories', value: 'stories' },
-            ]}
-            value={assistantMode}
-            onChange={(v) => setAssistantMode(v as 'chat' | 'stories')}
-            aria-label="工作模式"
-          />
+          <div className={styles.modeSwitch}>
+            <Segmented
+              options={[
+                { label: '对话', value: 'chat' },
+                { label: 'User Stories', value: 'stories' },
+              ]}
+              value={assistantMode}
+              onChange={(v) => setAssistantMode(v as 'chat' | 'stories')}
+              aria-label="工作模式"
+            />
+          </div>
         </div>
       </div>
 
