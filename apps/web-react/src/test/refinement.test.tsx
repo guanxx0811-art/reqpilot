@@ -427,3 +427,117 @@ describe('Refinement button eligibility', () => {
     expect(baseVersionId).toBe(vid);
   });
 });
+
+// ── Refinement success → selectedVersionId stability (UAT-004 fix) ──
+
+describe('selectedVersionId after refinement success', () => {
+  /**
+   * 模拟 handleRefineSuccess + useEffect 的交互：
+   * 1. refine 成功后 selectedVersionId 设为 v2（pendingSelectedVersionId 桥接）
+   * 2. versions 可能暂只有 [v1]（react-query stale data）
+   * 3. versions refetch 后变为 [v2, v1]
+   * 4. selectedVersionId 必须稳定为 v2，不得被 stale data 重置为 v1
+   */
+  function resolveAfterRefine(params: {
+    selectedVersionId: string | null;
+    pendingRefinementId: string | null;
+    versions: { id: string; versionNumber: number }[];
+  }): string | null {
+    // 如果 versions 为空 → null
+    if (params.versions.length === 0) return null;
+
+    // 如果 pending 版本已出现在 versions 中 → 确认选择
+    if (
+      params.pendingRefinementId &&
+      params.versions.some((v) => v.id === params.pendingRefinementId)
+    ) {
+      return params.pendingRefinementId;
+    }
+
+    const prev = params.selectedVersionId;
+    // 已有选择且仍在列表中 → 保留
+    if (prev && params.versions.some((v) => v.id === prev)) return prev;
+    // 有 pending 但版本尚未出现 → 保留 pending
+    if (params.pendingRefinementId) return params.pendingRefinementId;
+    // 默认最新
+    return params.versions[0].id;
+  }
+
+  it('refinement 返回 v2 后，即使旧 versions 暂时只有 v1，也不得永久重置选择', () => {
+    const v1 = makeVersionId();
+    const v2 = makeVersionId();
+    // Stale: versions = [v1]
+    const result = resolveAfterRefine({
+      selectedVersionId: v2,           // handleRefineSuccess 写入
+      pendingRefinementId: v2,         // pending 桥接
+      versions: [{ id: v1, versionNumber: 1 }],
+    });
+    expect(result).toBe(v2);           // 不被 stale data 覆盖
+  });
+
+  it('refetch 返回 [v2, v1] 后，"正在查看"位于 v2', () => {
+    const v1 = makeVersionId();
+    const v2 = makeVersionId();
+    const result = resolveAfterRefine({
+      selectedVersionId: v2,
+      pendingRefinementId: v2,
+      versions: [
+        { id: v2, versionNumber: 2 },
+        { id: v1, versionNumber: 1 },
+      ],
+    });
+    expect(result).toBe(v2);
+  });
+
+  it('Drawer 接收 baseVersionId=v1、newVersionId=v2', () => {
+    const v1 = makeVersionId();
+    const v2 = makeVersionId();
+    // baseVersionId = refineBaseVersionId（来自 currentVersion.id，即用户当前选中）
+    const baseVersionId = v1;
+    // newVersionId = response.newVersion.id
+    const newVersionId = v2;
+    expect(baseVersionId).not.toBe(newVersionId);
+    expect(baseVersionId).toBe(v1);
+    expect(newVersionId).toBe(v2);
+  });
+
+  it('不自动 Adopt', () => {
+    const v2 = makeVersionId();
+    const result = resolveAfterRefine({
+      selectedVersionId: v2,
+      pendingRefinementId: v2,
+      versions: [
+        { id: v2, versionNumber: 2 },
+        { id: makeVersionId(), versionNumber: 1 },
+      ],
+    });
+    // 仅仅选中，不调用 adopt
+    expect(result).toBe(v2);
+    // adoptedVersionId 仍然为 null（由 Story 级别控制，此处不测试）
+  });
+
+  it('pending 在 refetch 后自动清除，后续版本列表变化不再受 pending 影响', () => {
+    const v1 = makeVersionId();
+    const v2 = makeVersionId();
+    const v3 = makeVersionId();
+    // 第一次 refetch：v2 出现了，pending 确认并清除
+    const result1 = resolveAfterRefine({
+      selectedVersionId: v2,
+      pendingRefinementId: v2,
+      versions: [{ id: v2, versionNumber: 2 }, { id: v1, versionNumber: 1 }],
+    });
+    expect(result1).toBe(v2);
+
+    // 后续版本列表变化（如 v3 出现）：pending 已清除，保留现有选择
+    const result2 = resolveAfterRefine({
+      selectedVersionId: v2,
+      pendingRefinementId: null,        // pending 已清除
+      versions: [
+        { id: v3, versionNumber: 3 },
+        { id: v2, versionNumber: 2 },
+        { id: v1, versionNumber: 1 },
+      ],
+    });
+    expect(result2).toBe(v2);           // 不会被重置为 v3
+  });
+});

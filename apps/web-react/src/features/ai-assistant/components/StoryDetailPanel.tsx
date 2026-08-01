@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Tag, Tabs, Spin, Button, Empty, Space, Modal, message, Tooltip } from 'antd';
 import {
   CheckOutlined,
@@ -55,13 +55,32 @@ export function StoryDetailPanel({ storyId }: StoryDetailPanelProps) {
   // hooks 必须在 early return 之前，确保 render 调用顺序一致。
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
 
+  // pendingSelectedVersionId 桥接 refine 成功与版本列表 refetch 之间的时间窗口：
+  // refine 返回 v2 时立即写入 selectedVersionId，但 versions 可能还只有 [v1]；
+  // 如果 useEffect 因 prev 不在列表中而重置为 versions[0]，v2 会丢失。
+  // 使用 ref 记住目标，等 refetch 完成后确认。
+  const pendingSelectedVersionId = useRef<string | null>(null);
+
   useEffect(() => {
     if (!versions || versions.length === 0) {
       setSelectedVersionId(null);
       return;
     }
+    // 如果 pending 版本已出现在列表中 → 确认选择并清除 pending
+    if (
+      pendingSelectedVersionId.current &&
+      versions.some((v) => v.id === pendingSelectedVersionId.current)
+    ) {
+      setSelectedVersionId(pendingSelectedVersionId.current);
+      pendingSelectedVersionId.current = null;
+      return;
+    }
     setSelectedVersionId((prev) => {
+      // 用户已有选择且版本仍在列表中 → 保留
       if (prev && versions.some((v) => v.id === prev)) return prev;
+      // 有 pending 但版本尚未出现 → 保留 pending（可能是 stale versions 数据）
+      if (pendingSelectedVersionId.current) return pendingSelectedVersionId.current;
+      // 无选择 → 默认最新版本
       return versions[0].id;
     });
   }, [versions]);
@@ -185,7 +204,10 @@ export function StoryDetailPanel({ storyId }: StoryDetailPanelProps) {
   const handleRefineSuccess = (newVersionId: string, newVersionNumber: number) => {
     setRefineModalOpen(false);
     message.success('AI 优化完成，新版本已创建');
-    // Switch to versions tab and open diff
+    // 记录 pending 目标，等版本列表 refetch 后自动确认
+    pendingSelectedVersionId.current = newVersionId;
+    setSelectedVersionId(newVersionId);
+    // 切换到版本 Tab 并打开 Diff
     setActiveTab('versions');
     setRefineDiffLeftId(refineBaseVersionId);
     setRefineDiffRightId(newVersionId);

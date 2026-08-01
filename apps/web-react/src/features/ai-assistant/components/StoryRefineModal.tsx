@@ -165,7 +165,7 @@ export function StoryRefineModal({
         />
 
         {/* Instruction input */}
-        <div>
+        <div style={{ paddingBottom: 8 }}>
           <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 4 }}>
             优化要求 <span style={{ color: '#ff4d4f' }}>*</span>
           </Text>
