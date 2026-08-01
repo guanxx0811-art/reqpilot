@@ -9,6 +9,7 @@ import { WorkOrderDetailPage } from '@/features/work-orders/pages/WorkOrderDetai
 import { HumanReviewTaskPage } from '@/features/work-orders/pages/HumanReviewTaskPage';
 import { RequirementRegistryPage } from '@/features/requirements/pages/RequirementRegistryPage';
 import { RequirementDetailPage } from '@/features/requirements/pages/RequirementDetailPage';
+import { AssistantPage } from '@/features/ai-assistant/pages/AssistantPage';
 import { MigrationPlaceholder } from '@/pages/MigrationPlaceholder';
 
 export function AppRouter() {
@@ -25,7 +26,7 @@ export function AppRouter() {
         <Route path="/human-reviews" element={<HumanReviewTaskPage />} />
         <Route path="/requirements" element={<RequirementRegistryPage />} />
         <Route path="/requirements/:requirementId" element={<RequirementDetailPage />} />
-        <Route path="/ai-assistant" element={<MigrationPlaceholder title="AI 需求助手" />} />
+        <Route path="/ai-assistant" element={<AssistantPage />} />
         <Route path="*" element={<MigrationPlaceholder title="未知页面" />} />
       </Route>
     </Routes>

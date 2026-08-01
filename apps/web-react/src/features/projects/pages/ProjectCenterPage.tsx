@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { Button, Input, Select, Row, Col } from 'antd';
-import { PlusOutlined, ClearOutlined } from '@ant-design/icons';
+import { PlusOutlined, ClearOutlined, RobotOutlined } from '@ant-design/icons';
+import { useNavigate } from 'react-router-dom';
 import { useProjectOverviews } from '../hooks';
 import { useProjectContext } from '../context';
 import { PageHeader } from '@/components/PageHeader';
@@ -22,6 +23,7 @@ const STATUS_FILTER_OPTIONS = [
 
 export function ProjectCenterPage() {
   const { currentProject, selectProject } = useProjectContext();
+  const navigate = useNavigate();
   const { data: overviews, isLoading, isError, error, refetch } = useProjectOverviews();
 
   const [searchText, setSearchText] = useState('');
@@ -136,13 +138,27 @@ export function ProjectCenterPage() {
         title="项目中心"
         description="管理您的需求分析项目"
         extra={
-          <Button
-            type="primary"
-            icon={<PlusOutlined />}
-            onClick={() => setCreateOpen(true)}
-          >
-            新建项目
-          </Button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Button
+              icon={<RobotOutlined />}
+              onClick={() => {
+                if (currentProject) {
+                  navigate(`/ai-assistant?project_id=${currentProject.id}&returnTo=/projects`);
+                } else {
+                  navigate('/ai-assistant');
+                }
+              }}
+            >
+              用 AI 分析需求
+            </Button>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => setCreateOpen(true)}
+            >
+              新建项目
+            </Button>
+          </div>
         }
       />
 

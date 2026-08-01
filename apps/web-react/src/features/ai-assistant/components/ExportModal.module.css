@@ -1,0 +1,36 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fieldLabel {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--rp-title);
+}
+
+.radioLabel {
+  font-size: 13px;
+}
+
+.radioHint {
+  font-size: 12px;
+  padding-left: 24px;
+  display: block;
+}
+
+.error {
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--rp-failed);
+  background: #fff2f0;
+  border: 1px solid #ffccc7;
+  border-radius: 4px;
+}

@@ -4,6 +4,9 @@ import { BrowserRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import { themeConfig } from '@/styles/theme';
 import { ProjectProvider } from '@/features/projects/context';
+import { BrainstormApiProvider } from '@/features/ai-assistant/context';
+import { StoryApiProvider } from '@/features/ai-assistant/story-context';
+import { RefinementApiProvider } from '@/features/ai-assistant/refinement-context';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,9 +24,15 @@ export function AppProviders({ children }: { children: ReactNode }) {
       <ConfigProvider theme={themeConfig}>
         <AntApp>
           <BrowserRouter>
-            <ProjectProvider>
-              {children}
-            </ProjectProvider>
+            <BrainstormApiProvider>
+              <StoryApiProvider>
+                <RefinementApiProvider>
+                  <ProjectProvider>
+                    {children}
+                  </ProjectProvider>
+                </RefinementApiProvider>
+              </StoryApiProvider>
+            </BrainstormApiProvider>
           </BrowserRouter>
         </AntApp>
       </ConfigProvider>

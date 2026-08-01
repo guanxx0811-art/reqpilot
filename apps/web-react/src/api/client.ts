@@ -10,6 +10,8 @@ export class ApiError extends Error {
   constructor(
     public readonly httpStatus: number,
     message: string,
+    public readonly detail?: string,
+    public readonly requestId?: string,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -84,8 +86,12 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   }
 
   if (response.status >= 400) {
+    const detail = typeof data === 'object' && data !== null && 'detail' in data
+      ? String((data as Record<string, unknown>).detail)
+      : undefined;
+    const requestId = response.headers.get('X-Request-ID') ?? undefined;
     const msg = SAFE_STATUS_MESSAGES[response.status] ?? `请求失败（${response.status}）`;
-    throw new ApiError(response.status, msg);
+    throw new ApiError(response.status, msg, detail, requestId);
   }
 
   throw new UnexpectedResponse();
@@ -100,5 +106,8 @@ export const apiClient = {
   },
   patch<T>(path: string, body?: unknown, signal?: AbortSignal) {
     return request<T>(path, { method: 'PATCH', body, signal });
+  },
+  del<T>(path: string, body?: unknown, signal?: AbortSignal) {
+    return request<T>(path, { method: 'DELETE', body, signal });
   },
 };
