@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Result, Button, Tabs, Drawer, Segmented, message } from 'antd';
-import { HistoryOutlined, MessageOutlined } from '@ant-design/icons';
+import { HistoryOutlined } from '@ant-design/icons';
 import { useSessions, useMessages, useSendTurn, useCreateTemporarySession } from '../hooks';
 import { useEnsureSession } from '../hooks';
 import { useGenerateStories } from '../story-hooks';
@@ -235,18 +235,16 @@ export function AssistantPage() {
           {/* Header */}
           <div className={styles.headerBar}>
             <div className={styles.headerLeft}>
-              <Button
-                type="text"
-                icon={<HistoryOutlined />}
+              <button
+                className={styles.headerHistoryBtn}
                 onClick={() => setDrawerOpen(true)}
                 aria-label="会话历史"
                 title="会话历史"
-              />
+              >
+                <HistoryOutlined />
+              </button>
               <div className={styles.headerInfo}>
-                <div className={styles.headerTitle}>
-                  <MessageOutlined style={{ marginRight: 8 }} />
-                  AI 需求助手
-                </div>
+                <div className={styles.headerTitle}>AI 需求助手</div>
                 <div className={styles.headerSubtitle}>
                   {assistantMode === 'chat'
                     ? '通过对话梳理需求并形成结构化结论'
@@ -330,17 +328,10 @@ export function AssistantPage() {
           )}
         </div>
 
-        {/* Analysis panel — in chat mode with active session (show empty state when no messages yet) */}
+        {/* Analysis panel — in chat mode with active session */}
         {hasSession && assistantMode === 'chat' && (
           <div className={styles.analysis}>
-            <div
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                height: '100%',
-                overflow: 'hidden',
-              }}
-            >
+            <div className={styles.analysisTabs}>
               <Tabs
                 defaultActiveKey="conclusions"
                 size="small"
@@ -367,31 +358,23 @@ export function AssistantPage() {
                   },
                 ]}
               />
+            </div>
+            <div className={styles.analysisFooter}>
               <ReadinessIndicator
                 sessionId={selectedSessionId!}
                 onGenerate={handleGenerate}
                 isGenerating={generateMutation.isPending}
               />
-              {justGeneratedCount !== null && (
-                <div
-                  style={{
-                    margin: '8px 16px',
-                    padding: '10px 12px',
-                    background: '#f6ffed',
-                    border: '1px solid #b7eb8f',
-                    borderRadius: 6,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    fontSize: 13,
-                  }}
-                >
-                  <span>已生成 {justGeneratedCount} 条 User Stories</span>
-                  <Button type="primary" size="small" onClick={handleViewStories}>
-                    查看 User Stories
-                  </Button>
-                </div>
-              )}
+              <div className={styles.genSlot}>
+                {justGeneratedCount !== null ? (
+                  <div className={styles.genBanner}>
+                    <span>已生成 {justGeneratedCount} 条 User Stories</span>
+                    <Button type="primary" size="small" onClick={handleViewStories}>
+                      查看 User Stories
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
             </div>
           </div>
         )}

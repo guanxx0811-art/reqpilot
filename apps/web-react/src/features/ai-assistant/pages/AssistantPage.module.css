@@ -1,12 +1,12 @@
 .page {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 60px);
+  height: 100vh;
   overflow: hidden;
   background: var(--rp-page-bg, #f5f5f5);
 }
 
-/* ── Mock notice (full-width top banner, NOT a flex column) ── */
+/* ── Mock notice ── */
 
 .mockNotice {
   padding: 3px 16px;
@@ -18,7 +18,7 @@
   flex-shrink: 0;
 }
 
-/* ── Main row (conversation + analysis, below the notice) ── */
+/* ── Main row ── */
 
 .main {
   display: flex;
@@ -42,7 +42,27 @@
 .headerLeft {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 14px;
+}
+
+.headerHistoryBtn {
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--rp-secondary-purple-bg, #f9f5ff);
+  color: var(--rp-purple, #7f56d9);
+  border: none;
+  cursor: pointer;
+  font-size: 16px;
+  transition: background 150ms ease;
+  flex-shrink: 0;
+}
+
+.headerHistoryBtn:hover {
+  background: #efe5ff;
 }
 
 .headerInfo {
@@ -54,8 +74,6 @@
   font-size: 15px;
   font-weight: 600;
   color: var(--rp-title);
-  display: flex;
-  align-items: center;
   white-space: nowrap;
 }
 
@@ -82,7 +100,7 @@
   background: var(--rp-white, #fff);
 }
 
-/* ── Welcome (Chat-first, no session) ── */
+/* ── Welcome ── */
 
 .welcome {
   flex: 1;
@@ -140,7 +158,45 @@
   display: flex;
   flex-direction: column;
   background: var(--rp-white, #fff);
-  overflow-y: auto;
+  overflow: hidden;
+}
+
+.analysisTabs {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.analysisTabs :global(.ant-tabs-content) {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.analysisFooter {
+  flex-shrink: 0;
+  border-top: 1px solid var(--rp-normal-border);
+}
+
+.genSlot {
+  padding: 10px 16px;
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+}
+
+.genBanner {
+  flex: 1;
+  padding: 8px 10px;
+  background: #f6ffed;
+  border: 1px solid #b7eb8f;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
 }
 
 @media (max-width: 1200px) {
