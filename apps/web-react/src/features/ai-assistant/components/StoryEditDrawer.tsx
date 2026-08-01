@@ -83,6 +83,7 @@ export function StoryEditDrawer({
       setDirty(false);
       setConflictMsg(null);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, versions, storyTitle]);
 
   // Track dirtiness
