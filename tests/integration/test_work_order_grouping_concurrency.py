@@ -125,9 +125,7 @@ def test_concurrent_same_story_only_one_succeeds(test_engine):
     def worker(request_id: UUID):
         conn = test_engine.connect()
         try:
-            factory = sessionmaker(
-                bind=conn, class_=Session, future=True, expire_on_commit=False
-            )
+            factory = sessionmaker(bind=conn, class_=Session, future=True, expire_on_commit=False)
 
             def uow_factory():
                 return SqlAlchemyUnitOfWork(factory)
@@ -145,9 +143,7 @@ def test_concurrent_same_story_only_one_succeeds(test_engine):
                 )
                 results.append(("success", str(request_id), str(result)))
             except Exception as e:
-                results.append(
-                    ("failure", str(request_id), type(e).__name__)
-                )
+                results.append(("failure", str(request_id), type(e).__name__))
         finally:
             conn.close()
 
@@ -169,12 +165,10 @@ def test_concurrent_same_story_only_one_succeeds(test_engine):
     failures = [r for r in results if r[0] == "failure"]
 
     assert len(successes) == 1, (
-        f"预期 1 个成功，实际 {len(successes)}。"
-        f" successes={successes}, failures={failures}"
+        f"预期 1 个成功，实际 {len(successes)}。 successes={successes}, failures={failures}"
     )
     assert len(failures) == 1, (
-        f"预期 1 个失败，实际 {len(failures)}。"
-        f" successes={successes}, failures={failures}"
+        f"预期 1 个失败，实际 {len(failures)}。 successes={successes}, failures={failures}"
     )
 
     # 验证只创建了一份 WorkOrder
@@ -277,9 +271,7 @@ def test_concurrent_overlapping_stories_no_deadlock(test_engine):
     def worker(request_id: UUID, story_ids_in_order: list[UUID]):
         conn = test_engine.connect()
         try:
-            factory = sessionmaker(
-                bind=conn, class_=Session, future=True, expire_on_commit=False
-            )
+            factory = sessionmaker(bind=conn, class_=Session, future=True, expire_on_commit=False)
 
             def uow_factory():
                 return SqlAlchemyUnitOfWork(factory)
@@ -297,9 +289,7 @@ def test_concurrent_overlapping_stories_no_deadlock(test_engine):
                 )
                 results.append(("success", str(request_id), str(result)))
             except Exception as e:
-                results.append(
-                    ("failure", str(request_id), type(e).__name__)
-                )
+                results.append(("failure", str(request_id), type(e).__name__))
         finally:
             conn.close()
 
@@ -324,12 +314,10 @@ def test_concurrent_overlapping_stories_no_deadlock(test_engine):
     failures = [r for r in results if r[0] == "failure"]
 
     assert len(successes) == 1, (
-        f"重叠场景预期 1 成功，实际 {len(successes)}。"
-        f" successes={successes}, failures={failures}"
+        f"重叠场景预期 1 成功，实际 {len(successes)}。 successes={successes}, failures={failures}"
     )
     assert len(failures) == 1, (
-        f"重叠场景预期 1 失败，实际 {len(failures)}。"
-        f" successes={successes}, failures={failures}"
+        f"重叠场景预期 1 失败，实际 {len(failures)}。 successes={successes}, failures={failures}"
     )
 
     failure_type = failures[0][2]
@@ -353,9 +341,7 @@ def test_idempotent_replay_across_sessions(test_engine):
     request_id = uuid4()
     conn1 = test_engine.connect()
     try:
-        factory1 = sessionmaker(
-            bind=conn1, class_=Session, future=True, expire_on_commit=False
-        )
+        factory1 = sessionmaker(bind=conn1, class_=Session, future=True, expire_on_commit=False)
 
         def uow_factory1():
             return SqlAlchemyUnitOfWork(factory1)
@@ -374,9 +360,7 @@ def test_idempotent_replay_across_sessions(test_engine):
     # Second call — new connection, same request_id + same payload → replay
     conn2 = test_engine.connect()
     try:
-        factory2 = sessionmaker(
-            bind=conn2, class_=Session, future=True, expire_on_commit=False
-        )
+        factory2 = sessionmaker(bind=conn2, class_=Session, future=True, expire_on_commit=False)
 
         def uow_factory2():
             return SqlAlchemyUnitOfWork(factory2)

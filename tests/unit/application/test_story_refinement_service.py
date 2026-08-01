@@ -255,9 +255,7 @@ class TestBaseVersionValidation:
         base_version = _make_version(other_story_id, id=base_vid)
 
         uow = FakeUoW()
-        uow.user_stories.stories[story_id] = FakeUserStory(
-            id=story_id, session_id=uuid4()
-        )
+        uow.user_stories.stories[story_id] = FakeUserStory(id=story_id, session_id=uuid4())
         uow.user_story_versions.versions[base_vid] = base_version
 
         svc = _make_service(uow)
@@ -276,9 +274,7 @@ class TestBaseVersionValidation:
     def test_base_version_not_exists_raises(self) -> None:
         story_id = uuid4()
         uow = FakeUoW()
-        uow.user_stories.stories[story_id] = FakeUserStory(
-            id=story_id, session_id=uuid4()
-        )
+        uow.user_stories.stories[story_id] = FakeUserStory(id=story_id, session_id=uuid4())
 
         svc = _make_service(uow)
 
@@ -415,9 +411,7 @@ class TestChangeSummaryReturned:
         uow.user_story_versions.versions[base_vid] = base_version
 
         custom_summary = "调整了验收标准和风险描述"
-        executor = FakeSkillExecutor(
-            output=_make_refinement_output(change_summary=custom_summary)
-        )
+        executor = FakeSkillExecutor(output=_make_refinement_output(change_summary=custom_summary))
         svc = _make_service(uow, executor)
 
         result = svc.refine(
@@ -442,9 +436,7 @@ class TestNoAutoAdopt:
         base_version = _make_version(story_id, id=original_adopted)
 
         uow = FakeUoW()
-        story = FakeUserStory(
-            id=story_id, session_id=uuid4(), adopted_version_id=original_adopted
-        )
+        story = FakeUserStory(id=story_id, session_id=uuid4(), adopted_version_id=original_adopted)
         uow.user_stories.stories[story_id] = story
         uow.user_story_versions.versions[original_adopted] = base_version
 
