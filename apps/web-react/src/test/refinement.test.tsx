@@ -268,3 +268,95 @@ describe('StoryErrorCode extension', () => {
     }
   });
 });
+
+// ── Refinement Eligibility (UAT-002 fix) ──
+
+describe('Refinement button eligibility', () => {
+  function computeEligibility(params: {
+    status: 'draft' | 'confirmed' | 'discarded';
+    versions: { id: string; isAdopted: boolean; versionNumber: number }[];
+  }) {
+    const isDiscarded = params.status === 'discarded';
+    // 当前展示版本：取列表首位（最新版本），不依赖 isAdopted
+    const currentVersion = params.versions[0] ?? null;
+    const refineDisabled = isDiscarded || !currentVersion;
+    const baseVersionId = currentVersion?.id ?? null;
+    return { refineDisabled, baseVersionId, currentVersion };
+  }
+
+  it('draft + current version + no adopted → enabled', () => {
+    const vid = makeVersionId();
+    const { refineDisabled, baseVersionId } = computeEligibility({
+      status: 'draft',
+      versions: [{ id: vid, isAdopted: false, versionNumber: 1 }],
+    });
+    expect(refineDisabled).toBe(false);
+    expect(baseVersionId).toBe(vid);
+  });
+
+  it('confirmed + current version + no adopted → enabled', () => {
+    const vid = makeVersionId();
+    const { refineDisabled, baseVersionId } = computeEligibility({
+      status: 'confirmed',
+      versions: [{ id: vid, isAdopted: false, versionNumber: 1 }],
+    });
+    expect(refineDisabled).toBe(false);
+    expect(baseVersionId).toBe(vid);
+  });
+
+  it('discarded → disabled', () => {
+    const { refineDisabled } = computeEligibility({
+      status: 'discarded',
+      versions: [{ id: makeVersionId(), isAdopted: true, versionNumber: 1 }],
+    });
+    expect(refineDisabled).toBe(true);
+  });
+
+  it('no current version → disabled', () => {
+    const { refineDisabled } = computeEligibility({
+      status: 'draft',
+      versions: [],
+    });
+    expect(refineDisabled).toBe(true);
+  });
+
+  it('baseVersionId equals first version id, not adopted version id', () => {
+    const latestId = makeVersionId();
+    const adoptedId = makeVersionId();
+    const { refineDisabled, baseVersionId, currentVersion } = computeEligibility({
+      status: 'draft',
+      versions: [
+        { id: latestId, isAdopted: false, versionNumber: 2 },
+        { id: adoptedId, isAdopted: true, versionNumber: 1 },
+      ],
+    });
+    expect(refineDisabled).toBe(false);
+    expect(baseVersionId).toBe(latestId);
+    expect(baseVersionId).not.toBe(adoptedId);
+    expect(currentVersion?.id).toBe(latestId);
+  });
+
+  it('draft with both adopted and newer non-adopted version still uses latest', () => {
+    const latestId = makeVersionId();
+    const { refineDisabled, baseVersionId } = computeEligibility({
+      status: 'draft',
+      versions: [
+        { id: latestId, isAdopted: false, versionNumber: 3 },
+        { id: makeVersionId(), isAdopted: true, versionNumber: 2 },
+        { id: makeVersionId(), isAdopted: false, versionNumber: 1 },
+      ],
+    });
+    expect(refineDisabled).toBe(false);
+    expect(baseVersionId).toBe(latestId);
+  });
+
+  it('confirmed with adopted version still enabled', () => {
+    const vid = makeVersionId();
+    const { refineDisabled, baseVersionId } = computeEligibility({
+      status: 'confirmed',
+      versions: [{ id: vid, isAdopted: true, versionNumber: 1 }],
+    });
+    expect(refineDisabled).toBe(false);
+    expect(baseVersionId).toBe(vid);
+  });
+});

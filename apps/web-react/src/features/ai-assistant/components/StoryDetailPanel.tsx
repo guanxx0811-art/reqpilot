@@ -69,7 +69,9 @@ export function StoryDetailPanel({ storyId }: StoryDetailPanelProps) {
 
   const isDiscarded = story.status === 'discarded';
   const isConfirmed = story.status === 'confirmed';
-  const currentVersion = versions?.find((v) => v.isAdopted);
+  // 当前展示版本：优先取最新版本（versions 已按 version_number DESC 排序），
+  // 不要求先 Adopt。AI 优化、内容 Tab 均基于此版本。
+  const currentVersion = versions?.[0];
   const hasAdopted = !!story.adoptedVersionId;
 
   const handleConfirm = async () => {
@@ -142,11 +144,12 @@ export function StoryDetailPanel({ storyId }: StoryDetailPanelProps) {
   };
 
   // ── AI Refinement eligibility ──
+  // draft 和 confirmed 均允许；不要求先 Adopt；基于当前展示版本。
   const refineDisabled = isDiscarded || !currentVersion;
   const refineDisabledReason = isDiscarded
     ? '已废弃的 Story 不支持优化'
     : !currentVersion
-      ? '无 adopted 版本，请先在版本 Tab 采用一个版本'
+      ? '无可优化版本'
       : undefined;
 
   const handleOpenRefineModal = () => {
