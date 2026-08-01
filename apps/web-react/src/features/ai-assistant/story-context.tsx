@@ -1,13 +1,20 @@
 import { createContext, useContext, useRef, type ReactNode } from 'react';
 import type { UserStoryAssistantApi } from './api/story-interface';
 import { createMockUserStoryAssistantApi } from './api/story-mock';
+import { HttpUserStoryAssistantApi } from './api/story-http';
+import { getApiMode } from './api/http-client';
 
 const StoryApiContext = createContext<UserStoryAssistantApi | null>(null);
 
+function createStoryApi(): UserStoryAssistantApi {
+  if (getApiMode() === 'http') {
+    return new HttpUserStoryAssistantApi();
+  }
+  return createMockUserStoryAssistantApi('empty');
+}
+
 export function StoryApiProvider({ children }: { children: ReactNode }) {
-  const api = useRef<UserStoryAssistantApi>(
-    createMockUserStoryAssistantApi('empty'),
-  ).current;
+  const api = useRef<UserStoryAssistantApi>(createStoryApi()).current;
   return (
     <StoryApiContext.Provider value={api}>
       {children}

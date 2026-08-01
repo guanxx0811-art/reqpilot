@@ -45,7 +45,7 @@ function mapBrainstormHttpError(status: number, detail?: string): SemanticErrorC
   return 'SESSION_NOT_FOUND';
 }
 
-function throwBrainstormError(status: number, detail?: string, _requestId?: string): never {
+function throwBrainstormError(status: number, detail?: string): never {
   const code = mapBrainstormHttpError(status, detail);
   throw new AssistantApiError(code, detail ?? `HTTP ${status}`, undefined);
 }
@@ -53,7 +53,7 @@ function throwBrainstormError(status: number, detail?: string, _requestId?: stri
 /** 统一错误处理：透传 ConnectionError/UnexpectedResponse，仅将 HTTP ApiError 映射为 AssistantApiError */
 function handleBrainstormError(e: unknown): never {
   if (e instanceof ConnectionError || e instanceof UnexpectedResponse) throw e;
-  if (e instanceof ApiError) throwBrainstormError(e.httpStatus, e.detail, e.requestId);
+  if (e instanceof ApiError) throwBrainstormError(e.httpStatus, e.detail);
   throw e;
 }
 

@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { HttpUserStoryAssistantApi } from '@/features/ai-assistant/api/story-http';
-import { StoryApiError } from '@/features/ai-assistant/api/story-errors';
 import { ConnectionError, UnexpectedResponse } from '@/api/client';
 
 function mockFetch(status: number, body: unknown, headers?: Record<string, string>) {

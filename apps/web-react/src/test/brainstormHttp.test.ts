@@ -3,8 +3,6 @@ import { HttpBrainstormAssistantApi } from '@/features/ai-assistant/api/http';
 import { AssistantApiError } from '@/features/ai-assistant/api/errors';
 import { ConnectionError, UnexpectedResponse } from '@/api/client';
 
-const API_BASE = '/api';
-
 function mockFetch(status: number, body: unknown, headers?: Record<string, string>) {
   const init: ResponseInit = {
     status,
