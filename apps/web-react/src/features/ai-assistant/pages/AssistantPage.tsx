@@ -325,7 +325,7 @@ export function AssistantPage() {
 
           {/* ── User Stories mode (any active session) ── */}
           {hasSession && assistantMode === 'stories' && (
-            <StoryWorkspace sessionId={selectedSessionId!} />
+            <StoryWorkspace sessionId={selectedSessionId!} onReturnToChat={() => setAssistantMode('chat')} />
           )}
         </div>
 

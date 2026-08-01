@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Spin, Button, Empty, message } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useStories, useReadiness, useGenerateStories } from '../story-hooks';
@@ -9,9 +9,10 @@ import styles from './StoryWorkspace.module.css';
 
 interface StoryWorkspaceProps {
   sessionId: string;
+  onReturnToChat?: () => void;
 }
 
-export function StoryWorkspace({ sessionId }: StoryWorkspaceProps) {
+export function StoryWorkspace({ sessionId, onReturnToChat }: StoryWorkspaceProps) {
   const [selectedStoryId, setSelectedStoryId] = useState<string | undefined>(undefined);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const { data: stories, isLoading, isError, refetch } = useStories(sessionId);
@@ -35,6 +36,13 @@ export function StoryWorkspace({ sessionId }: StoryWorkspaceProps) {
       doGenerate(false);
     }
   };
+
+  // Auto-select first story when stories load and none selected
+  useEffect(() => {
+    if (stories && stories.length > 0 && !selectedStoryId) {
+      setSelectedStoryId(stories[0].id);
+    }
+  }, [stories, selectedStoryId]);
 
   if (isLoading) {
     return (
@@ -92,7 +100,7 @@ export function StoryWorkspace({ sessionId }: StoryWorkspaceProps) {
               </Button>
             )}
             {isInsufficient && (
-              <Button onClick={() => {}}>返回对话继续补充</Button>
+              <Button onClick={() => onReturnToChat?.()}>返回对话继续补充</Button>
             )}
           </div>
         </div>
