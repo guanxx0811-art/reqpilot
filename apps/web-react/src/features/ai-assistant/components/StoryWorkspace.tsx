@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Spin, Button, Empty } from 'antd';
+import { Spin, Button, Empty, message } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
 import { useStories, useReadiness, useGenerateStories } from '../story-hooks';
 import { StoryListPanel } from './StoryListPanel';
 import { StoryDetailPanel } from './StoryDetailPanel';
+import { GenerationConfirmModal } from './GenerationConfirmModal';
 import styles from './StoryWorkspace.module.css';
 
 interface StoryWorkspaceProps {
@@ -12,9 +13,28 @@ interface StoryWorkspaceProps {
 
 export function StoryWorkspace({ sessionId }: StoryWorkspaceProps) {
   const [selectedStoryId, setSelectedStoryId] = useState<string | undefined>(undefined);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const { data: stories, isLoading, isError, refetch } = useStories(sessionId);
   const { data: readiness } = useReadiness(sessionId);
   const generateMutation = useGenerateStories();
+
+  const doGenerate = (acknowledgePartial: boolean) => {
+    generateMutation.mutate(
+      { sessionId, acknowledgePartial },
+      {
+        onSuccess: () => message.success('User Stories 生成完成'),
+        onError: (e) => message.error(e instanceof Error ? e.message : '生成失败'),
+      },
+    );
+  };
+
+  const handleGenerate = () => {
+    if (readiness?.status === 'partial') {
+      setConfirmOpen(true);
+    } else {
+      doGenerate(false);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -65,12 +85,7 @@ export function StoryWorkspace({ sessionId }: StoryWorkspaceProps) {
               <Button
                 type="primary"
                 icon={<PlusOutlined />}
-                onClick={() =>
-                  generateMutation.mutate(
-                    { sessionId, acknowledgePartial: isPartial },
-                    { onSuccess: () => {} },
-                  )
-                }
+                onClick={handleGenerate}
                 loading={generateMutation.isPending}
               >
                 生成 User Stories
@@ -87,7 +102,8 @@ export function StoryWorkspace({ sessionId }: StoryWorkspaceProps) {
 
   // ── Stories exist ──
   return (
-    <div className={styles.workspace}>
+    <>
+      <div className={styles.workspace}>
       <div className={styles.listPanel}>
         <StoryListPanel
           stories={stories}
@@ -105,5 +121,16 @@ export function StoryWorkspace({ sessionId }: StoryWorkspaceProps) {
         )}
       </div>
     </div>
+    <GenerationConfirmModal
+      open={confirmOpen}
+      sessionId={sessionId}
+      onConfirm={() => {
+        setConfirmOpen(false);
+        doGenerate(true);
+      }}
+      onCancel={() => setConfirmOpen(false)}
+      isGenerating={generateMutation.isPending}
+    />
+  </>
   );
 }

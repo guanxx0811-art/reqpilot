@@ -1,7 +1,19 @@
 import { useState } from 'react';
-import { Tag, Tabs, Spin, Button, Empty, Space } from 'antd';
-import { CheckOutlined, DeleteOutlined, WarningOutlined, EditOutlined } from '@ant-design/icons';
-import { useStory, useStoryVersions, useConfirmStory, useDiscardStory, useAdoptStoryVersion } from '../story-hooks';
+import { Tag, Tabs, Spin, Button, Empty, Space, Modal, message } from 'antd';
+import {
+  CheckOutlined,
+  DeleteOutlined,
+  WarningOutlined,
+  EditOutlined,
+  ExclamationCircleOutlined,
+} from '@ant-design/icons';
+import {
+  useStory,
+  useStoryVersions,
+  useConfirmStory,
+  useDiscardStory,
+  useAdoptStoryVersion,
+} from '../story-hooks';
 import { STORY_LABELS } from '../story-labels';
 import { StoryApiError } from '../api/story-errors';
 import { StorySourceRefs } from './StorySourceRefs';
@@ -47,38 +59,71 @@ export function StoryDetailPanel({ storyId }: StoryDetailPanelProps) {
 
   const handleConfirm = async () => {
     try {
-      await confirmMutation.mutateAsync({ storyId, expectedRowVersion: story.rowVersion });
+      await confirmMutation.mutateAsync({
+        storyId,
+        expectedRowVersion: story.rowVersion,
+      });
       setConflictMsg(null);
+      message.success('Story 已确认');
     } catch (e) {
       if (e instanceof StoryApiError && e.code === 'STORY_ROW_VERSION_CONFLICT') {
         setConflictMsg(e.message);
+      } else {
+        message.error(e instanceof Error ? e.message : '确认失败');
       }
     }
   };
 
   const handleDiscard = () => {
-    discardMutation.mutate(
-      { storyId, expectedRowVersion: story.rowVersion },
-      {
-        onError: (e) => {
+    Modal.confirm({
+      title: '废弃 Story',
+      icon: <ExclamationCircleOutlined />,
+      content: '废弃后该 Story 将变为只读，确定继续吗？',
+      okText: '废弃',
+      okType: 'danger',
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await discardMutation.mutateAsync({
+            storyId,
+            expectedRowVersion: story.rowVersion,
+          });
+          message.success('Story 已废弃');
+          setConflictMsg(null);
+        } catch (e) {
           if (e instanceof StoryApiError && e.code === 'STORY_ROW_VERSION_CONFLICT') {
             setConflictMsg(e.message);
+          } else {
+            message.error(e instanceof Error ? e.message : '废弃失败');
           }
-        },
+        }
       },
-    );
+    });
   };
 
   const handleAdopt = async (versionId: string) => {
     try {
-      await adoptMutation.mutateAsync({ storyId, versionId, expectedRowVersion: story.rowVersion });
+      await adoptMutation.mutateAsync({
+        storyId,
+        versionId,
+        expectedRowVersion: story.rowVersion,
+      });
       setConflictMsg(null);
+      message.success(`已采用版本 v${versions?.find((v) => v.id === versionId)?.versionNumber}`);
     } catch (e) {
       if (e instanceof StoryApiError) {
-        if (e.code === 'STORY_ROW_VERSION_CONFLICT') setConflictMsg(e.message);
-        // ALREADY_ADOPTED — silently ignore
+        if (e.code === 'STORY_ROW_VERSION_CONFLICT') {
+          setConflictMsg(e.message);
+        } else if (e.code !== 'ALREADY_ADOPTED') {
+          message.error(e.message);
+        }
       }
     }
+  };
+
+  const priorityLabel = (p: string | null) => {
+    const map: Record<string, string> = { critical: '严重', high: '高', medium: '中', low: '低' };
+    return p ? map[p] ?? p : null;
   };
 
   const tabItems = [
@@ -88,56 +133,124 @@ export function StoryDetailPanel({ storyId }: StoryDetailPanelProps) {
       children: (
         <div style={{ padding: 16 }}>
           {conflictMsg && <AssistantStatusBanner type="conflict" message={conflictMsg} />}
-          <div style={{ marginBottom: 12 }}>
-            <Tag color={isDiscarded ? 'default' : isConfirmed ? 'green' : 'purple'}>
-              {STORY_LABELS.storyStatus[story.status]}
-            </Tag>
-            {story.adoptedVersionNumber && (
-              <Tag>采用版本 v{story.adoptedVersionNumber}</Tag>
-            )}
-            {story.containsAssumptions && (
-              <Tag color="orange" icon={<WarningOutlined />}>包含假设</Tag>
-            )}
+
+          {/* Header info */}
+          <div style={{ marginBottom: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <Tag color={isDiscarded ? 'default' : isConfirmed ? 'green' : 'purple'}>
+                {STORY_LABELS.storyStatus[story.status]}
+              </Tag>
+              {story.adoptedVersionNumber && (
+                <Tag>当前采用版本 v{story.adoptedVersionNumber}</Tag>
+              )}
+              {currentVersion?.priority && (
+                <Tag color="blue">{priorityLabel(currentVersion.priority)}</Tag>
+              )}
+              {story.containsAssumptions && (
+                <Tag color="orange" icon={<WarningOutlined />}>包含假设</Tag>
+              )}
+            </div>
+            <h3 style={{ margin: '0 0 4px', fontSize: 18 }}>{story.title}</h3>
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--rp-secondary)' }}>
+              采用版本决定当前 Story 内容；确认 Story 表示内容已准备进入后续流程。
+            </p>
           </div>
-          <h3 style={{ margin: '0 0 16px', fontSize: 18 }}>{story.title}</h3>
-          {currentVersion && (
-            <>
-              {currentVersion.userRole && <Field label="用户角色" value={currentVersion.userRole} />}
-              {currentVersion.goal && <Field label="目标" value={currentVersion.goal} />}
-              {currentVersion.businessValue && <Field label="业务价值" value={currentVersion.businessValue} />}
-              {currentVersion.description && <Field label="描述" value={currentVersion.description} />}
-              {currentVersion.priority && <Field label="优先级" value={currentVersion.priority} />}
-              {currentVersion.acceptanceCriteria.length > 0 && (
-                <ListField label="验收标准" items={currentVersion.acceptanceCriteria} />
+
+          {/* Story statement */}
+          {currentVersion && (currentVersion.userRole || currentVersion.goal || currentVersion.businessValue) && (
+            <Section title="Story Statement">
+              {currentVersion.userRole && (
+                <div style={{ marginBottom: 4 }}>
+                  <strong>作为</strong> {currentVersion.userRole}
+                </div>
               )}
-              {currentVersion.businessRules.length > 0 && (
-                <ListField label="业务规则" items={currentVersion.businessRules} />
+              {currentVersion.goal && (
+                <div style={{ marginBottom: 4 }}>
+                  <strong>我希望</strong> {currentVersion.goal}
+                </div>
               )}
-              {currentVersion.assumptions.length > 0 && (
-                <ListField label="假设" items={currentVersion.assumptions} warning />
+              {currentVersion.businessValue && (
+                <div style={{ marginBottom: 4 }}>
+                  <strong>以便</strong> {currentVersion.businessValue}
+                </div>
               )}
-              {currentVersion.dependencies.length > 0 && (
-                <ListField label="依赖" items={currentVersion.dependencies} />
-              )}
-              {currentVersion.risks.length > 0 && (
-                <ListField label="风险" items={currentVersion.risks} />
-              )}
-            </>
+            </Section>
           )}
+
+          {currentVersion?.description && <Section title="描述" body={currentVersion.description} />}
+
+          {currentVersion && currentVersion.acceptanceCriteria.length > 0 && (
+            <Section title={`验收标准（${currentVersion.acceptanceCriteria.length}）`}>
+              <ol style={{ margin: 0, paddingLeft: 20, fontSize: 13 }}>
+                {currentVersion.acceptanceCriteria.map((item, i) => (
+                  <li key={i} style={{ marginBottom: 2 }}>{item}</li>
+                ))}
+              </ol>
+            </Section>
+          )}
+
+          {currentVersion && currentVersion.businessRules.length > 0 && (
+            <Section title={`业务规则（${currentVersion.businessRules.length}）`}>
+              <ul style={{ margin: 0, paddingLeft: 20, fontSize: 13 }}>
+                {currentVersion.businessRules.map((item, i) => (
+                  <li key={i} style={{ marginBottom: 2 }}>{item}</li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
+          {currentVersion && currentVersion.assumptions.length > 0 && (
+            <Section title={`假设（${currentVersion.assumptions.length}）`} warning>
+              <ul style={{ margin: 0, paddingLeft: 20, fontSize: 13 }}>
+                {currentVersion.assumptions.map((item, i) => (
+                  <li key={i} style={{ marginBottom: 2 }}>{item}</li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
+          {currentVersion && currentVersion.dependencies.length > 0 && (
+            <Section title={`依赖（${currentVersion.dependencies.length}）`}>
+              <ul style={{ margin: 0, paddingLeft: 20, fontSize: 13 }}>
+                {currentVersion.dependencies.map((item, i) => (
+                  <li key={i} style={{ marginBottom: 2 }}>{item}</li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
+          {currentVersion && currentVersion.risks.length > 0 && (
+            <Section title={`风险（${currentVersion.risks.length}）`}>
+              <ul style={{ margin: 0, paddingLeft: 20, fontSize: 13 }}>
+                {currentVersion.risks.map((item, i) => (
+                  <li key={i} style={{ marginBottom: 2 }}>{item}</li>
+                ))}
+              </ul>
+            </Section>
+          )}
+
+          {/* Actions */}
           {!isDiscarded && (
-            <Space style={{ marginTop: 16 }} wrap>
-              <Button icon={<EditOutlined />} onClick={() => setEditOpen(true)}>
-                编辑并创建新版本
-              </Button>
-              {!isConfirmed && hasAdopted && (
-                <Button icon={<CheckOutlined />} onClick={handleConfirm} loading={confirmMutation.isPending}>
-                  确认 Story
+            <div style={{ marginTop: 16, padding: '12px 0', borderTop: '1px solid var(--rp-normal-border)' }}>
+              <Space wrap>
+                <Button icon={<EditOutlined />} onClick={() => setEditOpen(true)}>
+                  编辑并创建新版本
                 </Button>
-              )}
-              <Button danger icon={<DeleteOutlined />} onClick={handleDiscard} loading={discardMutation.isPending}>
-                废弃 Story
-              </Button>
-            </Space>
+                {!isConfirmed && hasAdopted && (
+                  <Button
+                    type="primary"
+                    icon={<CheckOutlined />}
+                    onClick={handleConfirm}
+                    loading={confirmMutation.isPending}
+                  >
+                    确认 Story
+                  </Button>
+                )}
+                <Button danger icon={<DeleteOutlined />} onClick={handleDiscard} loading={discardMutation.isPending}>
+                  废弃 Story
+                </Button>
+              </Space>
+            </div>
           )}
         </div>
       ),
@@ -199,29 +312,44 @@ export function StoryDetailPanel({ storyId }: StoryDetailPanelProps) {
   );
 }
 
-function Field({ label, value }: { label: string; value: string }) {
+function Section({
+  title,
+  body,
+  children,
+  warning,
+}: {
+  title: string;
+  body?: string;
+  children?: React.ReactNode;
+  warning?: boolean;
+}) {
   return (
-    <div style={{ marginBottom: 8 }}>
-      <div style={{ fontSize: 12, color: 'var(--rp-secondary)', marginBottom: 2 }}>{label}</div>
-      <div style={{ fontSize: 13, color: 'var(--rp-text, #333)', whiteSpace: 'pre-wrap' }}>{value}</div>
-    </div>
-  );
-}
-
-function ListField({ label, items, warning }: { label: string; items: string[]; warning?: boolean }) {
-  return (
-    <div style={{ marginBottom: 8 }}>
-      <div style={{ fontSize: 12, color: 'var(--rp-secondary)', marginBottom: 4 }}>
-        {warning && <WarningOutlined style={{ color: '#faad14', marginRight: 4 }} />}
-        {label} ({items.length})
+    <div
+      style={{
+        padding: '10px 12px',
+        marginBottom: 8,
+        border: `1px solid ${warning ? '#ffe58f' : 'var(--rp-normal-border)'}`,
+        borderRadius: 6,
+        background: warning ? '#fffbe6' : 'var(--rp-white)',
+      }}
+    >
+      <div
+        style={{
+          fontSize: 12,
+          fontWeight: 600,
+          color: warning ? '#ad6800' : 'var(--rp-secondary)',
+          marginBottom: body || children ? 6 : 0,
+        }}
+      >
+        {warning && <WarningOutlined style={{ marginRight: 4 }} />}
+        {title}
       </div>
-      <ul style={{ margin: 0, paddingLeft: 20, fontSize: 13, color: 'var(--rp-text, #333)' }}>
-        {items.map((item, i) => (
-          <li key={i} style={{ marginBottom: 2 }}>
-            {item}
-          </li>
-        ))}
-      </ul>
+      {body && (
+        <div style={{ fontSize: 13, color: 'var(--rp-text, #333)', whiteSpace: 'pre-wrap' }}>
+          {body}
+        </div>
+      )}
+      {children}
     </div>
   );
 }

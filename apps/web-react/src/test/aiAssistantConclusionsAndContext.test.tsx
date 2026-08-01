@@ -13,7 +13,7 @@ describe('Conclusions and Context', () => {
     expect(screen.queryByText('结构化结论')).toBeNull();
   });
 
-  it('no analysis panel with empty session', async () => {
+  it('analysis panel visible with empty session (stable layout)', async () => {
     const user = userEvent.setup();
     render(<AssistantPage />, { wrapper: createTestWrapper() });
     await waitFor(() => {
@@ -27,8 +27,14 @@ describe('Conclusions and Context', () => {
     await waitFor(() => {
       expect(screen.getByText('开始需求分析对话')).toBeDefined();
     });
-    // State B: no analysis panel
-    expect(screen.queryByText('结构化结论')).toBeNull();
+    // With active session in chat mode, analysis panel should be visible (empty state inside)
+    await waitFor(
+      () => {
+        const matches = screen.getAllByText('结构化结论');
+        expect(matches.length).toBeGreaterThanOrEqual(1);
+      },
+      { timeout: 3000 },
+    );
   });
 
   it('analysis panel appears after first message', async () => {

@@ -154,3 +154,29 @@
     display: none;
   }
 }
+
+/* ── Segmented mode switch ── */
+
+.modeSwitch {
+  transition: opacity 200ms ease;
+}
+
+.modeSwitch :global(.ant-segmented-item-selected) {
+  background: var(--rp-purple, #7f56d9) !important;
+  color: #fff !important;
+}
+
+.modeSwitch :global(.ant-segmented-item) {
+  transition: background 200ms ease, color 200ms ease;
+}
+
+/* ── Workspace transition ── */
+
+.workspaceFade {
+  animation: fadeIn 200ms ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

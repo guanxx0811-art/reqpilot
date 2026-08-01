@@ -48,11 +48,18 @@ describe('AssistantPage routing and shell', () => {
       expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
     });
     await user.click(screen.getByRole('button', { name: /新建会话/ }));
-    // State B: welcome title changes, but no analysis panel
+    // State B: welcome title changes, analysis panel visible (stable layout)
     await waitFor(() => {
       expect(screen.getByText('开始需求分析对话')).toBeDefined();
     });
-    expect(screen.queryByText('结构化结论')).toBeNull();
+    // Analysis panel should be visible with tab labels
+    await waitFor(
+      () => {
+        const matches = screen.getAllByText('结构化结论');
+        expect(matches.length).toBeGreaterThanOrEqual(1);
+      },
+      { timeout: 3000 },
+    );
   });
 
   it('removes send icon button from composer', async () => {

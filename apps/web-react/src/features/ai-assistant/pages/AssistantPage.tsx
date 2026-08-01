@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Result, Button, Tabs, Drawer, Segmented, Tooltip, message } from 'antd';
+import { Result, Button, Tabs, Drawer, Segmented, message } from 'antd';
 import { MenuOutlined, MessageOutlined } from '@ant-design/icons';
 import { useSessions, useMessages, useSendTurn } from '../hooks';
 import { useEnsureSession } from '../hooks';
@@ -217,7 +217,7 @@ export function AssistantPage() {
       {/* ── Main content row ── */}
       <div className={styles.main}>
         {/* Conversation column (full width when no analysis) */}
-        <div className={hasMessages ? styles.conversation : styles.conversationFull}>
+        <div className={hasSession && assistantMode === 'chat' ? styles.conversation : styles.conversationFull}>
           {/* Header */}
           <div className={styles.headerBar}>
             <div className={styles.headerLeft}>
@@ -240,7 +240,7 @@ export function AssistantPage() {
               </div>
             </div>
             {hasSession && (
-              <Tooltip title={hasMessages ? undefined : '发送第一条消息后可用'}>
+              <div className={styles.modeSwitch}>
                 <Segmented
                   options={[
                     { label: '对话', value: 'chat' },
@@ -250,7 +250,7 @@ export function AssistantPage() {
                   onChange={(v) => setAssistantMode(v as 'chat' | 'stories')}
                   aria-label="工作模式"
                 />
-              </Tooltip>
+              </div>
             )}
           </div>
 
@@ -274,19 +274,19 @@ export function AssistantPage() {
               true,
             )}
 
-          {/* State C: session with messages */}
+          {/* State C: Chat mode with messages — full conversation */}
           {hasSession && hasMessages && assistantMode === 'chat' && (
             <ConversationPanel sessionId={selectedSessionId!} />
           )}
 
-          {/* ── User Stories mode ── */}
-          {hasSession && hasMessages && assistantMode === 'stories' && (
+          {/* ── User Stories mode (available with any active session) ── */}
+          {hasSession && assistantMode === 'stories' && (
             <StoryWorkspace sessionId={selectedSessionId!} />
           )}
         </div>
 
-        {/* Analysis panel — only in chat mode with messages */}
-        {hasSession && hasMessages && assistantMode === 'chat' && (
+        {/* Analysis panel — in chat mode with active session (show empty state when no messages yet) */}
+        {hasSession && assistantMode === 'chat' && (
           <div className={styles.analysis}>
             <div
               style={{
