@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Result, Button, Tabs, Drawer, Segmented, message } from 'antd';
 import { MenuOutlined, MessageOutlined } from '@ant-design/icons';
-import { useSessions, useMessages, useSendTurn } from '../hooks';
+import { useSessions, useMessages, useSendTurn, useCreateTemporarySession } from '../hooks';
 import { useEnsureSession } from '../hooks';
 import { useGenerateStories } from '../story-hooks';
 import { LoadingState } from '@/components/LoadingState';
@@ -31,6 +31,7 @@ export function AssistantPage() {
   );
 
   const generateMutation = useGenerateStories();
+  const createTempSession = useCreateTemporarySession();
 
   // ── Messages for the active session (disabled when no session) ──
   const { data: messages } = useMessages(selectedSessionId);
@@ -239,23 +240,21 @@ export function AssistantPage() {
                 </div>
               </div>
             </div>
-            {hasSession && (
-              <div className={styles.modeSwitch}>
-                <Segmented
-                  options={[
-                    { label: '对话', value: 'chat' },
-                    { label: 'User Stories', value: 'stories' },
-                  ]}
-                  value={assistantMode}
-                  onChange={(v) => setAssistantMode(v as 'chat' | 'stories')}
-                  aria-label="工作模式"
-                />
-              </div>
-            )}
+            <div className={styles.modeSwitch}>
+              <Segmented
+                options={[
+                  { label: '对话', value: 'chat' },
+                  { label: 'User Stories', value: 'stories' },
+                ]}
+                value={assistantMode}
+                onChange={(v) => setAssistantMode(v as 'chat' | 'stories')}
+                aria-label="工作模式"
+              />
+            </div>
           </div>
 
-          {/* State A: no session selected */}
-          {!hasSession &&
+          {/* State A: no session — chat */}
+          {!hasSession && assistantMode === 'chat' &&
             renderWelcome(
               '开始梳理你的需求',
               '描述业务背景、目标或当前问题，AI 会通过对话帮助你澄清需求并整理结构化结论',
@@ -264,8 +263,39 @@ export function AssistantPage() {
               false,
             )}
 
-          {/* State B: session selected, no messages yet */}
-          {hasSession && !hasMessages &&
+          {/* State A-stories: no session — stories (show guidance) */}
+          {!hasSession && assistantMode === 'stories' && (
+            <div className={styles.welcome}>
+              <div className={styles.welcomeContent}>
+                <h1 className={styles.welcomeTitle}>请先创建或选择一个会话</h1>
+                <p className={styles.welcomeDesc}>
+                  User Stories 需要基于具体需求会话生成。
+                </p>
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
+                  <Button onClick={() => setDrawerOpen(true)}>
+                    选择已有会话
+                  </Button>
+                  <Button
+                    type="primary"
+                    onClick={async () => {
+                      try {
+                        const s = await createTempSession.mutateAsync();
+                        setSelectedSessionId(s.id);
+                      } catch {
+                        // error handled by mutation
+                      }
+                    }}
+                    loading={createTempSession.isPending}
+                  >
+                    新建会话
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* State B: session selected, no messages — chat */}
+          {hasSession && !hasMessages && assistantMode === 'chat' &&
             renderWelcome(
               '开始需求分析对话',
               '描述你的需求，AI 会通过追问帮助你补充目标、范围、规则与验收标准',
@@ -279,7 +309,7 @@ export function AssistantPage() {
             <ConversationPanel sessionId={selectedSessionId!} />
           )}
 
-          {/* ── User Stories mode (available with any active session) ── */}
+          {/* ── User Stories mode (any active session) ── */}
           {hasSession && assistantMode === 'stories' && (
             <StoryWorkspace sessionId={selectedSessionId!} />
           )}
