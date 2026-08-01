@@ -74,6 +74,14 @@ class FakeUserStoryVersionRepository:
     def create_batch(self, entities: list[UserStorySourceRef]) -> None:
         pass
 
+    def get_by_story_and_number(
+        self, story_id: UUID, version_number: int
+    ) -> UserStoryVersion | None:
+        for v in self.versions.values():
+            if v.story_id == story_id and v.version_number == version_number:
+                return v
+        return None
+
 
 class FakeConclusionItemRepository:
     def list_by_session(self, session_id: UUID) -> list:
@@ -511,3 +519,70 @@ class TestStoryDiscarded:
                 request_id=uuid4(),
                 generation_intent_id=uuid4(),
             )
+
+    # ── compare_versions ──
+
+    def test_compare_versions_different_title_description(self):
+        story_id = uuid4()
+        v1 = _make_version(
+            story_id, version_number=1,
+            title="Fake Story",
+            description="测试描述",
+            user_role="用户",
+            goal="目标",
+            business_value="价值",
+        )
+        v2 = _make_version(
+            story_id, version_number=2,
+            title="Fake Refined",
+            description="调整后描述",
+            user_role="用户",
+            goal="目标",
+            business_value="价值",
+        )
+        uow = FakeUoW()
+        uow.user_stories.stories[story_id] = FakeUserStory(
+            id=story_id, session_id=uuid4()
+        )
+        uow.user_story_versions.versions[v1.id] = v1
+        uow.user_story_versions.versions[v2.id] = v2
+        svc = _make_service(uow)
+
+        diffs = svc.compare_versions(story_id, 1, 2)
+        assert len(diffs) >= 2  # title + description changed
+
+    def test_compare_versions_same_content(self):
+        story_id = uuid4()
+        v = _make_version(story_id, version_number=1, title="Same", description="Same")
+        v2 = _make_version(story_id, version_number=2, title="Same", description="Same")
+        uow = FakeUoW()
+        uow.user_stories.stories[story_id] = FakeUserStory(
+            id=story_id, session_id=uuid4()
+        )
+        uow.user_story_versions.versions[v.id] = v
+        uow.user_story_versions.versions[v2.id] = v2
+        svc = _make_service(uow)
+
+        diffs = svc.compare_versions(story_id, 1, 2)
+        # Same data → all 10 fields are "unchanged"
+        assert len(diffs) == 10
+
+    def test_compare_versions_cross_story_blocked(self):
+        story_a = uuid4()
+        story_b = uuid4()
+        v1 = _make_version(story_a, version_number=1, title="A")
+        v2 = _make_version(story_b, version_number=1, title="B")
+        uow = FakeUoW()
+        uow.user_stories.stories[story_a] = FakeUserStory(
+            id=story_a, session_id=uuid4()
+        )
+        uow.user_stories.stories[story_b] = FakeUserStory(
+            id=story_b, session_id=uuid4()
+        )
+        uow.user_story_versions.versions[v1.id] = v1
+        uow.user_story_versions.versions[v2.id] = v2
+        svc = _make_service(uow)
+
+        # v2 belongs to story_b, not found under story_a → empty
+        diffs = svc.compare_versions(story_a, 1, 2)
+        assert diffs == []

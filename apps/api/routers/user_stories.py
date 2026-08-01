@@ -376,6 +376,34 @@ def list_versions(
 
 
 @router.get(
+    "/sessions/{session_id}/stories/{story_id}/versions/compare",
+    response_model=list[FieldDiffRead],
+)
+def compare_versions(
+    session_id: UUID,
+    story_id: UUID,
+    version_a: Annotated[int, Query()],
+    version_b: Annotated[int, Query()],
+    svc: Annotated[StoryRefinementService, Depends(get_story_refinement_service)],
+) -> list[FieldDiffRead]:
+    try:
+        diffs = svc.compare_versions(story_id, version_a, version_b)
+    except StoryNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    return [
+        FieldDiffRead(
+            field_name=str(d["field_name"]),
+            old_value=d.get("old_value"),
+            new_value=d.get("new_value"),
+            change_type=str(d["change_type"]),
+            left_is_adopted=bool(d["left_is_adopted"]),
+            right_is_adopted=bool(d["right_is_adopted"]),
+        )
+        for d in diffs
+    ]
+
+
+@router.get(
     "/sessions/{session_id}/stories/{story_id}/versions/{version_id}",
     response_model=StoryVersionRead,
 )
@@ -419,34 +447,6 @@ def adopt_version(
     except StoryVersionRowConflictError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
     return _story_to_read(story)
-
-
-@router.get(
-    "/sessions/{session_id}/stories/{story_id}/versions/compare",
-    response_model=list[FieldDiffRead],
-)
-def compare_versions(
-    session_id: UUID,
-    story_id: UUID,
-    version_a: Annotated[int, Query()],
-    version_b: Annotated[int, Query()],
-    svc: Annotated[StoryRefinementService, Depends(get_story_refinement_service)],
-) -> list[FieldDiffRead]:
-    try:
-        diffs = svc.compare_versions(story_id, version_a, version_b)
-    except StoryNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e)) from e
-    return [
-        FieldDiffRead(
-            field_name=str(d["field_name"]),
-            old_value=d.get("old_value"),
-            new_value=d.get("new_value"),
-            change_type=str(d["change_type"]),
-            left_is_adopted=bool(d["left_is_adopted"]),
-            right_is_adopted=bool(d["right_is_adopted"]),
-        )
-        for d in diffs
-    ]
 
 
 @router.patch(
