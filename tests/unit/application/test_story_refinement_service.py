@@ -22,6 +22,7 @@ from reqpilot.domain.brainstorm.story_entity import (
 from reqpilot.domain.enums import StoryChangeSource
 from reqpilot.domain.errors import (
     StoryDiscardedError,
+    StoryNotFoundError,
     StoryVersionNotFoundError,
 )
 
@@ -88,12 +89,27 @@ class FakeConclusionItemRepository:
         return []
 
 
+@dataclass
+class FakeBrainstormSession:
+    id: UUID
+    project_id: UUID | None = None
+
+
+class FakeBrainstormSessionRepository:
+    def get_by_id_any(self, session_id: UUID) -> FakeBrainstormSession | None:
+        return self._sessions.get(session_id)
+
+    def __init__(self) -> None:
+        self._sessions: dict[UUID, FakeBrainstormSession] = {}
+
+
 class FakeUoW:
     def __init__(self) -> None:
         self.user_stories = FakeUserStoryRepository()
         self.user_story_versions = FakeUserStoryVersionRepository()
         self.conclusion_items = FakeConclusionItemRepository()
         self.user_story_source_refs = FakeUserStoryVersionRepository()
+        self.brainstorm_sessions = FakeBrainstormSessionRepository()
         self.committed = False
 
     def commit(self) -> None:
@@ -586,3 +602,37 @@ class TestStoryDiscarded:
         # v2 belongs to story_b, not found under story_a → empty
         diffs = svc.compare_versions(story_a, 1, 2)
         assert diffs == []
+
+    # ── F3-001: manual_create project_id ──
+
+    def test_manual_create_inherits_project_id_from_session(self):
+        session_id = uuid4()
+        project_id = uuid4()
+        uow = FakeUoW()
+        uow.brainstorm_sessions._sessions[session_id] = FakeBrainstormSession(
+            id=session_id, project_id=project_id
+        )
+        svc = _make_service(uow)
+
+        story = svc.manual_create(
+            session_id=session_id,
+            title="Manual Story",
+            user_role="用户",
+            goal="目标",
+            business_value="价值",
+            acceptance_criteria=["验收标准"],
+        )
+        assert story.project_id == project_id
+        assert story.session_id == session_id
+
+    def test_manual_create_session_not_found(self):
+        svc = _make_service()
+        with pytest.raises(StoryNotFoundError):
+            svc.manual_create(
+                session_id=uuid4(),
+                title="Test",
+                user_role="用户",
+                goal="目标",
+                business_value="价值",
+                acceptance_criteria=["AC"],
+            )

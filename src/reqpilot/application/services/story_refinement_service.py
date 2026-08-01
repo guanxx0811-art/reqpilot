@@ -189,11 +189,15 @@ class StoryRefinementService:
         adopt_immediately: bool = False,
     ) -> UserStory:
         with self._uow_factory() as uow:
+            session = uow.brainstorm_sessions.get_by_id_any(session_id)
+            if session is None:
+                raise StoryNotFoundError(f"BrainstormSession {session_id} 不存在")
             story_number = uow.user_stories.get_next_story_number(session_id)
             story = UserStory(
                 session_id=session_id,
                 origin_batch_id=None,
                 story_number=story_number,
+                project_id=session.project_id,
             )
             created_story = uow.user_stories.create(story)
 
