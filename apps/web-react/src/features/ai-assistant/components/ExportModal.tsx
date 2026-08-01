@@ -6,6 +6,7 @@ import type { ExportFormat, ExportScope } from '../api/export-interface';
 import { getApiMode } from '../api/http-client';
 import { HttpUserStoryExportApi, ExportHttpError } from '../api/export-http';
 import { createMockUserStoryExportApi } from '../api/export-mock';
+import { isStoryExportable, hasAdoptedStories } from '../api/export-eligibility';
 import type { UserStoryExportApi } from '../api/export-interface';
 import styles from './ExportModal.module.css';
 
@@ -23,20 +24,6 @@ interface ExportModalProps {
   sessionId: string;
   selectedStory: UserStorySummaryView | undefined;
   stories: UserStorySummaryView[];
-}
-
-function isStoryExportable(story: UserStorySummaryView | undefined): {
-  exportable: boolean;
-  reason?: string;
-} {
-  if (!story) return { exportable: false, reason: '未选中 Story' };
-  if (story.status === 'discarded') return { exportable: false, reason: '当前 Story 已废弃，无法导出' };
-  if (story.adoptedVersionNumber === null) return { exportable: false, reason: '当前 Story 尚未采用版本，请先采用一个版本' };
-  return { exportable: true };
-}
-
-function hasAdoptedStories(stories: UserStorySummaryView[]): boolean {
-  return stories.some((s) => s.status !== 'discarded' && s.adoptedVersionNumber !== null);
 }
 
 function createExportApi(): UserStoryExportApi {

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { HttpUserStoryExportApi, ExportHttpError, ExportNetworkError } from '@/features/ai-assistant/api/export-http';
 import { createMockUserStoryExportApi } from '@/features/ai-assistant/api/export-mock';
-import { isStoryExportable, hasAdoptedStories } from '@/features/ai-assistant/components/ExportModal';
+import { isStoryExportable, hasAdoptedStories } from '@/features/ai-assistant/api/export-eligibility';
 import type { UserStorySummaryView } from '@/features/ai-assistant/story-schemas';
 
 // ── Helpers ──
