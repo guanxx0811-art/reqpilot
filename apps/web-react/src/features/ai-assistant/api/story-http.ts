@@ -168,18 +168,78 @@ function mapVersion(raw: Record<string, unknown>): UserStoryVersionView {
   };
 }
 
-function mapFieldDiff(raw: Record<string, unknown>): UserStoryFieldDiffView {
-  const d = mapKeysToCamel<Record<string, unknown>>(raw);
-  const leftVal = d.leftValue ?? d.oldValue;
-  const rightVal = d.rightValue ?? d.newValue;
-  return {
-    fieldName: String(d.fieldName ?? ''),
-    leftValue: leftVal != null ? String(leftVal) : null,
-    rightValue: rightVal != null ? String(rightVal) : null,
-    changeType: String(d.changeType ?? 'changed') as UserStoryFieldDiffView['changeType'],
-    leftIsAdopted: d.leftIsAdopted === true,
-    rightIsAdopted: d.rightIsAdopted === true,
-  };
+// ── Client-side version diff ──
+// 后端 /versions/compare 路由存在注册顺序问题（被 {version_id} 先匹配），
+// 前端改为直接拉取两个版本数据并在客户端比较。
+
+interface DiffFieldDef {
+  key: string;
+  label: string;
+  /** 将字段值序列化为可比较的字符串 */
+  serialize: (v: unknown) => string;
+}
+
+const DIFF_FIELDS: DiffFieldDef[] = [
+  { key: 'title', label: '标题', serialize: (v) => String(v ?? '') },
+  { key: 'userRole', label: '用户角色', serialize: (v) => String(v ?? '') },
+  { key: 'goal', label: '目标', serialize: (v) => String(v ?? '') },
+  { key: 'businessValue', label: '商业价值', serialize: (v) => String(v ?? '') },
+  { key: 'description', label: '描述', serialize: (v) => String(v ?? '') },
+  {
+    key: 'acceptanceCriteria',
+    label: '验收标准',
+    serialize: (v) => (Array.isArray(v) ? v.join('\n') : String(v ?? '')),
+  },
+  {
+    key: 'businessRules',
+    label: '业务规则',
+    serialize: (v) => (Array.isArray(v) ? v.join('\n') : String(v ?? '')),
+  },
+  {
+    key: 'assumptions',
+    label: '假设',
+    serialize: (v) => (Array.isArray(v) ? v.join('\n') : String(v ?? '')),
+  },
+  {
+    key: 'dependencies',
+    label: '依赖',
+    serialize: (v) => (Array.isArray(v) ? v.join('\n') : String(v ?? '')),
+  },
+  {
+    key: 'risks',
+    label: '风险',
+    serialize: (v) => (Array.isArray(v) ? v.join('\n') : String(v ?? '')),
+  },
+  { key: 'priority', label: '优先级', serialize: (v) => String(v ?? '') },
+];
+
+function computeClientDiff(
+  left: Record<string, unknown>,
+  right: Record<string, unknown>,
+): UserStoryFieldDiffView[] {
+  const diffs: UserStoryFieldDiffView[] = [];
+  const leftIsAdopted = left.isAdopted === true;
+  const rightIsAdopted = right.isAdopted === true;
+
+  for (const def of DIFF_FIELDS) {
+    const leftRaw = left[def.key];
+    const rightRaw = right[def.key];
+    const leftStr = def.serialize(leftRaw);
+    const rightStr = def.serialize(rightRaw);
+
+    if (leftStr === rightStr) continue;
+
+    diffs.push({
+      fieldName: def.label,
+      leftValue: leftStr || null,
+      rightValue: rightStr || null,
+      changeType: !leftStr ? 'added' : !rightStr ? 'removed' : 'changed',
+      leftIsAdopted,
+      rightIsAdopted,
+    });
+  }
+
+  return diffs;
 }
 
 // ── Implementation ──
@@ -385,24 +445,19 @@ export class HttpUserStoryAssistantApi implements UserStoryAssistantApi {
   ): Promise<UserStoryFieldDiffView[]> {
     const sessionId = this.activeSessionId();
 
-    const resolveVersionNumber = async (versionId: string): Promise<number> => {
+    const fetchVersion = async (versionId: string): Promise<Record<string, unknown>> => {
       const vPath = `${this.basePath}/sessions/${sessionId}/stories/${storyId}/versions/${versionId}`;
       const vRaw = await apiClient.get<Record<string, unknown>>(vPath);
-      const ver = mapKeysToCamel<Record<string, unknown>>(vRaw);
-      const num = ver.versionNumber;
-      if (typeof num !== 'number') throw new StoryApiError('VERSION_NOT_FOUND', `无法解析版本号: ${versionId}`);
-      return num;
+      return mapKeysToCamel<Record<string, unknown>>(vRaw);
     };
 
     try {
-      const [versionA, versionB] = await Promise.all([
-        resolveVersionNumber(leftVersionId),
-        resolveVersionNumber(rightVersionId),
+      const [left, right] = await Promise.all([
+        fetchVersion(leftVersionId),
+        fetchVersion(rightVersionId),
       ]);
 
-      const path = `${this.basePath}/sessions/${sessionId}/stories/${storyId}/versions/compare?version_a=${versionA}&version_b=${versionB}`;
-      const raw = await apiClient.get<unknown[]>(path);
-      return (raw as Array<Record<string, unknown>>).map(mapFieldDiff);
+      return computeClientDiff(left, right);
     } catch (e) {
       handleStoryError(e);
     }

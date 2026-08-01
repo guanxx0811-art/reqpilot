@@ -329,17 +329,33 @@ describe('HttpUserStoryAssistantApi — Versions', () => {
     expect(version.changeSource).toBe('ai_generated');
   });
 
-  it('compareStoryVersions resolves version numbers', async () => {
+  it('compareStoryVersions performs client-side diff', async () => {
+    // 新实现：直接拉取两个版本对象，在客户端比较字段，不再调用后端 /compare
     const responses = [
-      // Call 0: resolve version number for v-1
-      { status: 200, body: { id: 'v-1', version_number: 1 } },
-      // Call 1: resolve version number for v-2
-      { status: 200, body: { id: 'v-2', version_number: 2 } },
-      // Call 2: compare endpoint
-      { status: 200, body: [{
-        field_name: 'title', old_value: '旧标题', new_value: '新标题',
-        change_type: 'changed', left_is_adopted: true, right_is_adopted: false,
-      }]},
+      // Call 0: fetch v-1
+      { status: 200, body: {
+        id: 'v-1', story_id: 'story-1', version_number: 1,
+        title: '旧标题', user_role: '用户', goal: '目标',
+        business_value: '价值', description: '旧描述',
+        acceptance_criteria: ['AC1'], business_rules: [],
+        assumptions: [], dependencies: [], risks: [],
+        priority: 'high', change_source: 'ai_generated',
+        change_reason: '', source_batch_id: null,
+        source_skill_run_id: null, source_story_ids: null,
+        created_at: '2026-08-01T12:00:00Z', is_adopted: true,
+      }},
+      // Call 1: fetch v-2
+      { status: 200, body: {
+        id: 'v-2', story_id: 'story-1', version_number: 2,
+        title: '新标题', user_role: '用户', goal: '目标',
+        business_value: '价值', description: '新描述',
+        acceptance_criteria: ['AC1', 'AC2'], business_rules: [],
+        assumptions: [], dependencies: [], risks: [],
+        priority: 'high', change_source: 'ai_refinement',
+        change_reason: '', source_batch_id: null,
+        source_skill_run_id: null, source_story_ids: null,
+        created_at: '2026-08-01T13:00:00Z', is_adopted: false,
+      }},
     ];
     let callIndex = 0;
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
@@ -352,11 +368,15 @@ describe('HttpUserStoryAssistantApi — Versions', () => {
     });
 
     const diffs = await api.compareStoryVersions('story-1', 'v-1', 'v-2');
-    expect(diffs).toHaveLength(1);
-    expect(diffs[0].fieldName).toBe('title');
-    expect(diffs[0].leftValue).toBe('旧标题');
-    expect(diffs[0].rightValue).toBe('新标题');
-    expect(diffs[0].changeType).toBe('changed');
+    // title, description, acceptanceCriteria 都有差异
+    expect(diffs.length).toBeGreaterThanOrEqual(2);
+    const titleDiff = diffs.find((d) => d.fieldName === '标题');
+    expect(titleDiff).toBeDefined();
+    expect(titleDiff!.leftValue).toBe('旧标题');
+    expect(titleDiff!.rightValue).toBe('新标题');
+    expect(titleDiff!.changeType).toBe('changed');
+    expect(titleDiff!.leftIsAdopted).toBe(true);
+    expect(titleDiff!.rightIsAdopted).toBe(false);
   });
 
   it('adoptStoryVersion posts with row version', async () => {
