@@ -8,9 +8,10 @@ import styles from './ConversationPanel.module.css';
 
 interface ConversationPanelProps {
   sessionId: string;
+  hideComposer?: boolean;
 }
 
-export function ConversationPanel({ sessionId }: ConversationPanelProps) {
+export function ConversationPanel({ sessionId, hideComposer = false }: ConversationPanelProps) {
   const { data: session } = useSession(sessionId);
   const { data: messages, isLoading, isError, refetch } = useMessages(sessionId);
   const sendTurn = useSendTurn();
@@ -62,14 +63,16 @@ export function ConversationPanel({ sessionId }: ConversationPanelProps) {
             <p>AI 将基于项目上下文分析并生成结构化结论</p>
           </div>
         </div>
-        <div className={styles.composerArea}>
-          <MessageComposer
-            onSend={handleSend}
-            isSending={isSending}
-            disabled={isArchived}
-            disabledReason={isArchived ? '此会话已归档，只读' : undefined}
-          />
-        </div>
+        {!hideComposer && (
+          <div className={styles.composerArea}>
+            <MessageComposer
+              onSend={handleSend}
+              isSending={isSending}
+              disabled={isArchived}
+              disabledReason={isArchived ? '此会话已归档，只读' : undefined}
+            />
+          </div>
+        )}
       </div>
     );
   }
@@ -103,14 +106,16 @@ export function ConversationPanel({ sessionId }: ConversationPanelProps) {
         )}
       </div>
 
-      <div className={styles.composerArea}>
-        <MessageComposer
-          onSend={handleSend}
-          isSending={isSending}
-          disabled={isArchived}
-          disabledReason={isArchived ? '此会话已归档，只读' : undefined}
-        />
-      </div>
+      {!hideComposer && (
+        <div className={styles.composerArea}>
+          <MessageComposer
+            onSend={handleSend}
+            isSending={isSending}
+            disabled={isArchived}
+            disabledReason={isArchived ? '此会话已归档，只读' : undefined}
+          />
+        </div>
+      )}
     </div>
   );
 }

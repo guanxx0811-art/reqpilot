@@ -150,6 +150,15 @@ export function AssistantPage() {
     [selectedSessionId, sendTurn],
   );
 
+  // ── Handle message send in formal conversation (state C) ──
+  const handleChatSend = useCallback(
+    (content: string) => {
+      if (!selectedSessionId) return;
+      sendTurn.mutate({ sessionId: selectedSessionId, content });
+    },
+    [selectedSessionId, sendTurn],
+  );
+
   // ── Validate project_id ──
   const projectIdIsValid =
     !projectId ||
@@ -228,157 +237,209 @@ export function AssistantPage() {
         />
       </Drawer>
 
-      {/* ── Main content row ── */}
-      <div className={styles.main}>
-        {/* Conversation column (full width when no analysis) */}
-        <div className={hasSession && assistantMode === 'chat' ? styles.conversation : styles.conversationFull}>
-          {/* Header */}
-          <div className={styles.headerBar}>
-            <div className={styles.headerLeft}>
-              <button
-                className={styles.headerHistoryBtn}
-                onClick={() => setDrawerOpen(true)}
-                aria-label="会话历史"
-                title="会话历史"
-              >
-                <HistoryOutlined />
-              </button>
-              <div className={styles.headerInfo}>
-                <div className={styles.headerTitle}>AI 需求助手</div>
-                <div className={styles.headerSubtitle}>
-                  {assistantMode === 'chat'
-                    ? '通过对话梳理需求并形成结构化结论'
-                    : 'User Stories 工作区'}
-                </div>
-              </div>
-            </div>
-            <div className={styles.modeSwitch}>
-              <Segmented
-                options={[
-                  { label: '对话', value: 'chat' },
-                  { label: 'User Stories', value: 'stories' },
-                ]}
-                value={assistantMode}
-                onChange={(v) => setAssistantMode(v as 'chat' | 'stories')}
-                aria-label="工作模式"
-              />
+      {/* ── Shared Header ── */}
+      <div className={styles.headerBar}>
+        <div className={styles.headerLeft}>
+          <button
+            className={styles.headerHistoryBtn}
+            onClick={() => setDrawerOpen(true)}
+            aria-label="会话历史"
+            title="会话历史"
+          >
+            <HistoryOutlined />
+          </button>
+          <div className={styles.headerInfo}>
+            <div className={styles.headerTitle}>AI 需求助手</div>
+            <div className={styles.headerSubtitle}>
+              {assistantMode === 'chat'
+                ? '通过对话梳理需求并形成结构化结论'
+                : 'User Stories 工作区'}
             </div>
           </div>
+        </div>
+        <div className={styles.modeSwitch}>
+          <Segmented
+            options={[
+              { label: '对话', value: 'chat' },
+              { label: 'User Stories', value: 'stories' },
+            ]}
+            value={assistantMode}
+            onChange={(v) => setAssistantMode(v as 'chat' | 'stories')}
+            aria-label="工作模式"
+          />
+        </div>
+      </div>
 
-          {/* State A: no session — chat */}
-          {!hasSession && assistantMode === 'chat' &&
-            renderWelcome(
-              '开始梳理你的需求',
-              '描述业务背景、目标或当前问题，AI 会通过对话帮助你澄清需求并整理结构化结论',
-              true,
-              handleWelcomeSend,
-              false,
-            )}
-
-          {/* State A-stories: no session — stories (show guidance) */}
-          {!hasSession && assistantMode === 'stories' && (
-            <div className={styles.welcome}>
-              <div className={styles.welcomeContent}>
-                <h1 className={styles.welcomeTitle}>请选择一个需求会话</h1>
-                <p className={styles.welcomeDesc}>
-                  User Stories 基于需求对话生成。
-                </p>
-                <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
-                  <Button onClick={() => setDrawerOpen(true)}>
-                    选择历史会话
-                  </Button>
-                  <Button
-                    type="primary"
-                    onClick={async () => {
-                      try {
-                        const s = await createTempSession.mutateAsync();
-                        setSelectedSessionId(s.id);
-                        setAssistantMode('chat');
-                      } catch {
-                        // error handled by mutation
-                      }
-                    }}
-                    loading={createTempSession.isPending}
-                  >
-                    开始新的需求对话
+      {/* ── State C: Chat mode with messages — shared Grid layout ── */}
+      {hasSession && hasMessages && assistantMode === 'chat' && (
+        <div className={styles.chatGrid}>
+          <div className={styles.chatMessages}>
+            <ConversationPanel sessionId={selectedSessionId!} hideComposer />
+          </div>
+          <div className={styles.analysisTabs}>
+            <Tabs
+              defaultActiveKey="conclusions"
+              size="small"
+              style={{ flex: 1, display: 'flex', flexDirection: 'column' }}
+              tabBarStyle={{ padding: '0 16px', marginBottom: 0 }}
+              items={[
+                {
+                  key: 'conclusions',
+                  label: '结构化结论',
+                  children: (
+                    <div style={{ flex: 1, overflow: 'auto', minHeight: 0 }}>
+                      <StructuredConclusionPanel sessionId={selectedSessionId!} />
+                    </div>
+                  ),
+                },
+                {
+                  key: 'context',
+                  label: '上下文选择',
+                  children: (
+                    <div style={{ flex: 1, overflow: 'auto', minHeight: 0 }}>
+                      <ContextSelectionPanel sessionId={selectedSessionId!} />
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          </div>
+          <div className={styles.chatComposer}>
+            <MessageComposer
+              onSend={handleChatSend}
+              isSending={isSessionSending}
+              disabled={false}
+            />
+          </div>
+          <div className={styles.analysisFooter}>
+            <ReadinessIndicator
+              sessionId={selectedSessionId!}
+              onGenerate={handleGenerate}
+              isGenerating={generateMutation.isPending}
+            />
+            <div className={styles.genSlot}>
+              {justGeneratedCount !== null ? (
+                <div className={styles.genBanner}>
+                  <span>已生成 {justGeneratedCount} 条 User Stories</span>
+                  <Button type="primary" size="small" onClick={handleViewStories}>
+                    查看 User Stories
                   </Button>
                 </div>
-              </div>
+              ) : null}
             </div>
-          )}
-
-          {/* State B: session selected, no messages — chat */}
-          {hasSession && !hasMessages && assistantMode === 'chat' &&
-            renderWelcome(
-              '开始需求分析对话',
-              '描述你的需求，AI 会通过追问帮助你补充目标、范围、规则与验收标准',
-              false,
-              handleEmptySessionSend,
-              true,
-            )}
-
-          {/* State C: Chat mode with messages — full conversation */}
-          {hasSession && hasMessages && assistantMode === 'chat' && (
-            <ConversationPanel sessionId={selectedSessionId!} />
-          )}
-
-          {/* ── User Stories mode (any active session) ── */}
-          {hasSession && assistantMode === 'stories' && (
-            <StoryWorkspace sessionId={selectedSessionId!} onReturnToChat={() => setAssistantMode('chat')} />
-          )}
+          </div>
         </div>
+      )}
 
-        {/* Analysis panel — in chat mode with active session */}
-        {hasSession && assistantMode === 'chat' && (
-          <div className={styles.analysis}>
-            <div className={styles.analysisTabs}>
-              <Tabs
-                defaultActiveKey="conclusions"
-                size="small"
-                style={{ flex: 1, display: 'flex', flexDirection: 'column' }}
-                tabBarStyle={{ padding: '0 16px', marginBottom: 0 }}
-                items={[
-                  {
-                    key: 'conclusions',
-                    label: '结构化结论',
-                    children: (
-                      <div style={{ flex: 1, overflow: 'auto', minHeight: 0 }}>
-                        <StructuredConclusionPanel sessionId={selectedSessionId!} />
-                      </div>
-                    ),
-                  },
-                  {
-                    key: 'context',
-                    label: '上下文选择',
-                    children: (
-                      <div style={{ flex: 1, overflow: 'auto', minHeight: 0 }}>
-                        <ContextSelectionPanel sessionId={selectedSessionId!} />
-                      </div>
-                    ),
-                  },
-                ]}
-              />
-            </div>
-            <div className={styles.analysisFooter}>
-              <ReadinessIndicator
-                sessionId={selectedSessionId!}
-                onGenerate={handleGenerate}
-                isGenerating={generateMutation.isPending}
-              />
-              <div className={styles.genSlot}>
-                {justGeneratedCount !== null ? (
-                  <div className={styles.genBanner}>
-                    <span>已生成 {justGeneratedCount} 条 User Stories</span>
-                    <Button type="primary" size="small" onClick={handleViewStories}>
-                      查看 User Stories
+      {/* ── Other states: flex layout ── */}
+      {!(hasSession && hasMessages && assistantMode === 'chat') && (
+        <div className={styles.main}>
+          {/* Conversation column */}
+          <div className={hasSession && assistantMode === 'chat' ? styles.conversation : styles.conversationFull}>
+            {/* State A: no session — chat */}
+            {!hasSession && assistantMode === 'chat' &&
+              renderWelcome(
+                '开始梳理你的需求',
+                '描述业务背景、目标或当前问题，AI 会通过对话帮助你澄清需求并整理结构化结论',
+                true,
+                handleWelcomeSend,
+                false,
+              )}
+
+            {/* State A-stories: no session — stories */}
+            {!hasSession && assistantMode === 'stories' && (
+              <div className={styles.welcome}>
+                <div className={styles.welcomeContent}>
+                  <h1 className={styles.welcomeTitle}>请选择一个需求会话</h1>
+                  <p className={styles.welcomeDesc}>User Stories 基于需求对话生成。</p>
+                  <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
+                    <Button onClick={() => setDrawerOpen(true)}>选择历史会话</Button>
+                    <Button
+                      type="primary"
+                      onClick={async () => {
+                        try {
+                          const s = await createTempSession.mutateAsync();
+                          setSelectedSessionId(s.id);
+                          setAssistantMode('chat');
+                        } catch { /* ignore */ }
+                      }}
+                      loading={createTempSession.isPending}
+                    >
+                      开始新的需求对话
                     </Button>
                   </div>
-                ) : null}
+                </div>
+              </div>
+            )}
+
+            {/* State B: session selected, no messages — chat */}
+            {hasSession && !hasMessages && assistantMode === 'chat' &&
+              renderWelcome(
+                '开始需求分析对话',
+                '描述你的需求，AI 会通过追问帮助你补充目标、范围、规则与验收标准',
+                false,
+                handleEmptySessionSend,
+                true,
+              )}
+
+            {/* ── User Stories mode (any active session) ── */}
+            {hasSession && assistantMode === 'stories' && (
+              <StoryWorkspace sessionId={selectedSessionId!} onReturnToChat={() => setAssistantMode('chat')} />
+            )}
+          </div>
+
+          {/* Analysis panel — in chat mode with active session but NO messages */}
+          {hasSession && !hasMessages && assistantMode === 'chat' && (
+            <div className={styles.analysis}>
+              <div className={styles.analysisTabs}>
+                <Tabs
+                  defaultActiveKey="conclusions"
+                  size="small"
+                  style={{ flex: 1, display: 'flex', flexDirection: 'column' }}
+                  tabBarStyle={{ padding: '0 16px', marginBottom: 0 }}
+                  items={[
+                    {
+                      key: 'conclusions',
+                      label: '结构化结论',
+                      children: (
+                        <div style={{ flex: 1, overflow: 'auto', minHeight: 0 }}>
+                          <StructuredConclusionPanel sessionId={selectedSessionId!} />
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'context',
+                      label: '上下文选择',
+                      children: (
+                        <div style={{ flex: 1, overflow: 'auto', minHeight: 0 }}>
+                          <ContextSelectionPanel sessionId={selectedSessionId!} />
+                        </div>
+                      ),
+                    },
+                  ]}
+                />
+              </div>
+              <div className={styles.analysisFooter}>
+                <ReadinessIndicator
+                  sessionId={selectedSessionId!}
+                  onGenerate={handleGenerate}
+                  isGenerating={generateMutation.isPending}
+                />
+                <div className={styles.genSlot}>
+                  {justGeneratedCount !== null ? (
+                    <div className={styles.genBanner}>
+                      <span>已生成 {justGeneratedCount} 条 User Stories</span>
+                      <Button type="primary" size="small" onClick={handleViewStories}>
+                        查看 User Stories
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
               </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
       {/* Generation confirm modal */}
       {selectedSessionId && (
         <GenerationConfirmModal

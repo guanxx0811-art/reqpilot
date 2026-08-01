@@ -226,6 +226,28 @@
   transition: background 200ms ease, color 200ms ease;
 }
 
+/* ── State C: shared Grid for conversation + analysis ── */
+
+.chatGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  grid-template-rows: minmax(0, 1fr) auto;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.chatMessages {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.chatComposer {
+  border-top: 1px solid var(--rp-normal-border);
+  padding: 12px 16px 16px;
+  background: var(--rp-white, #fff);
+}
+
 /* ── Workspace transition ── */
 
 .workspaceFade {
