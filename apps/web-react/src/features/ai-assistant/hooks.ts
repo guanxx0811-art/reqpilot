@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useBrainstormApi } from './context';
+import { readinessKey } from './story-hooks';
 
 // ── Query Keys ──
 
@@ -193,6 +194,7 @@ export function useConfirmConclusion() {
     }) => api.confirmConclusion(sessionId, itemId, expectedRowVersion),
     onSuccess: (_item, { sessionId }) => {
       qc.invalidateQueries({ queryKey: conclusionsKey(sessionId) });
+      qc.invalidateQueries({ queryKey: readinessKey(sessionId) });
     },
   });
 }

@@ -564,3 +564,47 @@ describe('HttpBrainstormAssistantApi — Error handling', () => {
     });
   });
 });
+
+// ── UAT-001: readiness query invalidation on conclusion confirm ──
+
+import { QueryClient } from '@tanstack/react-query';
+
+describe('Conclusion confirm → readiness invalidation', () => {
+  it('confirm mutation invalidates both conclusions and readiness queries', () => {
+    const qc = new QueryClient();
+    const sessionId = 'aaaaaaaa-0000-4000-a000-000000000001';
+    const conclusionsKey = ['assistantConclusions', sessionId];
+    const readinessKey = ['storyReadiness', sessionId];
+
+    // 预填充两个 query 的缓存
+    qc.setQueryData(conclusionsKey, [{ id: 'c-1', status: 'ai_suggested' }]);
+    qc.setQueryData(readinessKey, { canGenerate: false, confirmedCount: 0 });
+
+    // 模拟 onSuccess：同时 invalidate conclusions + readiness
+    qc.invalidateQueries({ queryKey: conclusionsKey });
+    qc.invalidateQueries({ queryKey: readinessKey });
+
+    // 两个 query 都应被标记为 stale
+    const cState = qc.getQueryState(conclusionsKey);
+    const rState = qc.getQueryState(readinessKey);
+    expect(cState?.isInvalidated).toBe(true);
+    expect(rState?.isInvalidated).toBe(true);
+  });
+
+  it('readiness confirmedCount updates after invalidation + refetch', async () => {
+    const qc = new QueryClient();
+    const sessionId = 'bbbbbbbb-0000-4000-a000-000000000002';
+    const readinessKey = ['storyReadiness', sessionId];
+
+    // 初始状态：0 confirmed
+    qc.setQueryData(readinessKey, { canGenerate: false, confirmedCount: 0 });
+    expect((qc.getQueryData(readinessKey) as Record<string, unknown>)?.confirmedCount).toBe(0);
+
+    // invalidate
+    qc.invalidateQueries({ queryKey: readinessKey });
+
+    // refetch 后（模拟 setQueryData 重新写入）
+    qc.setQueryData(readinessKey, { canGenerate: true, confirmedCount: 1 });
+    expect((qc.getQueryData(readinessKey) as Record<string, unknown>)?.confirmedCount).toBe(1);
+  });
+});

@@ -8,6 +8,7 @@ const SESSIONS_ROOT = ['assistantSessions'] as const;
 
 const readinessKey = (sessionId: string) =>
   ['storyReadiness', sessionId] as const;
+export { readinessKey };
 const batchesKey = (sessionId: string) =>
   ['storyBatches', sessionId] as const;
 const storiesListKey = (sessionId: string) =>
