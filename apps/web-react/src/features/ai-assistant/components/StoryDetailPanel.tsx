@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { Tag, Tabs, Spin, Button, Empty, Space, Modal, message } from 'antd';
+import { Tag, Tabs, Spin, Button, Empty, Space, Modal, message, Tooltip } from 'antd';
 import {
   CheckOutlined,
   DeleteOutlined,
   WarningOutlined,
   EditOutlined,
   ExclamationCircleOutlined,
+  RobotOutlined,
 } from '@ant-design/icons';
 import {
   useStory,
@@ -19,6 +20,8 @@ import { StoryApiError } from '../api/story-errors';
 import { StorySourceRefs } from './StorySourceRefs';
 import { StoryVersionTimeline } from './StoryVersionTimeline';
 import { StoryEditDrawer } from './StoryEditDrawer';
+import { StoryRefineModal } from './StoryRefineModal';
+import { StoryVersionDiff } from './StoryVersionDiff';
 import { AssistantStatusBanner } from './AssistantStatusBanner';
 
 interface StoryDetailPanelProps {
@@ -35,6 +38,18 @@ export function StoryDetailPanel({ storyId }: StoryDetailPanelProps) {
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState('content');
   const [editOpen, setEditOpen] = useState(false);
+
+  // ── AI Refinement Modal ──
+  const [refineModalOpen, setRefineModalOpen] = useState(false);
+  const [refineBaseVersionId, setRefineBaseVersionId] = useState<string>('');
+  const [refineBaseVersionNumber, setRefineBaseVersionNumber] = useState<number>(0);
+
+  // ── Refinement Diff ──
+  const [refineDiffOpen, setRefineDiffOpen] = useState(false);
+  const [refineDiffLeftId, setRefineDiffLeftId] = useState<string>('');
+  const [refineDiffRightId, setRefineDiffRightId] = useState<string>('');
+  const [refineDiffLeftLabel, setRefineDiffLeftLabel] = useState<string>('');
+  const [refineDiffRightLabel, setRefineDiffRightLabel] = useState<string>('');
 
   if (storyLoading) {
     return (
@@ -124,6 +139,33 @@ export function StoryDetailPanel({ storyId }: StoryDetailPanelProps) {
   const priorityLabel = (p: string | null) => {
     const map: Record<string, string> = { critical: '严重', high: '高', medium: '中', low: '低' };
     return p ? map[p] ?? p : null;
+  };
+
+  // ── AI Refinement eligibility ──
+  const refineDisabled = isDiscarded || !currentVersion;
+  const refineDisabledReason = isDiscarded
+    ? '已废弃的 Story 不支持优化'
+    : !currentVersion
+      ? '无 adopted 版本，请先在版本 Tab 采用一个版本'
+      : undefined;
+
+  const handleOpenRefineModal = () => {
+    if (!currentVersion) return;
+    setRefineBaseVersionId(currentVersion.id);
+    setRefineBaseVersionNumber(currentVersion.versionNumber);
+    setRefineModalOpen(true);
+  };
+
+  const handleRefineSuccess = (newVersionId: string, newVersionNumber: number) => {
+    setRefineModalOpen(false);
+    message.success('AI 优化完成，新版本已创建');
+    // Switch to versions tab and open diff
+    setActiveTab('versions');
+    setRefineDiffLeftId(refineBaseVersionId);
+    setRefineDiffRightId(newVersionId);
+    setRefineDiffLeftLabel(`v${refineBaseVersionNumber} (优化前)`);
+    setRefineDiffRightLabel(`v${newVersionNumber} (AI 优化)`);
+    setRefineDiffOpen(true);
   };
 
   const tabItems = [
@@ -236,6 +278,15 @@ export function StoryDetailPanel({ storyId }: StoryDetailPanelProps) {
                 <Button icon={<EditOutlined />} onClick={() => setEditOpen(true)}>
                   编辑并创建新版本
                 </Button>
+                <Tooltip title={refineDisabledReason}>
+                  <Button
+                    icon={<RobotOutlined />}
+                    onClick={handleOpenRefineModal}
+                    disabled={refineDisabled}
+                  >
+                    AI 优化
+                  </Button>
+                </Tooltip>
                 {!isConfirmed && hasAdopted && (
                   <Button
                     type="primary"
@@ -307,6 +358,25 @@ export function StoryDetailPanel({ storyId }: StoryDetailPanelProps) {
         storyTitle={story.title}
         storyRowVersion={story.rowVersion}
         onClose={() => setEditOpen(false)}
+      />
+      <StoryRefineModal
+        open={refineModalOpen}
+        storyId={storyId}
+        storyNumber={story.storyNumber}
+        storyTitle={story.title}
+        baseVersionId={refineBaseVersionId}
+        baseVersionNumber={refineBaseVersionNumber}
+        onClose={() => setRefineModalOpen(false)}
+        onSuccess={handleRefineSuccess}
+      />
+      <StoryVersionDiff
+        storyId={storyId}
+        leftVersionId={refineDiffLeftId}
+        rightVersionId={refineDiffRightId}
+        leftLabel={refineDiffLeftLabel}
+        rightLabel={refineDiffRightLabel}
+        open={refineDiffOpen}
+        onClose={() => setRefineDiffOpen(false)}
       />
     </div>
   );
