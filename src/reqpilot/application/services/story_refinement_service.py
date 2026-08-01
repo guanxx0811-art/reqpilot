@@ -26,6 +26,7 @@ from reqpilot.domain.errors import (
     StoryDiscardedError,
     StoryNotFoundError,
     StoryRefinementOutputInvalidError,
+    StoryVersionNotFoundError,
     StoryVersionRowConflictError,
 )
 
@@ -55,6 +56,7 @@ class StoryRefinementService:
         generation_intent_id: UUID,
         *,
         related_story_ids: list[UUID] | None = None,
+        base_version_id: UUID | None = None,
     ) -> dict[str, object]:
         """AI 调整——创建新版本（或 split/merge 新 Story）。"""
         with self._uow_factory() as uow:
@@ -65,7 +67,14 @@ class StoryRefinementService:
                 raise StoryDiscardedError(f"UserStory {story_id} 已废弃")
 
             version_summary: dict[str, object] = {}
-            if story.adopted_version_id is not None:
+            if base_version_id is not None:
+                v = uow.user_story_versions.get_by_id(base_version_id)
+                if v is None or v.story_id != story_id:
+                    raise StoryVersionNotFoundError(
+                        f"base_version_id {base_version_id} 不存在或不属于 Story {story_id}"
+                    )
+                version_summary = _build_version_summary(v)
+            elif story.adopted_version_id is not None:
                 v = uow.user_story_versions.get_by_id(story.adopted_version_id)
                 if v is not None:
                     version_summary = _build_version_summary(v)
@@ -156,6 +165,7 @@ class StoryRefinementService:
             return {
                 "refined_stories": refined_stories,
                 "new_version_id": new_version_id,
+                "change_summary": output.change_summary,
                 "warnings": list(output.warnings),
             }
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated, Any, cast
 from uuid import UUID, uuid4
@@ -56,6 +57,7 @@ from reqpilot.domain.errors import (
     StoryNotFoundError,
     StoryRefinementOutputInvalidError,
     StorySplitInvalidError,
+    StoryVersionNotFoundError,
     StoryVersionRowConflictError,
     StoryVersionWrongStoryError,
 )
@@ -308,6 +310,7 @@ def refine_story(
     story_id: UUID,
     body: StoryRefineRequest,
     svc: Annotated[StoryRefinementService, Depends(get_story_refinement_service)],
+    uow_factory: Annotated[Callable[[], Any], Depends(get_uow_factory)],
 ) -> StoryRefinementRead:
     try:
         result = svc.refine(
@@ -318,20 +321,35 @@ def refine_story(
             request_id=body.request_id,
             generation_intent_id=body.generation_intent_id,
             related_story_ids=body.related_story_ids if body.related_story_ids else None,
+            base_version_id=body.base_version_id,
         )
     except StoryNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
     except StoryDiscardedError as e:
         raise HTTPException(status_code=409, detail=str(e)) from e
+    except StoryVersionNotFoundError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     except StoryRefinementOutputInvalidError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except StorySplitInvalidError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except StoryMergeRequiresMultipleStoriesError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+
+    # Build new_version from result
+    new_version_read: StoryVersionRead | None = None
+    new_version_id_raw = cast(str | None, result.get("new_version_id"))
+    if new_version_id_raw is not None:
+        with uow_factory() as uow:
+            story = uow.user_stories.get_by_id(story_id)
+            new_version = uow.user_story_versions.get_by_id(UUID(new_version_id_raw))
+            if story is not None and new_version is not None:
+                new_version_read = _version_to_read(new_version, story.adopted_version_id)
+
     return StoryRefinementRead(
         skill_run_id=uuid4(),
         operation=body.operation,
+        new_version=new_version_read,
         change_summary=str(result.get("change_summary", "")),
         warnings=cast(list[str], result.get("warnings", [])),
     )

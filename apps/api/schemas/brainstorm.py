@@ -308,6 +308,7 @@ class StoryRefineRequest(BaseModel):
     generation_intent_id: UUID
     user_instruction: str = ""
     related_story_ids: list[UUID] = Field(default_factory=list)
+    base_version_id: UUID | None = None
 
 
 class StoryManualCreateRequest(BaseModel):
