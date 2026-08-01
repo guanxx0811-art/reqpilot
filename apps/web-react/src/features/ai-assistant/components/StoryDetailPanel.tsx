@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Tag, Tabs, Spin, Button, Empty, Space, Modal, message, Tooltip } from 'antd';
 import {
   CheckOutlined,
@@ -51,6 +51,21 @@ export function StoryDetailPanel({ storyId }: StoryDetailPanelProps) {
   const [refineDiffLeftLabel, setRefineDiffLeftLabel] = useState<string>('');
   const [refineDiffRightLabel, setRefineDiffRightLabel] = useState<string>('');
 
+  // ── Version selection —— 用于内容展示和 AI 优化 ──
+  // hooks 必须在 early return 之前，确保 render 调用顺序一致。
+  const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!versions || versions.length === 0) {
+      setSelectedVersionId(null);
+      return;
+    }
+    setSelectedVersionId((prev) => {
+      if (prev && versions.some((v) => v.id === prev)) return prev;
+      return versions[0].id;
+    });
+  }, [versions]);
+
   if (storyLoading) {
     return (
       <div style={{ padding: 40, textAlign: 'center' }}>
@@ -69,9 +84,17 @@ export function StoryDetailPanel({ storyId }: StoryDetailPanelProps) {
 
   const isDiscarded = story.status === 'discarded';
   const isConfirmed = story.status === 'confirmed';
-  // 当前展示版本：优先取最新版本（versions 已按 version_number DESC 排序），
-  // 不要求先 Adopt。AI 优化、内容 Tab 均基于此版本。
-  const currentVersion = versions?.[0];
+
+  // 当前展示版本：由用户选中的 selectedVersionId 决定。
+  const currentVersion = selectedVersionId
+    ? (versions?.find((v) => v.id === selectedVersionId) ?? null)
+    : null;
+
+  const handleSelectVersion = (versionId: string) => {
+    setSelectedVersionId(versionId);
+    setActiveTab('versions');
+  };
+
   const hasAdopted = !!story.adoptedVersionId;
 
   const handleConfirm = async () => {
@@ -317,7 +340,9 @@ export function StoryDetailPanel({ storyId }: StoryDetailPanelProps) {
           <StoryVersionTimeline
             storyId={storyId}
             adoptedVersionId={story.adoptedVersionId}
+            selectedVersionId={selectedVersionId}
             onAdopt={handleAdopt}
+            onSelectVersion={handleSelectVersion}
           />
         </div>
       ),
