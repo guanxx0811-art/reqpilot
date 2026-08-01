@@ -384,7 +384,11 @@ export function AssistantPage() {
 
             {/* ── User Stories mode (any active session) ── */}
             {hasSession && assistantMode === 'stories' && (
-              <StoryWorkspace sessionId={selectedSessionId!} onReturnToChat={() => setAssistantMode('chat')} />
+              <StoryWorkspace
+                sessionId={selectedSessionId!}
+                sessionMode={sessions?.find((s) => s.id === selectedSessionId)?.mode}
+                onReturnToChat={() => setAssistantMode('chat')}
+              />
             )}
           </div>
 

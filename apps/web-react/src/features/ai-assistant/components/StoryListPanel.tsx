@@ -1,12 +1,16 @@
-import { Tag } from 'antd';
-import { WarningOutlined } from '@ant-design/icons';
+import { useState } from 'react';
+import { Tag, Button } from 'antd';
+import { WarningOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import type { UserStorySummaryView } from '../story-schemas';
 import { STORY_LABELS } from '../story-labels';
+import { CreateFromStoriesModal } from '@/features/work-orders/components/CreateFromStoriesModal';
 
 interface StoryListPanelProps {
   stories: UserStorySummaryView[];
   selectedStoryId: string | undefined;
   onSelect: (storyId: string) => void;
+  sessionId: string;
+  isTemporarySession: boolean;
 }
 
 function statusColor(status: string): string {
@@ -20,7 +24,11 @@ function statusColor(status: string): string {
   }
 }
 
-export function StoryListPanel({ stories, selectedStoryId, onSelect }: StoryListPanelProps) {
+export function StoryListPanel({ stories, selectedStoryId, onSelect, sessionId, isTemporarySession }: StoryListPanelProps) {
+  const [modalOpen, setModalOpen] = useState(false);
+
+  const hasStories = stories.length > 0;
+
   return (
     <div style={{ height: '100%', overflow: 'auto' }}>
       <div
@@ -30,9 +38,22 @@ export function StoryListPanel({ stories, selectedStoryId, onSelect }: StoryList
           fontSize: 14,
           color: 'var(--rp-title)',
           borderBottom: '1px solid var(--rp-normal-border)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
         }}
       >
-        Story 列表 ({stories.length})
+        <span>Story 列表 ({stories.length})</span>
+        <Button
+          type="primary"
+          size="small"
+          icon={<ThunderboltOutlined />}
+          disabled={!hasStories || isTemporarySession}
+          title={isTemporarySession ? '临时会话不支持创建 WorkOrder' : undefined}
+          onClick={() => setModalOpen(true)}
+        >
+          生成 WorkOrder
+        </Button>
       </div>
       {stories.map((s) => {
         const isSelected = s.id === selectedStoryId;
@@ -87,6 +108,12 @@ export function StoryListPanel({ stories, selectedStoryId, onSelect }: StoryList
           </div>
         );
       })}
+      <CreateFromStoriesModal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        sessionId={sessionId}
+        isTemporarySession={isTemporarySession}
+      />
     </div>
   );
 }

@@ -11,10 +11,11 @@ import styles from './StoryWorkspace.module.css';
 
 interface StoryWorkspaceProps {
   sessionId: string;
+  sessionMode?: 'temporary' | 'project';
   onReturnToChat?: () => void;
 }
 
-export function StoryWorkspace({ sessionId, onReturnToChat }: StoryWorkspaceProps) {
+export function StoryWorkspace({ sessionId, sessionMode, onReturnToChat }: StoryWorkspaceProps) {
   const [selectedStoryId, setSelectedStoryId] = useState<string | undefined>(undefined);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -137,6 +138,8 @@ export function StoryWorkspace({ sessionId, onReturnToChat }: StoryWorkspaceProp
             stories={stories}
             selectedStoryId={selectedStoryId}
             onSelect={setSelectedStoryId}
+            sessionId={sessionId}
+            isTemporarySession={sessionMode === 'temporary'}
           />
         </div>
         <div className={styles.detailPanel}>
