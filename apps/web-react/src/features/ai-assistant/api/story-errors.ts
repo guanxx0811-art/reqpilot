@@ -25,6 +25,10 @@ const ERROR_MESSAGES: Record<StoryErrorCode, string> = {
   ADOPTED_VERSION_REQUIRED: '请先采用一个版本',
   PROJECT_ACCESS_DENIED: '无权访问该项目',
   TEMPORARY_SESSION: '临时会话不支持此操作',
+  REFINEMENT_OUTPUT_INVALID: 'AI 输出不符合预期，请更换描述后重试',
+  BASE_VERSION_INVALID: '基础版本已失效，请关闭后重新打开',
+  REFINEMENT_FAILED: '服务异常，请稍后重试',
+  NETWORK_ERROR: '网络连接异常，请检查连接后重试',
 };
 
 export function getStoryErrorMessage(code: StoryErrorCode): string {

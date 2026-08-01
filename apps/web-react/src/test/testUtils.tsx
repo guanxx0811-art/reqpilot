@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { ProjectProvider } from '@/features/projects/context';
 import { BrainstormApiProvider } from '@/features/ai-assistant/context';
 import { StoryApiProvider } from '@/features/ai-assistant/story-context';
+import { RefinementApiProvider } from '@/features/ai-assistant/refinement-context';
 import type { ReactNode } from 'react';
 
 interface CreateWrapperOptions {
@@ -25,7 +26,9 @@ export function createTestWrapper(opts: CreateWrapperOptions = {}) {
           <MemoryRouter initialEntries={[initialRoute]}>
             <BrainstormApiProvider>
               <StoryApiProvider>
-                <ProjectProvider>{children}</ProjectProvider>
+                <RefinementApiProvider>
+                  <ProjectProvider>{children}</ProjectProvider>
+                </RefinementApiProvider>
               </StoryApiProvider>
             </BrainstormApiProvider>
           </MemoryRouter>

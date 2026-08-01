@@ -6,6 +6,7 @@ import { themeConfig } from '@/styles/theme';
 import { ProjectProvider } from '@/features/projects/context';
 import { BrainstormApiProvider } from '@/features/ai-assistant/context';
 import { StoryApiProvider } from '@/features/ai-assistant/story-context';
+import { RefinementApiProvider } from '@/features/ai-assistant/refinement-context';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -25,9 +26,11 @@ export function AppProviders({ children }: { children: ReactNode }) {
           <BrowserRouter>
             <BrainstormApiProvider>
               <StoryApiProvider>
-                <ProjectProvider>
-                  {children}
-                </ProjectProvider>
+                <RefinementApiProvider>
+                  <ProjectProvider>
+                    {children}
+                  </ProjectProvider>
+                </RefinementApiProvider>
               </StoryApiProvider>
             </BrainstormApiProvider>
           </BrowserRouter>

@@ -132,5 +132,9 @@ export const storyErrorCodeSchema = z.enum([
   'ADOPTED_VERSION_REQUIRED',
   'PROJECT_ACCESS_DENIED',
   'TEMPORARY_SESSION',
+  'REFINEMENT_OUTPUT_INVALID',
+  'BASE_VERSION_INVALID',
+  'REFINEMENT_FAILED',
+  'NETWORK_ERROR',
 ]);
 export type StoryErrorCode = z.infer<typeof storyErrorCodeSchema>;
