@@ -14,7 +14,7 @@ import type {
 } from '../story-schemas';
 import { mapKeysToCamel } from './dto-mapper';
 import { StoryApiError } from './story-errors';
-import { getActiveStorySessionId } from './story-session';
+// session_id getter is injected by StoryApiProvider via setSessionIdGetter()
 
 // ── Error mapping ──
 
@@ -186,15 +186,24 @@ function mapFieldDiff(raw: Record<string, unknown>): UserStoryFieldDiffView {
 
 export class HttpUserStoryAssistantApi implements UserStoryAssistantApi {
   private basePath = '/brainstorm';
+  private _sessionIdGetter: (() => string) | null = null;
 
   /**
-   * 获取当前活跃 session_id。
-   * 对于接口签名中未传入 sessionId 的方法（如 getStory / confirmStory 等），
-   * 依赖 AssistantPage 通过 setActiveStorySessionId() 设置的值。
-   * 页面刷新后只要 UI 选中了 session，即可正常读取。
+   * 由 StoryApiProvider 在创建 adapter 时注入。
+   * getter 内部读取 Provider 持有的 ref，始终返回最新的 active session ID。
    */
+  setSessionIdGetter(getter: () => string): void {
+    this._sessionIdGetter = getter;
+  }
+
   private activeSessionId(): string {
-    return getActiveStorySessionId();
+    if (!this._sessionIdGetter) {
+      throw new StoryApiError(
+        'SESSION_NOT_FOUND',
+        'Session getter 未注入，请确认 StoryApiProvider 已正确配置',
+      );
+    }
+    return this._sessionIdGetter();
   }
 
   // ── Generation ──

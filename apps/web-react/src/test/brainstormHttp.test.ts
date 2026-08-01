@@ -65,7 +65,7 @@ describe('HttpBrainstormAssistantApi — Sessions', () => {
     expect(sessions[0].status).toBe('active');
     expect(sessions[0].title).toBe('Test Session');
     expect(sessions[0].createdAt).toBe('2026-08-01T12:00:00Z');
-    expect(sessions[0].messageCount).toBe(0);
+    expect(sessions[0].messageCount).toBeNull();
     expect(sessions[0].projectName).toBeNull();
   });
 
@@ -400,46 +400,27 @@ describe('HttpBrainstormAssistantApi — Conclusions', () => {
     expect(callBody.expected_row_version).toBe(1);
   });
 
-  it('listRevisions maps backend revision format with conclusion enrichment', async () => {
-    // listRevisions now fetches revisions + conclusion in parallel
-    const responses = [
-      // Call 0: revisions list
-      { status: 200, body: [{
-        id: 'r-1', item_id: 'c-1', revision_number: 1,
-        previous_revision_id: null,
-        content_snapshot: 'old content',
-        status_snapshot: 'ai_suggested',
-        source_refs_snapshot: [],
-        change_source: 'ai_proposal',
-        change_reason: 'AI建议修改',
-        resolution_status: 'pending',
-        proposed_by: 'ai',
-        created_at: '2026-08-01T12:00:00Z',
-        adopted_at: null, rejected_at: null,
-      }]},
-      // Call 1: conclusion fetch (enrichment)
-      { status: 200, body: {
-        id: 'c-1', session_id: 's-1', category: 'user_role',
-        content: 'current content', status: 'confirmed',
-        source_refs: [], assumptions_marker: false,
-        current_revision_number: 1, row_version: 2, sort_order: 0,
-        created_at: '2026-08-01T12:00:00Z', updated_at: '2026-08-01T12:00:00Z',
-        discarded_at: null,
-      }},
-    ];
-    let callIndex = 0;
-    vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
-      const r = responses[callIndex];
-      callIndex++;
-      return Promise.resolve(new Response(JSON.stringify(r.body), { status: r.status, headers: { 'Content-Type': 'application/json' } }));
-    });
+  it('listRevisions maps backend revision format, newContent/newStatus null', async () => {
+    mockFetch(200, [{
+      id: 'r-1', item_id: 'c-1', revision_number: 1,
+      previous_revision_id: null,
+      content_snapshot: 'old content',
+      status_snapshot: 'ai_suggested',
+      source_refs_snapshot: [],
+      change_source: 'ai_proposal',
+      change_reason: 'AI建议修改',
+      resolution_status: 'pending',
+      proposed_by: 'ai',
+      created_at: '2026-08-01T12:00:00Z',
+      adopted_at: null, rejected_at: null,
+    }]);
 
     const revisions = await api.listRevisions('s-1', 'c-1');
     expect(revisions).toHaveLength(1);
     expect(revisions[0].previousContent).toBe('old content');
     expect(revisions[0].previousStatus).toBe('ai_suggested');
-    expect(revisions[0].newContent).toBe('current content');
-    expect(revisions[0].newStatus).toBe('confirmed');
+    expect(revisions[0].newContent).toBeNull();
+    expect(revisions[0].newStatus).toBeNull();
     expect(revisions[0].source).toBe('ai_proposal');
     expect(revisions[0].conclusionItemId).toBe('c-1');
   });

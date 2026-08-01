@@ -75,7 +75,9 @@ export function RevisionHistoryDrawer({
                     {rev.previousContent.slice(0, 80)}
                     {rev.previousContent.length > 80 ? '…' : ''}
                   </div>
-                  <div style={{ fontWeight: 500 }}>{rev.newContent}</div>
+                  <div style={{ fontWeight: 500 }}>
+                    {rev.newContent != null ? rev.newContent : '（后端未提供该历史快照）'}
+                  </div>
                 </div>
               </div>
             ),

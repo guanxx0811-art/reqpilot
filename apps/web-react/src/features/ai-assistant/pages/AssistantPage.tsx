@@ -14,7 +14,7 @@ import { ContextSelectionPanel } from '../components/ContextSelectionPanel';
 import { ReadinessIndicator } from '../components/ReadinessIndicator';
 import { GenerationConfirmModal } from '../components/GenerationConfirmModal';
 import { StoryWorkspace } from '../components/StoryWorkspace';
-import { setActiveStorySessionId } from '../api/story-session';
+import { useSetStorySessionId } from '../story-context';
 import styles from './AssistantPage.module.css';
 
 export function AssistantPage() {
@@ -34,11 +34,12 @@ export function AssistantPage() {
   const generateMutation = useGenerateStories();
   const createTempSession = useCreateTemporarySession();
   const [justGeneratedCount, setJustGeneratedCount] = useState<number | null>(null);
+  const setStorySessionId = useSetStorySessionId();
 
   // ── Sync active session ID for Story HTTP adapter ──
   useEffect(() => {
-    setActiveStorySessionId(selectedSessionId ?? null);
-  }, [selectedSessionId]);
+    setStorySessionId(selectedSessionId ?? null);
+  }, [selectedSessionId, setStorySessionId]);
 
   // ── Messages for the active session (disabled when no session) ──
   const { data: messages } = useMessages(selectedSessionId);

@@ -68,7 +68,7 @@ function mapSession(raw: Record<string, unknown>): AssistantSessionView {
     projectId: s.projectId ? String(s.projectId) : null,
     projectName: (s.projectName as string) ?? null,
     status: (s.status as string) === 'archived' ? 'archived' : 'active',
-    messageCount: typeof s.messageCount === 'number' ? s.messageCount : 0,
+    messageCount: typeof s.messageCount === 'number' ? s.messageCount : null,
     createdAt: String(s.createdAt ?? new Date().toISOString()),
     updatedAt: String(s.updatedAt ?? new Date().toISOString()),
   };
@@ -124,18 +124,16 @@ function mapConclusion(raw: Record<string, unknown>): ConclusionItemView {
   };
 }
 
-function mapRevision(
-  raw: Record<string, unknown>,
-  overrides?: { newContent?: string; newStatus?: ConclusionRevisionView['newStatus'] },
-): ConclusionRevisionView {
+function mapRevision(raw: Record<string, unknown>): ConclusionRevisionView {
   const r = mapKeysToCamel<Record<string, unknown>>(raw);
   return {
     id: String(r.id ?? ''),
     conclusionItemId: String(r.conclusionItemId ?? r.itemId ?? ''),
     previousContent: String(r.previousContent ?? r.contentSnapshot ?? ''),
     previousStatus: String(r.previousStatus ?? r.statusSnapshot ?? 'ai_suggested') as ConclusionRevisionView['previousStatus'],
-    newContent: overrides?.newContent ?? '',
-    newStatus: overrides?.newStatus ?? (String(r.statusSnapshot ?? 'ai_suggested') as ConclusionRevisionView['newStatus']),
+    // Backend revision stores content_snapshot（变更前）only; newContent/newStatus are not available.
+    newContent: null,
+    newStatus: null,
     source: String(r.source ?? r.changeSource ?? 'ai_proposal') as ConclusionRevisionView['source'],
     createdAt: String(r.createdAt ?? new Date().toISOString()),
   };
@@ -386,20 +384,10 @@ export class HttpBrainstormAssistantApi implements BrainstormAssistantApi {
   }
 
   async listRevisions(sessionId: string, itemId: string): Promise<ConclusionRevisionView[]> {
-    const revPath = `${this.basePath}/sessions/${sessionId}/conclusions/${itemId}/revisions`;
-    const itemPath = `${this.basePath}/sessions/${sessionId}/conclusions/${itemId}`;
+    const path = `${this.basePath}/sessions/${sessionId}/conclusions/${itemId}/revisions`;
     try {
-      const [revsRaw, itemRaw] = await Promise.all([
-        apiClient.get<unknown[]>(revPath),
-        apiClient.get<unknown>(itemPath).catch(() => null),
-      ]);
-      const conclusion = itemRaw ? mapConclusion(itemRaw as Record<string, unknown>) : null;
-      return (revsRaw as Array<Record<string, unknown>>).map((r) =>
-        mapRevision(r, {
-          newContent: conclusion?.content,
-          newStatus: conclusion?.status,
-        }),
-      );
+      const raw = await apiClient.get<unknown[]>(path);
+      return (raw as Array<Record<string, unknown>>).map(mapRevision);
     } catch (e) {
       handleBrainstormError(e);
     }

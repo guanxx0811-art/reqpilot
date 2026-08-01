@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { HttpUserStoryAssistantApi } from '@/features/ai-assistant/api/story-http';
-import { setActiveStorySessionId } from '@/features/ai-assistant/api/story-session';
+// session getter injected via adapter.setSessionIdGetter()
 import { ConnectionError, UnexpectedResponse } from '@/api/client';
 
 function mockFetch(status: number, body: unknown, headers?: Record<string, string>) {
@@ -38,7 +38,7 @@ describe('HttpUserStoryAssistantApi — Generation', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-    setActiveStorySessionId(null);
+
   });
 
   it('getGenerationReadiness maps ready status', async () => {
@@ -128,12 +128,12 @@ describe('HttpUserStoryAssistantApi — Stories', () => {
 
   beforeEach(() => {
     api = new HttpUserStoryAssistantApi();
+    api.setSessionIdGetter(() => 's-1');
     vi.restoreAllMocks();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    setActiveStorySessionId(null);
   });
 
   it('listStories enriches with version title', async () => {
@@ -210,8 +210,6 @@ describe('HttpUserStoryAssistantApi — Stories', () => {
   });
 
   it('getStory returns detail view', async () => {
-    setActiveStorySessionId('s-1');
-
     const responses = [
       // Call 0: GET story
       { status: 200, body: {
@@ -255,8 +253,6 @@ describe('HttpUserStoryAssistantApi — Stories', () => {
   });
 
   it('confirmStory passes expected_row_version', async () => {
-    setActiveStorySessionId('s-1');
-
     const fetchSpy = mockFetch(200, {
       id: 'story-1', session_id: 's-1', story_number: 1,
       status: 'confirmed', adopted_version_id: 'v-1',
@@ -273,7 +269,6 @@ describe('HttpUserStoryAssistantApi — Stories', () => {
   });
 
   it('discardStory returns void', async () => {
-    setActiveStorySessionId('s-1');
     mockFetch(200, { id: 'story-1', status: 'discarded' });
     await expect(api.discardStory('story-1', 1)).resolves.toBeUndefined();
   });
@@ -284,17 +279,15 @@ describe('HttpUserStoryAssistantApi — Versions', () => {
 
   beforeEach(() => {
     api = new HttpUserStoryAssistantApi();
+    api.setSessionIdGetter(() => 's-1');
     vi.restoreAllMocks();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    setActiveStorySessionId(null);
   });
 
   it('listStoryVersions returns mapped versions', async () => {
-    setActiveStorySessionId('s-1');
-
     mockFetch(200, [
       {
         id: 'v-2', story_id: 'story-1', version_number: 2,
@@ -318,8 +311,6 @@ describe('HttpUserStoryAssistantApi — Versions', () => {
   });
 
   it('getStoryVersion returns single version', async () => {
-    setActiveStorySessionId('s-1');
-
     mockFetch(200, {
       id: 'v-1', story_id: 'story-1', version_number: 1,
       title: '版本1', user_role: 'user', goal: 'goal',
@@ -339,8 +330,6 @@ describe('HttpUserStoryAssistantApi — Versions', () => {
   });
 
   it('compareStoryVersions resolves version numbers', async () => {
-    setActiveStorySessionId('s-1');
-
     const responses = [
       // Call 0: resolve version number for v-1
       { status: 200, body: { id: 'v-1', version_number: 1 } },
@@ -371,8 +360,6 @@ describe('HttpUserStoryAssistantApi — Versions', () => {
   });
 
   it('adoptStoryVersion posts with row version', async () => {
-    setActiveStorySessionId('s-1');
-
     mockFetch(200, {
       id: 'story-1', session_id: 's-1', story_number: 1,
       status: 'draft', adopted_version_id: 'v-2',
@@ -390,17 +377,15 @@ describe('HttpUserStoryAssistantApi — Edit', () => {
 
   beforeEach(() => {
     api = new HttpUserStoryAssistantApi();
+    api.setSessionIdGetter(() => 's-1');
     vi.restoreAllMocks();
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
-    setActiveStorySessionId(null);
   });
 
   it('editStory patches and re-fetches detail', async () => {
-    setActiveStorySessionId('s-1');
-
     const responses = [
       // Call 0: PATCH story (returns version)
       { status: 200, body: { id: 'v-3', version_number: 3 } },
@@ -443,7 +428,7 @@ describe('HttpUserStoryAssistantApi — Error handling', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-    setActiveStorySessionId(null);
+
   });
 
   it('throws ConnectionError on network failure', async () => {

@@ -148,7 +148,7 @@ export function SessionSidebar({
                 {s.projectName && (
                   <span>{s.projectName}</span>
                 )}
-                <span>{s.messageCount} 条消息</span>
+                <span>{s.messageCount != null ? `${s.messageCount} 条消息` : '暂无统计'}</span>
                 <span>{new Date(s.updatedAt).toLocaleDateString('zh-CN')}</span>
               </div>
             </>

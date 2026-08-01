@@ -29,7 +29,7 @@ export const assistantSessionViewSchema = z.object({
   projectId: z.string().uuid().nullable(),
   projectName: z.string().nullable(),
   status: sessionStatusSchema,
-  messageCount: z.number().int(),
+  messageCount: z.number().int().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -120,8 +120,8 @@ export const conclusionRevisionViewSchema = z.object({
   conclusionItemId: z.string().uuid(),
   previousContent: z.string(),
   previousStatus: conclusionItemStatusSchema,
-  newContent: z.string(),
-  newStatus: conclusionItemStatusSchema,
+  newContent: z.string().nullable(),
+  newStatus: conclusionItemStatusSchema.nullable(),
   source: revisionSourceSchema,
   createdAt: z.string(),
 });
