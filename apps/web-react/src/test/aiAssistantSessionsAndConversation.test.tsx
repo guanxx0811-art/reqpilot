@@ -28,9 +28,9 @@ describe('AssistantPage routing and shell', () => {
     const user = userEvent.setup();
     render(<AssistantPage />, { wrapper: createTestWrapper() });
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /打开会话列表/ })).toBeDefined();
+      expect(screen.getByRole('button', { name: /会话历史/ })).toBeDefined();
     });
-    await user.click(screen.getByRole('button', { name: /打开会话列表/ }));
+    await user.click(screen.getByRole('button', { name: /会话历史/ }));
     await waitFor(() => {
       expect(screen.getByPlaceholderText('搜索会话…')).toBeDefined();
     });
@@ -41,9 +41,9 @@ describe('AssistantPage routing and shell', () => {
     render(<AssistantPage />, { wrapper: createTestWrapper() });
     // Open drawer and create session
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /打开会话列表/ })).toBeDefined();
+      expect(screen.getByRole('button', { name: /会话历史/ })).toBeDefined();
     });
-    await user.click(screen.getByRole('button', { name: /打开会话列表/ }));
+    await user.click(screen.getByRole('button', { name: /会话历史/ }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
     });

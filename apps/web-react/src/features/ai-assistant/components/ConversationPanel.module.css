@@ -16,8 +16,9 @@
 
 .composerArea {
   border-top: 1px solid var(--rp-normal-border);
-  padding: 12px 16px;
+  padding: 12px 16px 16px;
   background: var(--rp-white, #fff);
+  flex-shrink: 0;
 }
 
 .welcome {

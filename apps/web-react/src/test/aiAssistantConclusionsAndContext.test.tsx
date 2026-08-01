@@ -17,9 +17,9 @@ describe('Conclusions and Context', () => {
     const user = userEvent.setup();
     render(<AssistantPage />, { wrapper: createTestWrapper() });
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /打开会话列表/ })).toBeDefined();
+      expect(screen.getByRole('button', { name: /会话历史/ })).toBeDefined();
     });
-    await user.click(screen.getByRole('button', { name: /打开会话列表/ }));
+    await user.click(screen.getByRole('button', { name: /会话历史/ }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
     });
@@ -42,9 +42,9 @@ describe('Conclusions and Context', () => {
     render(<AssistantPage />, { wrapper: createTestWrapper() });
     // Open drawer, create session
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /打开会话列表/ })).toBeDefined();
+      expect(screen.getByRole('button', { name: /会话历史/ })).toBeDefined();
     });
-    await user.click(screen.getByRole('button', { name: /打开会话列表/ }));
+    await user.click(screen.getByRole('button', { name: /会话历史/ }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
     });
@@ -90,7 +90,7 @@ describe('Accessibility', () => {
   it('drawer button has aria-label', async () => {
     render(<AssistantPage />, { wrapper: createTestWrapper() });
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /打开会话列表/ })).toBeDefined();
+      expect(screen.getByRole('button', { name: /会话历史/ })).toBeDefined();
     });
   });
 
@@ -98,9 +98,9 @@ describe('Accessibility', () => {
     const user = userEvent.setup();
     render(<AssistantPage />, { wrapper: createTestWrapper() });
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /打开会话列表/ })).toBeDefined();
+      expect(screen.getByRole('button', { name: /会话历史/ })).toBeDefined();
     });
-    await user.click(screen.getByRole('button', { name: /打开会话列表/ }));
+    await user.click(screen.getByRole('button', { name: /会话历史/ }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
     });

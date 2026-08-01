@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Result, Button, Tabs, Drawer, Segmented, message } from 'antd';
-import { MenuOutlined, MessageOutlined } from '@ant-design/icons';
+import { HistoryOutlined, MessageOutlined } from '@ant-design/icons';
 import { useSessions, useMessages, useSendTurn, useCreateTemporarySession } from '../hooks';
 import { useEnsureSession } from '../hooks';
 import { useGenerateStories } from '../story-hooks';
@@ -237,9 +237,10 @@ export function AssistantPage() {
             <div className={styles.headerLeft}>
               <Button
                 type="text"
-                icon={<MenuOutlined />}
+                icon={<HistoryOutlined />}
                 onClick={() => setDrawerOpen(true)}
-                aria-label="打开会话列表"
+                aria-label="会话历史"
+                title="会话历史"
               />
               <div className={styles.headerInfo}>
                 <div className={styles.headerTitle}>
@@ -350,7 +351,7 @@ export function AssistantPage() {
                     key: 'conclusions',
                     label: '结构化结论',
                     children: (
-                      <div style={{ flex: 1, overflow: 'hidden', height: 'calc(100vh - 120px)' }}>
+                      <div style={{ flex: 1, overflow: 'auto', minHeight: 0 }}>
                         <StructuredConclusionPanel sessionId={selectedSessionId!} />
                       </div>
                     ),
@@ -359,7 +360,7 @@ export function AssistantPage() {
                     key: 'context',
                     label: '上下文选择',
                     children: (
-                      <div style={{ flex: 1, overflow: 'hidden', height: 'calc(100vh - 120px)' }}>
+                      <div style={{ flex: 1, overflow: 'auto', minHeight: 0 }}>
                         <ContextSelectionPanel sessionId={selectedSessionId!} />
                       </div>
                     ),
