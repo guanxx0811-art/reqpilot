@@ -92,20 +92,23 @@ describe('HttpBrainstormAssistantApi — Sessions', () => {
     expect(session.projectId).toBeNull();
   });
 
-  it('getSession maps correctly', async () => {
-    mockFetch(200, {
-      id: 's-2',
-      project_id: null,
-      mode: 'temporary',
-      status: 'active',
-      title: '探索',
-      created_at: '2026-08-01T12:00:00Z',
-      updated_at: '2026-08-01T12:00:00Z',
+  it('getSession maps correctly and derives messageCount', async () => {
+    // getSession now fetches session + messages in parallel
+    const responses = [
+      { status: 200, body: { id: 's-2', project_id: null, mode: 'temporary', status: 'active', title: '探索', created_at: '2026-08-01T12:00:00Z', updated_at: '2026-08-01T12:00:00Z' } },
+      { status: 200, body: [{ id: 'm-1' }, { id: 'm-2' }] },
+    ];
+    let callIndex = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+      const r = responses[callIndex];
+      callIndex++;
+      return Promise.resolve(new Response(JSON.stringify(r.body), { status: r.status, headers: { 'Content-Type': 'application/json' } }));
     });
 
     const session = await api.getSession('s-2');
     expect(session.title).toBe('探索');
     expect(session.status).toBe('active');
+    expect(session.messageCount).toBe(2);
   });
 
   it('getSession throws AssistantApiError on 404', async () => {
@@ -397,9 +400,11 @@ describe('HttpBrainstormAssistantApi — Conclusions', () => {
     expect(callBody.expected_row_version).toBe(1);
   });
 
-  it('listRevisions maps backend revision format', async () => {
-    mockFetch(200, [
-      {
+  it('listRevisions maps backend revision format with conclusion enrichment', async () => {
+    // listRevisions now fetches revisions + conclusion in parallel
+    const responses = [
+      // Call 0: revisions list
+      { status: 200, body: [{
         id: 'r-1', item_id: 'c-1', revision_number: 1,
         previous_revision_id: null,
         content_snapshot: 'old content',
@@ -411,13 +416,30 @@ describe('HttpBrainstormAssistantApi — Conclusions', () => {
         proposed_by: 'ai',
         created_at: '2026-08-01T12:00:00Z',
         adopted_at: null, rejected_at: null,
-      },
-    ]);
+      }]},
+      // Call 1: conclusion fetch (enrichment)
+      { status: 200, body: {
+        id: 'c-1', session_id: 's-1', category: 'user_role',
+        content: 'current content', status: 'confirmed',
+        source_refs: [], assumptions_marker: false,
+        current_revision_number: 1, row_version: 2, sort_order: 0,
+        created_at: '2026-08-01T12:00:00Z', updated_at: '2026-08-01T12:00:00Z',
+        discarded_at: null,
+      }},
+    ];
+    let callIndex = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+      const r = responses[callIndex];
+      callIndex++;
+      return Promise.resolve(new Response(JSON.stringify(r.body), { status: r.status, headers: { 'Content-Type': 'application/json' } }));
+    });
 
     const revisions = await api.listRevisions('s-1', 'c-1');
     expect(revisions).toHaveLength(1);
     expect(revisions[0].previousContent).toBe('old content');
     expect(revisions[0].previousStatus).toBe('ai_suggested');
+    expect(revisions[0].newContent).toBe('current content');
+    expect(revisions[0].newStatus).toBe('confirmed');
     expect(revisions[0].source).toBe('ai_proposal');
     expect(revisions[0].conclusionItemId).toBe('c-1');
   });

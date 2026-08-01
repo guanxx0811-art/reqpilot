@@ -124,15 +124,18 @@ function mapConclusion(raw: Record<string, unknown>): ConclusionItemView {
   };
 }
 
-function mapRevision(raw: Record<string, unknown>): ConclusionRevisionView {
+function mapRevision(
+  raw: Record<string, unknown>,
+  overrides?: { newContent?: string; newStatus?: ConclusionRevisionView['newStatus'] },
+): ConclusionRevisionView {
   const r = mapKeysToCamel<Record<string, unknown>>(raw);
   return {
     id: String(r.id ?? ''),
     conclusionItemId: String(r.conclusionItemId ?? r.itemId ?? ''),
     previousContent: String(r.previousContent ?? r.contentSnapshot ?? ''),
     previousStatus: String(r.previousStatus ?? r.statusSnapshot ?? 'ai_suggested') as ConclusionRevisionView['previousStatus'],
-    newContent: String(r.newContent ?? ''),
-    newStatus: String(r.newStatus ?? r.statusSnapshot ?? 'ai_suggested') as ConclusionRevisionView['newStatus'],
+    newContent: overrides?.newContent ?? '',
+    newStatus: overrides?.newStatus ?? (String(r.statusSnapshot ?? 'ai_suggested') as ConclusionRevisionView['newStatus']),
     source: String(r.source ?? r.changeSource ?? 'ai_proposal') as ConclusionRevisionView['source'],
     createdAt: String(r.createdAt ?? new Date().toISOString()),
   };
@@ -186,8 +189,15 @@ export class HttpBrainstormAssistantApi implements BrainstormAssistantApi {
   async getSession(sessionId: string): Promise<AssistantSessionView> {
     const path = `${this.basePath}/sessions/${sessionId}`;
     try {
-      const raw = await apiClient.get<unknown>(path);
-      return mapSession(raw as Record<string, unknown>);
+      const [raw, msgsRaw] = await Promise.all([
+        apiClient.get<unknown>(path),
+        apiClient.get<unknown[]>(`${this.basePath}/sessions/${sessionId}/messages`).catch(() => []),
+      ]);
+      const session = mapSession(raw as Record<string, unknown>);
+      return {
+        ...session,
+        messageCount: Array.isArray(msgsRaw) ? msgsRaw.length : 0,
+      };
     } catch (e) {
       handleBrainstormError(e);
     }
@@ -376,10 +386,20 @@ export class HttpBrainstormAssistantApi implements BrainstormAssistantApi {
   }
 
   async listRevisions(sessionId: string, itemId: string): Promise<ConclusionRevisionView[]> {
-    const path = `${this.basePath}/sessions/${sessionId}/conclusions/${itemId}/revisions`;
+    const revPath = `${this.basePath}/sessions/${sessionId}/conclusions/${itemId}/revisions`;
+    const itemPath = `${this.basePath}/sessions/${sessionId}/conclusions/${itemId}`;
     try {
-      const raw = await apiClient.get<unknown[]>(path);
-      return (raw as Array<Record<string, unknown>>).map(mapRevision);
+      const [revsRaw, itemRaw] = await Promise.all([
+        apiClient.get<unknown[]>(revPath),
+        apiClient.get<unknown>(itemPath).catch(() => null),
+      ]);
+      const conclusion = itemRaw ? mapConclusion(itemRaw as Record<string, unknown>) : null;
+      return (revsRaw as Array<Record<string, unknown>>).map((r) =>
+        mapRevision(r, {
+          newContent: conclusion?.content,
+          newStatus: conclusion?.status,
+        }),
+      );
     } catch (e) {
       handleBrainstormError(e);
     }

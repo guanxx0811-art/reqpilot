@@ -6,6 +6,9 @@ import { getApiMode } from './api/http-client';
 
 const StoryApiContext = createContext<UserStoryAssistantApi | null>(null);
 
+// eslint-disable-next-line react-refresh/only-export-components
+export { setActiveStorySessionId, getActiveStorySessionId } from './api/story-session';
+
 function createStoryApi(): UserStoryAssistantApi {
   if (getApiMode() === 'http') {
     return new HttpUserStoryAssistantApi();

@@ -14,6 +14,7 @@ import type {
 } from '../story-schemas';
 import { mapKeysToCamel } from './dto-mapper';
 import { StoryApiError } from './story-errors';
+import { getActiveStorySessionId } from './story-session';
 
 // ── Error mapping ──
 
@@ -59,18 +60,28 @@ function handleStoryError(e: unknown): never {
 
 // ── DTO mappers ──
 
+/** readiness 三态映射：仅接受已知后端枚举值，未知值抛出 */
 function mapReadiness(raw: Record<string, unknown>): GenerationReadinessView {
   const r = mapKeysToCamel<Record<string, unknown>>(raw);
-  const readiness = String(r.readiness ?? 'insufficient');
+  const readiness = String(r.readiness ?? '');
   const canGenerate = r.canGenerate === true;
+
   let status: 'ready' | 'partial' | 'insufficient';
   if (readiness === 'ready' && canGenerate) {
     status = 'ready';
   } else if (readiness === 'partial') {
     status = 'partial';
-  } else {
+  } else if (readiness === 'insufficient') {
     status = 'insufficient';
+  } else if (!canGenerate) {
+    // Backend may omit readiness string when can_generate=false
+    status = 'insufficient';
+  } else {
+    throw new UnexpectedResponse(
+      `Unknown readiness value from backend: readiness=${readiness}, can_generate=${canGenerate}`,
+    );
   }
+
   return {
     sessionId: String(r.sessionId ?? ''),
     status,
@@ -104,7 +115,7 @@ function mapStorySummary(
     storyNumber: typeof s.storyNumber === 'number' ? s.storyNumber : 0,
     title: title ?? `Story #${s.storyNumber ?? '?'}`,
     status: String(s.status ?? 'draft') as UserStorySummaryView['status'],
-    adoptedVersionNumber: adoptedVersionNumber ?? (typeof s.adoptedVersionNumber === 'number' ? s.adoptedVersionNumber : null),
+    adoptedVersionNumber: adoptedVersionNumber ?? null,
     containsAssumptions: s.containsAssumptions === true,
     createdAt: String(s.createdAt ?? new Date().toISOString()),
     updatedAt: String(s.updatedAt ?? new Date().toISOString()),
@@ -123,7 +134,7 @@ function mapStoryDetail(
     storyNumber: typeof s.storyNumber === 'number' ? s.storyNumber : 0,
     title: title ?? `Story #${s.storyNumber ?? '?'}`,
     status: String(s.status ?? 'draft') as UserStoryDetailView['status'],
-    adoptedVersionNumber: adoptedVersionNumber ?? (typeof s.adoptedVersionNumber === 'number' ? s.adoptedVersionNumber : null),
+    adoptedVersionNumber: adoptedVersionNumber ?? null,
     containsAssumptions: s.containsAssumptions === true,
     adoptedVersionId: s.adoptedVersionId ? String(s.adoptedVersionId) : null,
     rowVersion: typeof s.rowVersion === 'number' ? s.rowVersion : 1,
@@ -159,7 +170,6 @@ function mapVersion(raw: Record<string, unknown>): UserStoryVersionView {
 
 function mapFieldDiff(raw: Record<string, unknown>): UserStoryFieldDiffView {
   const d = mapKeysToCamel<Record<string, unknown>>(raw);
-  // Backend FieldDiffRead uses old_value / new_value, mapped to oldValue / newValue
   const leftVal = d.leftValue ?? d.oldValue;
   const rightVal = d.rightValue ?? d.newValue;
   return {
@@ -176,17 +186,15 @@ function mapFieldDiff(raw: Record<string, unknown>): UserStoryFieldDiffView {
 
 export class HttpUserStoryAssistantApi implements UserStoryAssistantApi {
   private basePath = '/brainstorm';
-  /** storyId → sessionId 缓存，用于需要 session_id 但接口未传入的场景 */
-  private storySessionCache = new Map<string, string>();
 
-  private cacheSession(storyId: string, sessionId: string): void {
-    this.storySessionCache.set(storyId, sessionId);
-  }
-
-  private getCachedSession(storyId: string): string {
-    const sid = this.storySessionCache.get(storyId);
-    if (!sid) throw new StoryApiError('STORY_NOT_FOUND', `无法确定 Story ${storyId} 所属会话`);
-    return sid;
+  /**
+   * 获取当前活跃 session_id。
+   * 对于接口签名中未传入 sessionId 的方法（如 getStory / confirmStory 等），
+   * 依赖 AssistantPage 通过 setActiveStorySessionId() 设置的值。
+   * 页面刷新后只要 UI 选中了 session，即可正常读取。
+   */
+  private activeSessionId(): string {
+    return getActiveStorySessionId();
   }
 
   // ── Generation ──
@@ -238,14 +246,11 @@ export class HttpUserStoryAssistantApi implements UserStoryAssistantApi {
       const raw = await apiClient.get<unknown[]>(path);
       const stories = raw as Array<Record<string, unknown>>;
 
-      // Fetch version data in parallel for titles
       const enriched = await Promise.all(
         stories.map(async (story) => {
           const s = mapKeysToCamel<Record<string, unknown>>(story);
           const storyId = String(s.id ?? '');
-          this.cacheSession(storyId, sessionId);
 
-          // Try to get title from adopted version or latest version
           let title: string | undefined;
           let adoptedVersionNumber: number | null = null;
 
@@ -258,7 +263,7 @@ export class HttpUserStoryAssistantApi implements UserStoryAssistantApi {
               title = String(ver.title ?? '');
               adoptedVersionNumber = typeof ver.versionNumber === 'number' ? ver.versionNumber : null;
             } catch {
-              // fallback: use story number as title
+              // fallback
             }
           }
 
@@ -290,13 +295,12 @@ export class HttpUserStoryAssistantApi implements UserStoryAssistantApi {
   }
 
   async getStory(storyId: string): Promise<UserStoryDetailView> {
-    const sessionId = this.getCachedSession(storyId);
+    const sessionId = this.activeSessionId();
     const path = `${this.basePath}/sessions/${sessionId}/stories/${storyId}`;
     try {
       const raw = await apiClient.get<unknown>(path);
       const story = raw as Record<string, unknown>;
 
-      // Fetch version info for title
       let title: string | undefined;
       let adoptedVersionNumber: number | null = null;
       const s = mapKeysToCamel<Record<string, unknown>>(story);
@@ -321,7 +325,7 @@ export class HttpUserStoryAssistantApi implements UserStoryAssistantApi {
   }
 
   async confirmStory(storyId: string, expectedRowVersion: number): Promise<UserStoryDetailView> {
-    const sessionId = this.getCachedSession(storyId);
+    const sessionId = this.activeSessionId();
     const path = `${this.basePath}/sessions/${sessionId}/stories/${storyId}/confirm`;
     try {
       const raw = await apiClient.post<unknown>(path, { expected_row_version: expectedRowVersion });
@@ -332,7 +336,7 @@ export class HttpUserStoryAssistantApi implements UserStoryAssistantApi {
   }
 
   async discardStory(storyId: string, expectedRowVersion: number): Promise<void> {
-    const sessionId = this.getCachedSession(storyId);
+    const sessionId = this.activeSessionId();
     const path = `${this.basePath}/sessions/${sessionId}/stories/${storyId}`;
     try {
       await apiClient.del(path, { expected_row_version: expectedRowVersion });
@@ -344,7 +348,7 @@ export class HttpUserStoryAssistantApi implements UserStoryAssistantApi {
   // ── Versions ──
 
   async listStoryVersions(storyId: string): Promise<UserStoryVersionView[]> {
-    const sessionId = this.getCachedSession(storyId);
+    const sessionId = this.activeSessionId();
     const path = `${this.basePath}/sessions/${sessionId}/stories/${storyId}/versions`;
     try {
       const raw = await apiClient.get<unknown[]>(path);
@@ -355,7 +359,7 @@ export class HttpUserStoryAssistantApi implements UserStoryAssistantApi {
   }
 
   async getStoryVersion(storyId: string, versionId: string): Promise<UserStoryVersionView> {
-    const sessionId = this.getCachedSession(storyId);
+    const sessionId = this.activeSessionId();
     const path = `${this.basePath}/sessions/${sessionId}/stories/${storyId}/versions/${versionId}`;
     try {
       const raw = await apiClient.get<unknown>(path);
@@ -370,9 +374,8 @@ export class HttpUserStoryAssistantApi implements UserStoryAssistantApi {
     leftVersionId: string,
     rightVersionId: string,
   ): Promise<UserStoryFieldDiffView[]> {
-    const sessionId = this.getCachedSession(storyId);
+    const sessionId = this.activeSessionId();
 
-    // Backend compares by version NUMBER, not UUID. Resolve both UUIDs to numbers.
     const resolveVersionNumber = async (versionId: string): Promise<number> => {
       const vPath = `${this.basePath}/sessions/${sessionId}/stories/${storyId}/versions/${versionId}`;
       const vRaw = await apiClient.get<Record<string, unknown>>(vPath);
@@ -403,7 +406,7 @@ export class HttpUserStoryAssistantApi implements UserStoryAssistantApi {
     versionId: string,
     expectedRowVersion: number,
   ): Promise<UserStoryDetailView> {
-    const sessionId = this.getCachedSession(storyId);
+    const sessionId = this.activeSessionId();
     const path = `${this.basePath}/sessions/${sessionId}/stories/${storyId}/versions/${versionId}/adopt`;
     try {
       const raw = await apiClient.post<unknown>(path, { expected_row_version: expectedRowVersion });
@@ -420,7 +423,7 @@ export class HttpUserStoryAssistantApi implements UserStoryAssistantApi {
     data: StoryEditInput,
     expectedRowVersion: number,
   ): Promise<UserStoryDetailView> {
-    const sessionId = this.getCachedSession(storyId);
+    const sessionId = this.activeSessionId();
     const path = `${this.basePath}/sessions/${sessionId}/stories/${storyId}`;
 
     const body: Record<string, unknown> = {
@@ -440,9 +443,7 @@ export class HttpUserStoryAssistantApi implements UserStoryAssistantApi {
     };
 
     try {
-      // Backend returns StoryVersionRead, we need to fetch story to get UserStoryDetailView
       await apiClient.patch<unknown>(path, body);
-      // Re-fetch the story to get updated detail view
       const storyRaw = await apiClient.get<unknown>(
         `${this.basePath}/sessions/${sessionId}/stories/${storyId}`,
       );

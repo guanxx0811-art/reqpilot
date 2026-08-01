@@ -14,6 +14,7 @@ import { ContextSelectionPanel } from '../components/ContextSelectionPanel';
 import { ReadinessIndicator } from '../components/ReadinessIndicator';
 import { GenerationConfirmModal } from '../components/GenerationConfirmModal';
 import { StoryWorkspace } from '../components/StoryWorkspace';
+import { setActiveStorySessionId } from '../api/story-session';
 import styles from './AssistantPage.module.css';
 
 export function AssistantPage() {
@@ -32,6 +33,12 @@ export function AssistantPage() {
 
   const generateMutation = useGenerateStories();
   const createTempSession = useCreateTemporarySession();
+  const [justGeneratedCount, setJustGeneratedCount] = useState<number | null>(null);
+
+  // ── Sync active session ID for Story HTTP adapter ──
+  useEffect(() => {
+    setActiveStorySessionId(selectedSessionId ?? null);
+  }, [selectedSessionId]);
 
   // ── Messages for the active session (disabled when no session) ──
   const { data: messages } = useMessages(selectedSessionId);
@@ -80,7 +87,7 @@ export function AssistantPage() {
     setDrawerOpen(false);
   }, []);
 
-  // ── Generation ──
+  // ── Generation (stay in chat mode, offer "View Stories" action) ──
   const handleGenerate = useCallback(
     (acknowledgePartial?: boolean) => {
       if (!selectedSessionId) return;
@@ -91,9 +98,9 @@ export function AssistantPage() {
       generateMutation.mutate(
         { sessionId: selectedSessionId },
         {
-          onSuccess: () => {
-            message.success('User Stories 生成完成');
-            setAssistantMode('stories');
+          onSuccess: (batch) => {
+            message.success(`已生成 ${batch.storyCount} 条 User Stories`);
+            setJustGeneratedCount(batch.storyCount);
           },
           onError: (e) => {
             message.error(e instanceof Error ? e.message : '生成失败');
@@ -110,9 +117,9 @@ export function AssistantPage() {
     generateMutation.mutate(
       { sessionId: selectedSessionId, acknowledgePartial: true },
       {
-        onSuccess: () => {
-          message.success('User Stories 生成完成');
-          setAssistantMode('stories');
+        onSuccess: (batch) => {
+          message.success(`已生成 ${batch.storyCount} 条 User Stories`);
+          setJustGeneratedCount(batch.storyCount);
         },
         onError: (e) => {
           message.error(e instanceof Error ? e.message : '生成失败');
@@ -120,6 +127,11 @@ export function AssistantPage() {
       },
     );
   }, [selectedSessionId, generateMutation]);
+
+  const handleViewStories = useCallback(() => {
+    setJustGeneratedCount(null);
+    setAssistantMode('stories');
+  }, []);
 
   // ── Handle message send from empty session (state B) ──
   const handleEmptySessionSend = useCallback(
@@ -267,13 +279,13 @@ export function AssistantPage() {
           {!hasSession && assistantMode === 'stories' && (
             <div className={styles.welcome}>
               <div className={styles.welcomeContent}>
-                <h1 className={styles.welcomeTitle}>请先创建或选择一个会话</h1>
+                <h1 className={styles.welcomeTitle}>请选择一个需求会话</h1>
                 <p className={styles.welcomeDesc}>
-                  User Stories 需要基于具体需求会话生成。
+                  User Stories 基于需求对话生成。
                 </p>
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
                   <Button onClick={() => setDrawerOpen(true)}>
-                    选择已有会话
+                    选择历史会话
                   </Button>
                   <Button
                     type="primary"
@@ -281,13 +293,14 @@ export function AssistantPage() {
                       try {
                         const s = await createTempSession.mutateAsync();
                         setSelectedSessionId(s.id);
+                        setAssistantMode('chat');
                       } catch {
                         // error handled by mutation
                       }
                     }}
                     loading={createTempSession.isPending}
                   >
-                    新建会话
+                    开始新的需求对话
                   </Button>
                 </div>
               </div>
@@ -357,6 +370,26 @@ export function AssistantPage() {
                 onGenerate={handleGenerate}
                 isGenerating={generateMutation.isPending}
               />
+              {justGeneratedCount !== null && (
+                <div
+                  style={{
+                    margin: '8px 16px',
+                    padding: '10px 12px',
+                    background: '#f6ffed',
+                    border: '1px solid #b7eb8f',
+                    borderRadius: 6,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    fontSize: 13,
+                  }}
+                >
+                  <span>已生成 {justGeneratedCount} 条 User Stories</span>
+                  <Button type="primary" size="small" onClick={handleViewStories}>
+                    查看 User Stories
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         )}
