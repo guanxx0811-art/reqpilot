@@ -1,10 +1,12 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Spin, Button, Empty, message } from 'antd';
-import { PlusOutlined } from '@ant-design/icons';
+import { PlusOutlined, DownloadOutlined } from '@ant-design/icons';
 import { useStories, useReadiness, useGenerateStories } from '../story-hooks';
 import { StoryListPanel } from './StoryListPanel';
 import { StoryDetailPanel } from './StoryDetailPanel';
 import { GenerationConfirmModal } from './GenerationConfirmModal';
+import { ExportModal } from './ExportModal';
+import type { UserStorySummaryView } from '../story-schemas';
 import styles from './StoryWorkspace.module.css';
 
 interface StoryWorkspaceProps {
@@ -15,9 +17,17 @@ interface StoryWorkspaceProps {
 export function StoryWorkspace({ sessionId, onReturnToChat }: StoryWorkspaceProps) {
   const [selectedStoryId, setSelectedStoryId] = useState<string | undefined>(undefined);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const { data: stories, isLoading, isError, refetch } = useStories(sessionId);
   const { data: readiness } = useReadiness(sessionId);
   const generateMutation = useGenerateStories();
+
+  const selectedStory: UserStorySummaryView | undefined = useMemo(
+    () => (stories && selectedStoryId
+      ? stories.find((s) => s.id === selectedStoryId)
+      : undefined),
+    [stories, selectedStoryId],
+  );
 
   const doGenerate = (acknowledgePartial: boolean) => {
     generateMutation.mutate(
@@ -111,24 +121,35 @@ export function StoryWorkspace({ sessionId, onReturnToChat }: StoryWorkspaceProp
   // ── Stories exist ──
   return (
     <>
-      <div className={styles.workspace}>
-      <div className={styles.listPanel}>
-        <StoryListPanel
-          stories={stories}
-          selectedStoryId={selectedStoryId}
-          onSelect={setSelectedStoryId}
-        />
+      <div className={styles.workspaceRoot}>
+        <div className={styles.headerBar}>
+          <span className={styles.headerTitle}>User Stories 工作区</span>
+          <Button
+            icon={<DownloadOutlined />}
+            onClick={() => setExportOpen(true)}
+          >
+            导出
+          </Button>
+        </div>
+        <div className={styles.workspace}>
+        <div className={styles.listPanel}>
+          <StoryListPanel
+            stories={stories}
+            selectedStoryId={selectedStoryId}
+            onSelect={setSelectedStoryId}
+          />
+        </div>
+        <div className={styles.detailPanel}>
+          {selectedStoryId ? (
+            <StoryDetailPanel storyId={selectedStoryId} />
+          ) : (
+            <div className={styles.emptyState}>
+              请从左侧选择一个 Story
+            </div>
+          )}
+        </div>
       </div>
-      <div className={styles.detailPanel}>
-        {selectedStoryId ? (
-          <StoryDetailPanel storyId={selectedStoryId} />
-        ) : (
-          <div className={styles.emptyState}>
-            请从左侧选择一个 Story
-          </div>
-        )}
       </div>
-    </div>
     <GenerationConfirmModal
       open={confirmOpen}
       sessionId={sessionId}
@@ -138,6 +159,13 @@ export function StoryWorkspace({ sessionId, onReturnToChat }: StoryWorkspaceProp
       }}
       onCancel={() => setConfirmOpen(false)}
       isGenerating={generateMutation.isPending}
+    />
+    <ExportModal
+      open={exportOpen}
+      onClose={() => setExportOpen(false)}
+      sessionId={sessionId}
+      selectedStory={selectedStory}
+      stories={stories ?? []}
     />
   </>
   );

@@ -1,3 +1,26 @@
+.workspaceRoot {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.headerBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--rp-normal-border);
+  background: var(--rp-bg, #fafafa);
+  flex-shrink: 0;
+}
+
+.headerTitle {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--rp-title);
+}
+
 .workspace {
   display: flex;
   flex: 1;
