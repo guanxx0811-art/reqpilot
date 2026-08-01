@@ -159,16 +159,17 @@
 
 | ID | 级别 | 问题 | 状态 |
 | --- | --- | --- | --- |
-| F3-001 | Known | 手动创建 Story 未继承 `project_id` | 明确不修（10B1 范围外） |
-| REF-001 | Known | Refinement `request_id` 非幂等 | 明确不修（10B1 范围外） |
-| MYPY-001 | Pre-existing | 后端 57 mypy 类型错误（13 文件） | 后端分支 ea86a05 既有 |
+| UAT-001 | Resolved | Readiness 未即时刷新 | ✅ 已修复（`1cd9a7c`） |
+| UAT-006 | Resolved | Compare 路由被动态路由遮蔽 | ✅ 已修复（`3584679`） |
+| F3-001 | Resolved | 手动创建 Story 未继承 `project_id` | ✅ 已修复（`31f0f32`） |
+| REF-001 | Known | Refinement `request_id` 非幂等 | 仍保留 |
+| MYPY-001 | Pre-existing | 后端 57 mypy 类型错误（13 文件） | 独立分支处理 |
 | MODEL-001 | Known | 真实模型 refinement 质量未验证 | 需 ZAI_API_KEY |
 
 ## 8. 不属于 10B1 的范围
 
 以下功能明确属于 10B2 / 10C，不在本次交付范围：
 
-- F3-001：手动 Story `project_id` 继承修复
 - Refinement `request_id` 幂等修复
 - Story split / merge / regenerate
 - Manual Story create（非 AI 生成路径）
