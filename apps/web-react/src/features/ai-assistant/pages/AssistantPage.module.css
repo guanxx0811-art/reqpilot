@@ -181,8 +181,8 @@
 }
 
 .genSlot {
-  padding: 10px 16px;
-  min-height: 60px;
+  padding: 6px 16px;
+  height: 44px;
   display: flex;
   align-items: center;
 }
