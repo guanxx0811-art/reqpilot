@@ -115,6 +115,8 @@ export function useConfirmStory() {
     onSuccess: (_data, { storyId }) => {
       qc.invalidateQueries({ queryKey: storyKey(storyId) });
       qc.invalidateQueries({ queryKey: SESSIONS_ROOT });
+      // Also invalidate the story list so the sidebar reflects the new status
+      qc.invalidateQueries({ queryKey: ['stories'] });
     },
   });
 }
