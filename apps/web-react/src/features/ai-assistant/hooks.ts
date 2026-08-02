@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useBrainstormApi } from './context';
 import { readinessKey } from './story-hooks';
+import type { AssistantMessageView, BrainstormTurnView } from './schemas';
 
 // ── Query Keys ──
 
@@ -115,22 +116,129 @@ export function useMessages(sessionId: string | undefined) {
   });
 }
 
+interface SendTurnContext {
+  previousMessages: AssistantMessageView[] | undefined;
+  optimisticUserId: string;
+  optimisticAssistantId: string;
+}
+
 export function useSendTurn() {
   const api = useBrainstormApi();
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      sessionId,
-      content,
-    }: {
-      sessionId: string;
-      content: string;
-    }) => {
+  return useMutation<
+    BrainstormTurnView,
+    Error,
+    { sessionId: string; content: string },
+    SendTurnContext
+  >({
+    mutationFn: async ({ sessionId, content }) => {
       const result = await api.sendTurn(sessionId, content);
       if (result.status === 'failed') {
         throw new Error('AI 请求失败，请重试');
       }
       return result;
+    },
+    onMutate: async ({ sessionId, content }) => {
+      // 取消正在进行的 messages 查询，防止覆盖乐观更新
+      await qc.cancelQueries({ queryKey: messagesKey(sessionId) });
+
+      // 保存当前快照
+      const previousMessages = qc.getQueryData<AssistantMessageView[]>(
+        messagesKey(sessionId),
+      );
+
+      // 生成 client-only ID（不是合法 UUID，确保不与服务端 ID 碰撞）
+      const ts = Date.now();
+      const optimisticUserId = `client-${ts}-${Math.random().toString(36).slice(2, 9)}`;
+      const optimisticAssistantId = `client-loading-${ts}-${Math.random().toString(36).slice(2, 9)}`;
+
+      const optimisticUser: AssistantMessageView = {
+        id: optimisticUserId,
+        sessionId,
+        role: 'user',
+        content,
+        status: 'complete',
+        structuredExtractionStatus: null,
+        turnContextNote: null,
+        createdAt: new Date().toISOString(),
+      };
+
+      const optimisticAssistant: AssistantMessageView = {
+        id: optimisticAssistantId,
+        sessionId,
+        role: 'assistant',
+        content: '',
+        status: 'complete',
+        structuredExtractionStatus: null,
+        turnContextNote: null,
+        createdAt: new Date().toISOString(),
+      };
+
+      qc.setQueryData<AssistantMessageView[]>(messagesKey(sessionId), [
+        ...(previousMessages || []),
+        optimisticUser,
+        optimisticAssistant,
+      ]);
+
+      return { previousMessages, optimisticUserId, optimisticAssistantId };
+    },
+    onSuccess: (data, { sessionId }, context) => {
+      if (!context) return;
+
+      const current =
+        qc.getQueryData<AssistantMessageView[]>(messagesKey(sessionId)) || [];
+
+      // 移除乐观条目
+      const filtered = current.filter(
+        (m) =>
+          m.id !== context.optimisticUserId &&
+          m.id !== context.optimisticAssistantId,
+      );
+
+      // 插入真实消息
+      const realMessages: AssistantMessageView[] = [];
+      if (data.userMessage) {
+        realMessages.push(data.userMessage);
+      }
+      if (data.assistantMessage) {
+        realMessages.push(data.assistantMessage);
+      }
+
+      qc.setQueryData<AssistantMessageView[]>(messagesKey(sessionId), [
+        ...filtered,
+        ...realMessages,
+      ]);
+    },
+    onError: (_error, { sessionId }, context) => {
+      if (context?.previousMessages !== undefined) {
+        // 回滚到发送前快照（保留用户消息但移除 loading 指示器）
+        // 乐观用户消息转标记为 failed
+        const previous = context.previousMessages;
+        if (previous) {
+          // 如果发送前有消息，回滚到之前状态
+          qc.setQueryData<AssistantMessageView[]>(
+            messagesKey(sessionId),
+            previous,
+          );
+        } else {
+          // 如果发送前为空，保留用户消息并标记失败
+          const current =
+            qc.getQueryData<AssistantMessageView[]>(
+              messagesKey(sessionId),
+            ) || [];
+          const marked = current
+            .filter((m) => m.id !== context.optimisticAssistantId)
+            .map((m) =>
+              m.id === context.optimisticUserId
+                ? { ...m, status: 'failed' as const }
+                : m,
+            );
+          qc.setQueryData<AssistantMessageView[]>(
+            messagesKey(sessionId),
+            marked,
+          );
+        }
+      }
     },
     onSettled: (_data, _error, { sessionId }) => {
       qc.invalidateQueries({ queryKey: messagesKey(sessionId) });
@@ -402,11 +510,84 @@ export function useEnsureSession(): UseEnsureSessionResult {
         setCreatedSessionId(session.id);
         setIsCreating(false);
 
+        // ── Optimistic: 在 sendTurn 前插入乐观消息 ──
+        await qc.cancelQueries({ queryKey: messagesKey(session.id) });
+        const previousMessages = qc.getQueryData<AssistantMessageView[]>(
+          messagesKey(session.id),
+        );
+        const ts = Date.now();
+        const optimisticUserId = `client-${ts}-${Math.random().toString(36).slice(2, 9)}`;
+        const optimisticAssistantId = `client-loading-${ts}-${Math.random().toString(36).slice(2, 9)}`;
+
+        const optimisticUser: AssistantMessageView = {
+          id: optimisticUserId,
+          sessionId: session.id,
+          role: 'user',
+          content: message,
+          status: 'complete',
+          structuredExtractionStatus: null,
+          turnContextNote: null,
+          createdAt: new Date().toISOString(),
+        };
+        const optimisticAssistant: AssistantMessageView = {
+          id: optimisticAssistantId,
+          sessionId: session.id,
+          role: 'assistant',
+          content: '',
+          status: 'complete',
+          structuredExtractionStatus: null,
+          turnContextNote: null,
+          createdAt: new Date().toISOString(),
+        };
+        qc.setQueryData<AssistantMessageView[]>(messagesKey(session.id), [
+          ...(previousMessages || []),
+          optimisticUser,
+          optimisticAssistant,
+        ]);
+
         setIsSending(true);
         try {
-          await api.sendTurn(session.id, message);
+          const result = await api.sendTurn(session.id, message);
+          if (result.status === 'failed') {
+            throw new Error('AI 请求失败，请重试');
+          }
+          // 用真实消息替换乐观条目
+          const current =
+            qc.getQueryData<AssistantMessageView[]>(
+              messagesKey(session.id),
+            ) || [];
+          const filtered = current.filter(
+            (m) =>
+              m.id !== optimisticUserId && m.id !== optimisticAssistantId,
+          );
+          const realMessages: AssistantMessageView[] = [];
+          if (result.userMessage) realMessages.push(result.userMessage);
+          if (result.assistantMessage)
+            realMessages.push(result.assistantMessage);
+          qc.setQueryData<AssistantMessageView[]>(messagesKey(session.id), [
+            ...filtered,
+            ...realMessages,
+          ]);
           qc.invalidateQueries({ queryKey: messagesKey(session.id) });
           qc.invalidateQueries({ queryKey: conclusionsKey(session.id) });
+        } catch (sendError) {
+          // 保留用户消息，移除 AI loading，标记失败
+          const current =
+            qc.getQueryData<AssistantMessageView[]>(
+              messagesKey(session.id),
+            ) || [];
+          const marked = current
+            .filter((m) => m.id !== optimisticAssistantId)
+            .map((m) =>
+              m.id === optimisticUserId
+                ? { ...m, status: 'failed' as const }
+                : m,
+            );
+          qc.setQueryData<AssistantMessageView[]>(
+            messagesKey(session.id),
+            marked,
+          );
+          throw sendError;
         } finally {
           setIsSending(false);
         }
