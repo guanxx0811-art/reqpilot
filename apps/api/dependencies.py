@@ -563,26 +563,13 @@ def get_brainstorm_session_service(
 def get_skill_run_service(
     uow_factory: Annotated[Callable[[], UnitOfWork], Depends(get_uow_factory)],
 ) -> Any:
-    """构造 SkillRunService——Phase 10B1-A fake/stub Skill 执行。
-
-    10B1-A 使用 FakeModelGateway；后续批次替换为真实 ModelGateway。
-    """
-
-    from reqpilot.ai.skills.brainstorm_schemas import (
-        RequirementBrainstormOutput,
-        StructuredDelta,
-    )
+    """构造 SkillRunService——通过配置的 ModelGateway 执行 Skill。"""
     from reqpilot.ai.skills.executor import SkillExecutor
     from reqpilot.ai.skills.registry import create_default_registry
     from reqpilot.application.services.skill_run_service import SkillRunService
-    from tests.fakes.model_gateway import FakeModelGateway
 
     registry = create_default_registry()
-    fake_output = RequirementBrainstormOutput(
-        assistant_reply="stub reply",
-        structured_delta=StructuredDelta(actions=[], source_refs=[], assumptions=[]),
-    )
-    gateway = FakeModelGateway(result=fake_output)
+    gateway = get_model_gateway()
     executor = SkillExecutor(registry, gateway)
     return SkillRunService(uow_factory, executor)
 
@@ -611,62 +598,17 @@ def get_conclusion_service(
 
 
 def get_brainstorm_turn_service() -> Any:
-    """构造 BrainstormTurnService——Phase 10B1-B 头脑风暴 turn 编排。
-
-    10B1-B 使用 FakeModelGateway；后续批次替换为真实 ModelGateway。
-    """
-    from reqpilot.ai.skills.brainstorm_schemas import (
-        ConclusionDeltaItem,
-        RequirementBrainstormOutput,
-        StructuredDelta,
-    )
+    """构造 BrainstormTurnService——通过配置的 ModelGateway 执行。"""
     from reqpilot.ai.skills.executor import SkillExecutor
     from reqpilot.ai.skills.registry import create_default_registry
     from reqpilot.application.services.brainstorm_turn_service import (
         BrainstormTurnService,
     )
     from reqpilot.application.services.context_service import ContextService
-    from reqpilot.domain.enums import (
-        ConclusionCategory,
-        ConclusionDeltaAction,
-        ConclusionItemStatus,
-    )
-    from tests.fakes.model_gateway import FakeModelGateway
 
     uow_factory = get_uow_factory()
     registry = create_default_registry()
-    fake_output = RequirementBrainstormOutput(
-        assistant_reply="这是一个 fake 回复，用于测试头脑风暴 turn 编排。",
-        follow_up_needed=False,
-        follow_up_questions=[],
-        structured_delta=StructuredDelta(
-            actions=[
-                ConclusionDeltaItem(
-                    action=ConclusionDeltaAction.ADD,
-                    category=ConclusionCategory.USER_ROLE,
-                    content="测试用户角色",
-                    status=ConclusionItemStatus.AI_SUGGESTED,
-                    reason="fake extraction",
-                ),
-                ConclusionDeltaItem(
-                    action=ConclusionDeltaAction.ADD,
-                    category=ConclusionCategory.USER_GOAL,
-                    content="测试用户目标",
-                    status=ConclusionItemStatus.AI_SUGGESTED,
-                    reason="fake extraction",
-                ),
-            ],
-            source_refs=[],
-            assumptions=[],
-            readiness="partial",
-        ),
-        readiness="partial",
-        assumptions=[],
-        warnings=[],
-        model_provider="fake",
-        model_name="stub",
-    )
-    gateway = FakeModelGateway(result=fake_output)
+    gateway = get_model_gateway()
     executor = SkillExecutor(registry, gateway)
     context_service = ContextService(uow_factory)
     return BrainstormTurnService(uow_factory, executor, context_service)
@@ -678,37 +620,15 @@ def get_brainstorm_turn_service() -> Any:
 def get_story_generation_service(
     uow_factory: Annotated[Any, Depends(get_uow_factory)],
 ) -> Any:
-    """构造 StoryGenerationService——10B1-C 生成准备度和 batch 生成。"""
+    """构造 StoryGenerationService——通过配置的 ModelGateway 执行。"""
     from reqpilot.ai.skills.executor import SkillExecutor
     from reqpilot.ai.skills.registry import create_default_registry
-    from reqpilot.ai.skills.story_generation_schemas import (
-        StoryCandidate,
-        StoryGenerationOutput,
-    )
     from reqpilot.application.services.story_generation_service import (
         StoryGenerationService,
     )
-    from tests.fakes.model_gateway import FakeModelGateway
 
     registry = create_default_registry()
-    fake_output = StoryGenerationOutput(
-        batch_summary="fake batch",
-        stories=[
-            StoryCandidate(
-                title="Fake Story",
-                user_role="测试用户",
-                goal="测试目标",
-                business_value="测试价值",
-                description="测试描述",
-                acceptance_criteria=["验收标准 1"],
-            )
-        ],
-        assumptions=[],
-        warnings=[],
-        model_provider="fake",
-        model_name="stub",
-    )
-    gateway = FakeModelGateway(result=fake_output)
+    gateway = get_model_gateway()
     executor = SkillExecutor(registry, gateway)
     return StoryGenerationService(uow_factory, executor)
 
@@ -716,37 +636,16 @@ def get_story_generation_service(
 def get_story_refinement_service(
     uow_factory: Annotated[Any, Depends(get_uow_factory)],
 ) -> Any:
-    """构造 StoryRefinementService——10B1-C AI 调整、人工编辑、版本比较。"""
+    """构造 StoryRefinementService——通过配置的 ModelGateway 执行。"""
     from reqpilot.ai.skills.executor import SkillExecutor
     from reqpilot.ai.skills.registry import create_default_registry
-    from reqpilot.ai.skills.story_refinement_schemas import (
-        RefinementResult,
-        StoryRefinementOutput,
-    )
     from reqpilot.application.services.skill_run_service import SkillRunService
     from reqpilot.application.services.story_refinement_service import (
         StoryRefinementService,
     )
-    from tests.fakes.model_gateway import FakeModelGateway
 
     registry = create_default_registry()
-    fake_output = StoryRefinementOutput(
-        new_candidate_version=RefinementResult(
-            title="Fake Refined",
-            user_role="测试用户",
-            goal="测试目标",
-            business_value="测试价值",
-            description="调整后描述",
-            acceptance_criteria=["验收标准 1"],
-            change_summary="fake refinement",
-        ),
-        change_summary="fake refinement",
-        assumptions=[],
-        warnings=[],
-        model_provider="fake",
-        model_name="stub",
-    )
-    gateway = FakeModelGateway(result=fake_output)
+    gateway = get_model_gateway()
     executor = SkillExecutor(registry, gateway)
     skill_run_service = SkillRunService(uow_factory, executor)
     return StoryRefinementService(uow_factory, executor, skill_run_service)

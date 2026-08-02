@@ -345,52 +345,15 @@ def execute_brainstorm_turn(
     uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
 ) -> BrainstormTurnResponse:
     from apps.api.dependencies import get_context_service as _ctx
-    from reqpilot.ai.skills.brainstorm_schemas import (
-        ConclusionDeltaItem,
-        RequirementBrainstormOutput,
-        StructuredDelta,
-    )
+    from apps.api.dependencies import get_model_gateway as _gw
     from reqpilot.ai.skills.executor import SkillExecutor
     from reqpilot.ai.skills.registry import create_default_registry
     from reqpilot.application.services.brainstorm_turn_service import (
         BrainstormTurnService,
     )
-    from reqpilot.domain.enums import (
-        ConclusionCategory,
-        ConclusionDeltaAction,
-        ConclusionItemStatus,
-    )
-    from tests.fakes.model_gateway import FakeModelGateway
 
     registry = create_default_registry()
-    fake_output = RequirementBrainstormOutput(
-        assistant_reply="这是一个 fake 回复，用于测试头脑风暴 turn 编排。",
-        structured_delta=StructuredDelta(
-            actions=[
-                ConclusionDeltaItem(
-                    action=ConclusionDeltaAction.ADD,
-                    category=ConclusionCategory.USER_ROLE,
-                    content="测试用户角色",
-                    status=ConclusionItemStatus.AI_SUGGESTED,
-                ),
-                ConclusionDeltaItem(
-                    action=ConclusionDeltaAction.ADD,
-                    category=ConclusionCategory.USER_GOAL,
-                    content="测试用户目标",
-                    status=ConclusionItemStatus.AI_SUGGESTED,
-                ),
-            ],
-            source_refs=[],
-            assumptions=[],
-            readiness="partial",
-        ),
-        readiness="partial",
-        assumptions=[],
-        warnings=[],
-        model_provider="fake",
-        model_name="stub",
-    )
-    gateway = FakeModelGateway(result=fake_output)
+    gateway = _gw()
     executor = SkillExecutor(registry, gateway)
     context_service = _ctx(uow_factory)
     svc = BrainstormTurnService(uow_factory, executor, context_service)
@@ -465,23 +428,15 @@ def retry_structured_extraction(
     uow_factory: Annotated[Any, Depends(get_uow_factory)] = None,
 ) -> BrainstormTurnResponse:
     from apps.api.dependencies import get_context_service as _ctx
-    from reqpilot.ai.skills.brainstorm_schemas import (
-        RequirementBrainstormOutput,
-        StructuredDelta,
-    )
+    from apps.api.dependencies import get_model_gateway as _gw
     from reqpilot.ai.skills.executor import SkillExecutor
     from reqpilot.ai.skills.registry import create_default_registry
     from reqpilot.application.services.brainstorm_turn_service import (
         BrainstormTurnService,
     )
-    from tests.fakes.model_gateway import FakeModelGateway
 
     registry = create_default_registry()
-    fake_output = RequirementBrainstormOutput(
-        assistant_reply="fake retry reply",
-        structured_delta=StructuredDelta(actions=[], source_refs=[], assumptions=[]),
-    )
-    gateway = FakeModelGateway(result=fake_output)
+    gateway = _gw()
     executor = SkillExecutor(registry, gateway)
     context_service = _ctx(uow_factory)
     svc = BrainstormTurnService(uow_factory, executor, context_service)
