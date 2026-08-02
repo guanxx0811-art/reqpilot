@@ -218,12 +218,12 @@ export function AssistantPage() {
 
   return (
     <div className={styles.page}>
-      {/* API mode notice */}
-      <div className={styles.mockNotice}>
-        {getApiMode() === 'http'
-          ? 'HTTP API 模式 · 已接入真实后端 · 流式输出待接入'
-          : 'Mock API 演示 · 暂未接入真实后端和流式输出'}
-      </div>
+      {/* API mode notice — only show in mock mode */}
+      {getApiMode() !== 'http' && (
+        <div className={styles.mockNotice}>
+          Mock API 演示 · 暂未接入真实后端
+        </div>
+      )}
 
       {/* Session Drawer */}
       <Drawer

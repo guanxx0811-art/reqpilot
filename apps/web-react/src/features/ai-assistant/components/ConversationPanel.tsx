@@ -52,7 +52,22 @@ export function ConversationPanel({ sessionId, hideComposer = false }: Conversat
 
   // ── Send error banner ──
   const sendErrorBanner = sendError ? (
-    <AssistantStatusBanner type="conflict" message={sendError} />
+    <AssistantStatusBanner
+      type="server-error"
+      message={sendError}
+      onRetry={() => {
+        const lastUserMsg = [...(messages || [])].reverse().find(
+          (m) => m.role === 'user',
+        );
+        if (lastUserMsg) {
+          sendTurn.mutate({
+            sessionId,
+            content: lastUserMsg.content,
+          });
+        }
+      }}
+      isRetrying={isSending}
+    />
   ) : null;
 
   // ── Empty (no messages yet) ──
@@ -104,13 +119,17 @@ export function ConversationPanel({ sessionId, hideComposer = false }: Conversat
           />
         ))}
 
-        {isSending && (
-          <Skeleton
-            active
-            paragraph={{ rows: 2 }}
-            style={{ maxWidth: '75%', padding: '10px 14px' }}
-          />
-        )}
+        {isSending &&
+          !messages.some(
+            (m) =>
+              m.role === 'assistant' && m.id.startsWith('client-loading-'),
+          ) && (
+            <Skeleton
+              active
+              paragraph={{ rows: 2 }}
+              style={{ maxWidth: '75%', padding: '10px 14px' }}
+            />
+          )}
       </div>
 
       {!hideComposer && (
