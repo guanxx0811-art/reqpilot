@@ -81,7 +81,6 @@ export function StoryListPanel({
   );
 
   const eligibleCount = stories.filter((s) => checkEligibility(s).eligible).length;
-  const hasSelection = workOrderSelectedIds.length > 0;
 
   return (
     <div style={{ height: '100%', overflow: 'auto' }}>
@@ -102,13 +101,15 @@ export function StoryListPanel({
           type="primary"
           size="small"
           icon={<ThunderboltOutlined />}
-          disabled={isTemporarySession || (!hasSelection && eligibleCount < 2)}
+          disabled={isTemporarySession || workOrderSelectedIds.length < 2}
           title={
             isTemporarySession
               ? '临时会话不支持创建 WorkOrder'
-              : !hasSelection
+              : eligibleCount < 2
                 ? `至少需要 2 条符合条件的 Story（当前有 ${eligibleCount} 条）`
-                : undefined
+                : workOrderSelectedIds.length < 2
+                  ? `请选择至少 2 条 Story（已选 ${workOrderSelectedIds.length} 条）`
+                  : undefined
           }
           onClick={() => setModalOpen(true)}
         >
