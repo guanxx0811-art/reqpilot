@@ -79,8 +79,14 @@ class SkillExecutor:
         )
 
         # 4. 通过 ModelGateway 执行
-        model_provider = "fake"
-        model_name = "stub"
+        gw_class = type(self._gateway).__name__
+        model_name = str(getattr(self._gateway, '_model', 'unknown'))
+        model_provider = (
+            "deepseek" if "DeepSeek" in gw_class
+            else "zhipu" if "Zhipu" in gw_class
+            else "fake" if "Fake" in gw_class
+            else gw_class
+        )
         try:
             output = self._gateway.generate_structured(
                 role=skill_def.model_role,
