@@ -5,6 +5,7 @@ import { HistoryOutlined } from '@ant-design/icons';
 import { useSessions, useMessages, useSendTurn, useCreateTemporarySession } from '../hooks';
 import { useEnsureSession } from '../hooks';
 import { useGenerateStories } from '../story-hooks';
+import { getApiMode } from '../api/http-client';
 import { LoadingState } from '@/components/LoadingState';
 import { SessionSidebar } from '../components/SessionSidebar';
 import { ConversationPanel } from '../components/ConversationPanel';
@@ -217,9 +218,11 @@ export function AssistantPage() {
 
   return (
     <div className={styles.page}>
-      {/* Mock API notice */}
+      {/* API mode notice */}
       <div className={styles.mockNotice}>
-        Mock API 演示 · 暂未接入真实后端和流式输出
+        {getApiMode() === 'http'
+          ? 'HTTP API 模式 · 已接入真实后端 · 流式输出待接入'
+          : 'Mock API 演示 · 暂未接入真实后端和流式输出'}
       </div>
 
       {/* Session Drawer */}
