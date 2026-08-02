@@ -107,6 +107,15 @@ class ModelProtocolError(ModelGatewayError):
     """JSON 结构非法、schema 不匹配、index 不一致等协议错误。"""
 
 
+class ModelEmptyResponseError(ModelProtocolError):
+    """模型返回空 content（content 为 null、空字符串或缺失）。
+
+    用于 Brainstorm / Story generation 等结构化输出场景——
+    模型 HTTP 200 但 message.content 不可用。
+    调用方不得将此视为可重试的瞬时错误，也不得回退到 Fake。
+    """
+
+
 class ModelInvalidOutputError(ModelGatewayError):
     """模型 HTTP 协议正常，但业务输出不可使用。
 

@@ -20,6 +20,7 @@ from reqpilot.domain.enums import ModelCallStatus
 from reqpilot.domain.errors import (
     ModelAuthenticationError,
     ModelConfigurationError,
+    ModelEmptyResponseError,
     ModelGatewayError,
     ModelOutputTruncatedError,
     ModelProtocolError,
@@ -99,7 +100,22 @@ def _parse_envelope(
         raise ModelProtocolError("chat completion message 缺失或格式错误")
     content = msg.get("content")
     if not isinstance(content, str) or not content.strip():
-        raise ModelProtocolError("chat completion content 缺失、非 str 或空白")
+        rc = msg.get("reasoning_content")
+        _logger = logging.getLogger("reqpilot.model.deepseek")
+        _logger.warning(
+            "DeepSeek returned empty content. "
+            "finish_reason=%s content_type=%s content_len=%s "
+            "reasoning_content_len=%s msg_keys=%s",
+            finish_reason,
+            type(content).__name__,
+            len(str(content)) if content else 0,
+            len(str(rc)) if rc else 0,
+            list(msg.keys()),
+        )
+        raise ModelEmptyResponseError(
+            f"模型返回空 content（finish_reason={finish_reason}，"
+            f"reasoning_content={'有' if rc else '无'}）"
+        )
 
     prompt_tokens, completion_tokens, total_tokens = _parse_usage(body.get("usage"))
     return content, finish_reason, prompt_tokens, completion_tokens, total_tokens
