@@ -135,6 +135,14 @@ class ModelSchemaValidationError(ModelGatewayError):
     """
 
 
+class ModelOutputTruncatedError(ModelGatewayError):
+    """模型输出因 max_tokens 限制被截断（finish_reason=length）。
+
+    调用方可据此决定是否重试并提高 max_tokens，或向用户反馈需要简化请求。
+    即使 content 能部分解析，也不直接使用截断结果。
+    """
+
+
 # ------------------------------------------------------------------ #
 # Phase 10B1：AI 需求助手错误
 # ------------------------------------------------------------------ #

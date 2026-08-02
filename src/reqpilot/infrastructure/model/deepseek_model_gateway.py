@@ -22,6 +22,7 @@ from reqpilot.domain.errors import (
     ModelConfigurationError,
     ModelGatewayError,
     ModelProtocolError,
+    ModelOutputTruncatedError,
     ModelRateLimitError,
     ModelSchemaValidationError,
     ModelTransientError,
@@ -76,7 +77,8 @@ def _build_request_body(
 
 def _parse_envelope(
     body: dict[str, object],
-) -> tuple[str, int | None, int | None, int | None]:
+) -> tuple[str, str | None, int | None, int | None, int | None]:
+    """返回 (content, finish_reason, prompt_tokens, completion_tokens, total_tokens)。"""
     choices = body.get("choices")
     if not isinstance(choices, list):
         raise ModelProtocolError("chat completion choices 缺失或非列表")
@@ -87,7 +89,9 @@ def _parse_envelope(
         raise ModelProtocolError("chat completion choice 格式错误")
 
     finish_reason = choice.get("finish_reason")
-    if finish_reason not in ("stop", "length"):
+    if not isinstance(finish_reason, str):
+        finish_reason = None
+    if finish_reason not in ("stop", "length", None):
         raise ModelProtocolError(f"finish_reason 无效，实际: {finish_reason!r}")
 
     msg = choice.get("message")
@@ -98,7 +102,7 @@ def _parse_envelope(
         raise ModelProtocolError("chat completion content 缺失、非 str 或空白")
 
     prompt_tokens, completion_tokens, total_tokens = _parse_usage(body.get("usage"))
-    return content, prompt_tokens, completion_tokens, total_tokens
+    return content, finish_reason, prompt_tokens, completion_tokens, total_tokens
 
 
 def _parse_json_object(content: str) -> dict[str, object]:
@@ -216,75 +220,79 @@ class DeepSeekModelGateway:
         if not has_user:
             raise ValidationError("messages 必须包含至少一条 USER 消息")
 
-        body = _build_request_body(
-            model=self._model,
-            messages=messages,
-            output_schema=output_schema,
-            max_tokens=self._max_tokens,
-        )
-
         t0 = self._clock()
         error_type: str | None = None
         pt: int | None = None
         ct: int | None = None
         tt: int | None = None
-        try:
-            resp_body = self._http.post(self._endpoint, body, "")
-            content, pt, ct, tt = _parse_envelope(resp_body)
-            parsed_obj = _parse_json_object(content)
-            result: ModelOutputT = _validate_schema(parsed_obj, output_schema)
-            latency_ms = int((self._clock() - t0) * 1000.0)
-            _log_call(
-                logger=self._logger,
-                status="succeeded",
-                context=context,
-                role=role,
-                model=self._model,
-                latency_ms=latency_ms,
-                prompt_tokens=pt,
-                completion_tokens=ct,
-                total_tokens=tt,
-                error_type=None,
+
+        # Retry once on truncation with higher max_tokens
+        retry_max_tokens = min(self._max_tokens * 2, 131072)
+        for attempt in range(2):
+            mt = retry_max_tokens if attempt > 0 else self._max_tokens
+            body = _build_request_body(
+                model=self._model, messages=messages,
+                output_schema=output_schema, max_tokens=mt,
             )
-            self._record(
-                context, role, latency_ms, pt, ct, tt, ModelCallStatus.SUCCEEDED, True, None
-            )
-            return result
-        except (
-            ModelProtocolError,
-            ModelSchemaValidationError,
-            ModelAuthenticationError,
-            ModelConfigurationError,
-            ModelRateLimitError,
-            ModelTransientError,
-            ModelGatewayError,
-        ) as e:
-            error_type = type(e).__name__
-            latency_ms = int((self._clock() - t0) * 1000.0)
-            _log_call(
-                logger=self._logger,
-                status="failed",
-                context=context,
-                role=role,
-                model=self._model,
-                latency_ms=latency_ms,
-                prompt_tokens=pt,
-                completion_tokens=ct,
-                total_tokens=tt,
-                error_type=error_type,
-            )
-            self._record(
-                context,
-                role,
-                latency_ms,
-                pt,
-                ct,
-                tt,
-                ModelCallStatus.FAILED,
-                isinstance(e, ModelSchemaValidationError),
-                error_type,
-            )
-            raise
+            try:
+                resp_body = self._http.post(self._endpoint, body, "")
+                content, finish_reason, pt, ct, tt = _parse_envelope(resp_body)
+                if finish_reason == "length":
+                    if attempt == 0:
+                        continue  # retry with higher max_tokens
+                    raise ModelOutputTruncatedError(
+                        "模型输出超过长度限制，请重试或缩小需求范围"
+                    )
+                parsed_obj = _parse_json_object(content)
+                result: ModelOutputT = _validate_schema(parsed_obj, output_schema)
+                latency_ms = int((self._clock() - t0) * 1000.0)
+                _log_call(
+                    logger=self._logger, status="succeeded", context=context,
+                    role=role, model=self._model, latency_ms=latency_ms,
+                    prompt_tokens=pt, completion_tokens=ct, total_tokens=tt,
+                    error_type=None,
+                )
+                self._record(context, role, latency_ms, pt, ct, tt,
+                             ModelCallStatus.SUCCEEDED, True, None)
+                return result
+            except (
+                ModelProtocolError,
+                ModelSchemaValidationError,
+                ModelAuthenticationError,
+                ModelConfigurationError,
+                ModelRateLimitError,
+                ModelTransientError,
+                ModelGatewayError,
+            ) as e:
+                error_type = type(e).__name__
+                latency_ms = int((self._clock() - t0) * 1000.0)
+                _log_call(
+                    logger=self._logger,
+                    status="failed",
+                    context=context,
+                    role=role,
+                    model=self._model,
+                    latency_ms=latency_ms,
+                    prompt_tokens=pt,
+                    completion_tokens=ct,
+                    total_tokens=tt,
+                    error_type=error_type,
+                )
+                self._record(
+                    context,
+                    role,
+                    latency_ms,
+                    pt,
+                    ct,
+                    tt,
+                    ModelCallStatus.FAILED,
+                    isinstance(e, ModelSchemaValidationError),
+                    error_type,
+                )
+                raise
+
+        # Unreachable — all paths above return or raise
+        raise ModelGatewayError("model call failed: no result produced")
 
     def _record(
         self,
