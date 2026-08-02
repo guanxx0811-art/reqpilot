@@ -225,12 +225,12 @@ export function useSendTurn() {
       qc.setQueryData<AssistantMessageView[]>(messagesKey(sessionId), marked);
     },
     onSettled: (_data, error, { sessionId }) => {
-      // On success, onSuccess already set the query data directly.
-      // Only invalidate on error so the server state can be refetched.
+      // messages：仅 error 时 invalidate，success 由 onSuccess 直接写入
       if (error) {
         qc.invalidateQueries({ queryKey: messagesKey(sessionId) });
-        qc.invalidateQueries({ queryKey: conclusionsKey(sessionId) });
       }
+      // conclusions：无乐观写入，始终 invalidate 确保刷新
+      qc.invalidateQueries({ queryKey: conclusionsKey(sessionId) });
     },
   });
 }

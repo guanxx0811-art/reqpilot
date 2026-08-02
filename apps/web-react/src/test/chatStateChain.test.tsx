@@ -1,7 +1,7 @@
 /**
  * Chat 状态链回归测试：optimistic → loading → success → reconcile → error → banner
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   render,
   screen,
@@ -387,6 +387,139 @@ describe('Chat state chain — error handling', () => {
 
     // React Query retry: false → 仅一次尝试
     expect(result.current.failureCount).toBe(1);
+  });
+});
+
+// ════════════════════════════════════════════════════
+// Conclusions 刷新（success 后 invalidate conclusions）
+// ════════════════════════════════════════════════════
+describe('Chat state chain — conclusions refresh', () => {
+  it('C1: onSettled invalidates conclusions on success', async () => {
+    const api = createMockBrainstormAssistantApi('empty');
+    const session = await api.createTemporarySession();
+    const sessionId = session.id;
+    const { queryClient: qc, Wrapper } = createHookWrapper(api);
+
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
+
+    const { result } = renderHook(() => useSendTurn(), {
+      wrapper: Wrapper,
+    });
+
+    await act(async () => {
+      result.current.mutate({ sessionId, content: 'test' });
+    });
+
+    await waitFor(
+      () => {
+        expect(result.current.isSuccess).toBe(true);
+      },
+      { timeout: 5000 },
+    );
+
+    const conclusionsCalls = invalidateSpy.mock.calls.filter(
+      (call) =>
+        Array.isArray(call) &&
+        call[0] &&
+        typeof call[0] === 'object' &&
+        'queryKey' in call[0] &&
+        Array.isArray(call[0].queryKey) &&
+        call[0].queryKey[0] === 'assistantConclusions',
+    );
+    expect(conclusionsCalls.length).toBeGreaterThanOrEqual(1);
+    const firstCall = conclusionsCalls[0]!;
+    expect((firstCall[0] as any).queryKey).toEqual([
+      'assistantConclusions',
+      sessionId,
+    ]);
+
+    invalidateSpy.mockRestore();
+  });
+
+  it('C2: onSettled does NOT invalidate messages on success', async () => {
+    const api = createMockBrainstormAssistantApi('empty');
+    const session = await api.createTemporarySession();
+    const sessionId = session.id;
+    const { queryClient: qc, Wrapper } = createHookWrapper(api);
+
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
+
+    const { result } = renderHook(() => useSendTurn(), {
+      wrapper: Wrapper,
+    });
+
+    await act(async () => {
+      result.current.mutate({ sessionId, content: 'test' });
+    });
+
+    await waitFor(
+      () => {
+        expect(result.current.isSuccess).toBe(true);
+      },
+      { timeout: 5000 },
+    );
+
+    const messagesCalls = invalidateSpy.mock.calls.filter(
+      (call) =>
+        Array.isArray(call) &&
+        call[0] &&
+        typeof call[0] === 'object' &&
+        'queryKey' in call[0] &&
+        Array.isArray(call[0].queryKey) &&
+        call[0].queryKey[0] === 'assistantMessages',
+    );
+    // messages 在 success 时不应被 invalidate（由 onSuccess 直接写入）
+    expect(messagesCalls.length).toBe(0);
+
+    invalidateSpy.mockRestore();
+  });
+
+  it('C3: error path still invalidates both messages and conclusions', async () => {
+    const api = createThrowingMockApi();
+    const session = await api.createTemporarySession();
+    const sessionId = session.id;
+    const { queryClient: qc, Wrapper } = createHookWrapper(api);
+
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
+
+    const { result } = renderHook(() => useSendTurn(), {
+      wrapper: Wrapper,
+    });
+
+    await act(async () => {
+      result.current.mutate({ sessionId, content: 'test' });
+    });
+
+    await waitFor(
+      () => {
+        expect(result.current.isError).toBe(true);
+      },
+      { timeout: 5000 },
+    );
+
+    const messagesCalls = invalidateSpy.mock.calls.filter(
+      (call) =>
+        Array.isArray(call) &&
+        call[0] &&
+        typeof call[0] === 'object' &&
+        'queryKey' in call[0] &&
+        Array.isArray(call[0].queryKey) &&
+        call[0].queryKey[0] === 'assistantMessages',
+    );
+    const conclusionsCalls = invalidateSpy.mock.calls.filter(
+      (call) =>
+        Array.isArray(call) &&
+        call[0] &&
+        typeof call[0] === 'object' &&
+        'queryKey' in call[0] &&
+        Array.isArray(call[0].queryKey) &&
+        call[0].queryKey[0] === 'assistantConclusions',
+    );
+
+    expect(messagesCalls.length).toBeGreaterThanOrEqual(1);
+    expect(conclusionsCalls.length).toBeGreaterThanOrEqual(1);
+
+    invalidateSpy.mockRestore();
   });
 });
 
