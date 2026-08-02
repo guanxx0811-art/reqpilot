@@ -16,7 +16,7 @@ import {
 } from '@tanstack/react-query';
 import { ConfigProvider } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
-import { createContext, useContext, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { createTestWrapper } from './testUtils';
 import { AssistantPage } from '@/features/ai-assistant/pages/AssistantPage';
 import { BrainstormApiContext } from '@/features/ai-assistant/context';
@@ -24,6 +24,7 @@ import { useSendTurn } from '@/features/ai-assistant/hooks';
 import type { BrainstormAssistantApi } from '@/features/ai-assistant/api/interface';
 import type { BrainstormTurnView } from '@/features/ai-assistant/schemas';
 import type { AssistantMessageView } from '@/features/ai-assistant/schemas';
+import { createMockBrainstormAssistantApi } from '@/features/ai-assistant/api/mock';
 
 // ── Helper: 创建 session 并发首条消息 ──
 async function createSessionAndType(
@@ -50,18 +51,18 @@ async function createSessionAndType(
 
 // ── Helper：创建抛错的 mock API ──
 function createThrowingMockApi(): BrainstormAssistantApi {
-  const { createMockBrainstormAssistantApi } =
-    require('@/features/ai-assistant/api/mock');
   const base = createMockBrainstormAssistantApi('empty');
-  return {
-    ...base,
-    sendTurn: async (
-      _sessionId: string,
-      _content: string,
-    ): Promise<BrainstormTurnView> => {
-      throw new Error('SIMULATED_NETWORK_ERROR');
+  // 用 Proxy 拦截 sendTurn，其余方法委托给 base
+  return new Proxy(base, {
+    get(target, prop, receiver) {
+      if (prop === 'sendTurn') {
+        return async (): Promise<BrainstormTurnView> => {
+          throw new Error('SIMULATED_NETWORK_ERROR');
+        };
+      }
+      return Reflect.get(target, prop, receiver);
     },
-  };
+  }) as BrainstormAssistantApi;
 }
 
 // ── Helper：创建注入自定义 API 的 hook wrapper ──
