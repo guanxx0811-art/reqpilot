@@ -119,14 +119,20 @@ export function useSendTurn() {
   const api = useBrainstormApi();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       sessionId,
       content,
     }: {
       sessionId: string;
       content: string;
-    }) => api.sendTurn(sessionId, content),
-    onSuccess: (_turn, { sessionId }) => {
+    }) => {
+      const result = await api.sendTurn(sessionId, content);
+      if (result.status === 'failed') {
+        throw new Error('AI 请求失败，请重试');
+      }
+      return result;
+    },
+    onSettled: (_data, _error, { sessionId }) => {
       qc.invalidateQueries({ queryKey: messagesKey(sessionId) });
       qc.invalidateQueries({ queryKey: conclusionsKey(sessionId) });
     },

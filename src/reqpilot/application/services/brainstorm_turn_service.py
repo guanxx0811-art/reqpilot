@@ -363,13 +363,17 @@ class BrainstormTurnService:
             if exec_result is not None and exec_result.status == SkillRunStatus.SUCCEEDED:
                 fresh.status = SkillRunStatus.SUCCEEDED
                 fresh.result_status = SkillRunResultStatus.VALID
+                fresh.model_provider = exec_result.model_provider
+                fresh.model_name = exec_result.model_name
+                fresh.model_params_snapshot = {
+                    "provider": exec_result.model_provider,
+                    "model": exec_result.model_name,
+                }
             else:
                 fresh.status = SkillRunStatus.FAILED
-                fresh.error_type = exec_error
-
-            fresh.model_provider = "fake"
-            fresh.model_name = "stub"
-            fresh.model_params_snapshot = {"provider": "fake", "model": "stub"}
+                fresh.error_type = (
+                    exec_result.error if exec_result is not None else exec_error
+                )
             fresh.started_at = now
             fresh.completed_at = datetime.now(UTC)
             fresh.latency_ms = int((fresh.completed_at - now).total_seconds() * 1000)

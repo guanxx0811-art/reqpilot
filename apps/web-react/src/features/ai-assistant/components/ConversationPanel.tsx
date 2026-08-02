@@ -19,6 +19,7 @@ export function ConversationPanel({ sessionId, hideComposer = false }: Conversat
 
   const isArchived = session?.status === 'archived';
   const isSending = sendTurn.isPending;
+  const sendError = sendTurn.isError ? (sendTurn.error instanceof Error ? sendTurn.error.message : '发送失败') : null;
 
   const handleSend = (content: string) => {
     sendTurn.mutate({ sessionId, content });
@@ -48,6 +49,11 @@ export function ConversationPanel({ sessionId, hideComposer = false }: Conversat
       </div>
     );
   }
+
+  // ── Send error banner ──
+  const sendErrorBanner = sendError ? (
+    <AssistantStatusBanner type="conflict" message={sendError} />
+  ) : null;
 
   // ── Empty (no messages yet) ──
   if (!messages || messages.length === 0) {
@@ -82,6 +88,7 @@ export function ConversationPanel({ sessionId, hideComposer = false }: Conversat
       {isArchived && (
         <AssistantStatusBanner type="archived" />
       )}
+      {sendErrorBanner}
 
       <div className={styles.messageList} role="log" aria-live="polite">
         {messages.map((msg) => (
