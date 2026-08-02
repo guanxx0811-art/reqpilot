@@ -67,6 +67,28 @@ _ALLOWED_EXTENSIONS = frozenset({"pdf", "docx", "pptx", "xlsx", "txt"})
 _STALE_TIMEOUT = timedelta(minutes=10)
 
 
+def get_model_gateway() -> ModelGateway:
+    """构造 ModelGateway——real=deepseek / fake 禁用正常运行。"""
+    settings = get_settings()
+    if settings.model_gateway_mode != "real":
+        raise ValueError(f"MODEL_GATEWAY_MODE={settings.model_gateway_mode}，非 real 模式不支持")
+    if settings.model_provider == "deepseek":
+        if not settings.deepseek_api_key or not settings.deepseek_api_key.strip():
+            raise ValueError("DEEPSEEK_API_KEY 未配置")
+        from reqpilot.infrastructure.model.deepseek_model_gateway import (
+            DeepSeekModelGateway,
+        )
+        return DeepSeekModelGateway(
+            api_key=settings.deepseek_api_key.strip(),
+            endpoint=settings.deepseek_chat_endpoint.strip(),
+            model=settings.model_fast.strip(),
+            max_tokens=settings.model_standard_max_tokens,
+            timeout=settings.model_timeout_seconds,
+            max_retries=settings.model_max_retries,
+        )
+    raise ValueError(f"不支持的 MODEL_PROVIDER: {settings.model_provider}")
+
+
 def get_project_repository(session: SessionDep) -> ProjectRepository:
     return SqlAlchemyProjectRepository(session)
 

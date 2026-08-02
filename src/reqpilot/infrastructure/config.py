@@ -98,6 +98,12 @@ class Settings(BaseSettings):
     rerank_max_documents: int = 128
     rerank_max_document_chars: int = 4096
 
+    # ── Model Gateway ──
+    model_gateway_mode: str = "fake"  # "real" | "fake"
+    model_provider: str = ""  # "deepseek" | empty
+    deepseek_api_key: str = ""
+    deepseek_chat_endpoint: str = "https://api.deepseek.com/chat/completions"
+
     # P5-B4-I5: Worker 配置
     worker_id: str = "reqpilot-worker-1"
     worker_poll_interval: float = 10.0
