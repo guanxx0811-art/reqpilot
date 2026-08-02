@@ -45,6 +45,7 @@ from reqpilot.domain.enums import GenerationKind
 from reqpilot.domain.errors import (
     RequestIdPayloadConflictError,
     SessionNotFoundError,
+    SkillRunAlreadyActiveError,
     StaleSkillResultError,
     StoryAdoptedVersionRequiredError,
     StoryAlreadyConfirmedError,
@@ -335,6 +336,12 @@ def refine_story(
         raise HTTPException(status_code=422, detail=str(e)) from e
     except StoryMergeRequiresMultipleStoriesError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+    except RequestIdPayloadConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except SkillRunAlreadyActiveError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except StaleSkillResultError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
 
     # Build new_version from result
     new_version_read: StoryVersionRead | None = None
@@ -347,7 +354,7 @@ def refine_story(
                 new_version_read = _version_to_read(new_version, story.adopted_version_id)
 
     return StoryRefinementRead(
-        skill_run_id=uuid4(),
+        skill_run_id=UUID(str(result.get("skill_run_id", uuid4()))),
         operation=body.operation,
         new_version=new_version_read,
         change_summary=str(result.get("change_summary", "")),
