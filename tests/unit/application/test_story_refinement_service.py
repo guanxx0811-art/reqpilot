@@ -1,4 +1,4 @@
-"""StoryRefinementService 单元测试——F4 base_version_id 契约。"""
+"""StoryRefinementService 单元测试——F4 base_version_id、SkillRun 持久化与幂等。"""
 
 from __future__ import annotations
 
@@ -15,14 +15,20 @@ from reqpilot.ai.skills.story_refinement_schemas import (
     StoryRefinementOutput,
 )
 from reqpilot.application.services.story_refinement_service import StoryRefinementService
+from reqpilot.domain.brainstorm.entity import SkillRun
 from reqpilot.domain.brainstorm.story_entity import (
     UserStorySourceRef,
     UserStoryVersion,
 )
-from reqpilot.domain.enums import StoryChangeSource
+from reqpilot.domain.enums import (
+    SkillRunStatus,
+    StoryChangeSource,
+)
 from reqpilot.domain.errors import (
+    RequestIdPayloadConflictError,
     StoryDiscardedError,
     StoryNotFoundError,
+    StoryRefinementOutputInvalidError,
     StoryVersionNotFoundError,
 )
 
@@ -36,6 +42,7 @@ class FakeUserStory:
     status: str = "draft"
     adopted_version_id: UUID | None = None
     discarded_at: str | None = None
+    project_id: UUID | None = None
 
     def adopt_version(self, version_id: UUID) -> None:
         self.adopted_version_id = version_id
@@ -60,6 +67,7 @@ class FakeUserStoryRepository:
 class FakeUserStoryVersionRepository:
     def __init__(self) -> None:
         self.versions: dict[UUID, UserStoryVersion] = {}
+        self._bv: list[UserStorySourceRef] = []
 
     def get_by_id(self, version_id: UUID) -> UserStoryVersion | None:
         return self.versions.get(version_id)
@@ -73,7 +81,10 @@ class FakeUserStoryVersionRepository:
         return version
 
     def create_batch(self, entities: list[UserStorySourceRef]) -> None:
-        pass
+        self._bv.extend(entities)
+
+    def list_by_story(self, story_id: UUID) -> list[UserStoryVersion]:
+        return [v for v in self.versions.values() if v.story_id == story_id]
 
     def get_by_story_and_number(
         self, story_id: UUID, version_number: int
@@ -96,11 +107,47 @@ class FakeBrainstormSession:
 
 
 class FakeBrainstormSessionRepository:
+    def __init__(self) -> None:
+        self._sessions: dict[UUID, FakeBrainstormSession] = {}
+
     def get_by_id_any(self, session_id: UUID) -> FakeBrainstormSession | None:
         return self._sessions.get(session_id)
 
+
+class FakeSkillRunRepository:
+    """Fake SkillRun 仓库——支持幂等、active 与 stale intent 检查。"""
+
     def __init__(self) -> None:
-        self._sessions: dict[UUID, FakeBrainstormSession] = {}
+        self.runs: dict[UUID, SkillRun] = {}
+
+    def create(self, run: SkillRun) -> SkillRun:
+        self.runs[run.id] = run
+        return run
+
+    def get_by_id(self, run_id: UUID) -> SkillRun | None:
+        return self.runs.get(run_id)
+
+    def update(self, run: SkillRun) -> SkillRun:
+        self.runs[run.id] = run
+        return run
+
+    def find_by_request_id(self, session_id: UUID, request_id: UUID) -> SkillRun | None:
+        for r in self.runs.values():
+            if r.session_id == session_id and r.request_id == request_id:
+                return r
+        return None
+
+    def find_active_by_session(self, session_id: UUID) -> SkillRun | None:
+        for r in self.runs.values():
+            if r.session_id == session_id and r.status in (
+                SkillRunStatus.QUEUED,
+                SkillRunStatus.RUNNING,
+            ):
+                return r
+        return None
+
+    def find_newer_intent(self, session_id: UUID, generation_intent_id: UUID) -> SkillRun | None:
+        return None
 
 
 class FakeUoW:
@@ -110,6 +157,7 @@ class FakeUoW:
         self.conclusion_items = FakeConclusionItemRepository()
         self.user_story_source_refs = FakeUserStoryVersionRepository()
         self.brainstorm_sessions = FakeBrainstormSessionRepository()
+        self.skill_runs = FakeSkillRunRepository()
         self.committed = False
 
     def commit(self) -> None:
@@ -159,9 +207,15 @@ def _make_refinement_output(
 class FakeSkillExecutor:
     """确定性 fake SkillExecutor，返回预先配置的输出。"""
 
-    def __init__(self, output: StoryRefinementOutput | None = None, fail: bool = False) -> None:
+    def __init__(
+        self,
+        output: StoryRefinementOutput | None = None,
+        fail: bool = False,
+        error_msg: str = "model error",
+    ) -> None:
         self._output = output or _make_refinement_output()
         self._fail = fail
+        self._error_msg = error_msg
         self.calls: list[SkillExecutionRequest] = []
 
     def execute(self, request: SkillExecutionRequest) -> SkillExecutionResult:
@@ -171,17 +225,17 @@ class FakeSkillExecutor:
                 skill_name=request.skill_name,
                 skill_version=request.skill_version,
                 task_id=request.generation_intent_id,
-                status="failed",
+                status=SkillRunStatus.FAILED,
                 output_payload=None,
                 model_provider="fake",
                 model_name="stub",
-                error="model error",
+                error=self._error_msg,
             )
         return SkillExecutionResult(
             skill_name=request.skill_name,
             skill_version=request.skill_version,
             task_id=request.generation_intent_id,
-            status="succeeded",
+            status=SkillRunStatus.SUCCEEDED,
             output_payload=self._output,
             model_provider="fake",
             model_name="stub",
@@ -201,12 +255,12 @@ def _make_service(
     return StoryRefinementService(
         uow_factory=lambda: uow,
         executor=executor,  # type: ignore[arg-type]
-        skill_run_service=None,  # type: ignore[arg-type]  # not used in refine()
+        skill_run_service=None,
     )
 
 
 def _make_version(story_id: UUID, **kwargs: object) -> UserStoryVersion:
-    defaults = {
+    defaults: dict[str, object] = {
         "id": uuid4(),
         "story_id": story_id,
         "version_number": 1,
@@ -261,7 +315,6 @@ class TestBaseVersionIdExplicit:
             base_version_id=base_vid,
         )
 
-        # 验证输入使用了指定的基础版本
         assert executor.calls
         skill_input = executor.calls[0].input_payload
         assert isinstance(skill_input, StoryRefinementInput)
@@ -373,18 +426,14 @@ class TestNewVersionCreated:
             base_version_id=base_vid,
         )
 
-        # 检查返回了 new_version_id
         assert result["new_version_id"] is not None
         assert isinstance(result["new_version_id"], str)
 
-        # 检查版本已持久化
         new_vid = UUID(str(result["new_version_id"]))
         new_version = uow.user_story_versions.get_by_id(new_vid)
         assert new_version is not None
         assert new_version.change_source == StoryChangeSource.AI_REFINEMENT
         assert new_version.title == "优化后标题"
-
-        # 检查 commit 已调用
         assert uow.committed
 
 
@@ -476,7 +525,6 @@ class TestNoAutoAdopt:
             base_version_id=original_adopted,
         )
 
-        # adopted_version_id 不变
         assert story.adopted_version_id == original_adopted
 
 
@@ -507,7 +555,6 @@ class TestStoryStatusUnchanged:
             base_version_id=base_vid,
         )
 
-        # status 不变
         assert story.status == "draft"
 
 
@@ -538,10 +585,11 @@ class TestStoryDiscarded:
 
     # ── compare_versions ──
 
-    def test_compare_versions_different_title_description(self):
+    def test_compare_versions_different_title_description(self) -> None:
         story_id = uuid4()
         v1 = _make_version(
-            story_id, version_number=1,
+            story_id,
+            version_number=1,
             title="Fake Story",
             description="测试描述",
             user_role="用户",
@@ -549,7 +597,8 @@ class TestStoryDiscarded:
             business_value="价值",
         )
         v2 = _make_version(
-            story_id, version_number=2,
+            story_id,
+            version_number=2,
             title="Fake Refined",
             description="调整后描述",
             user_role="用户",
@@ -557,55 +606,45 @@ class TestStoryDiscarded:
             business_value="价值",
         )
         uow = FakeUoW()
-        uow.user_stories.stories[story_id] = FakeUserStory(
-            id=story_id, session_id=uuid4()
-        )
+        uow.user_stories.stories[story_id] = FakeUserStory(id=story_id, session_id=uuid4())
         uow.user_story_versions.versions[v1.id] = v1
         uow.user_story_versions.versions[v2.id] = v2
         svc = _make_service(uow)
 
         diffs = svc.compare_versions(story_id, 1, 2)
-        assert len(diffs) >= 2  # title + description changed
+        assert len(diffs) >= 2
 
-    def test_compare_versions_same_content(self):
+    def test_compare_versions_same_content(self) -> None:
         story_id = uuid4()
         v = _make_version(story_id, version_number=1, title="Same", description="Same")
         v2 = _make_version(story_id, version_number=2, title="Same", description="Same")
         uow = FakeUoW()
-        uow.user_stories.stories[story_id] = FakeUserStory(
-            id=story_id, session_id=uuid4()
-        )
+        uow.user_stories.stories[story_id] = FakeUserStory(id=story_id, session_id=uuid4())
         uow.user_story_versions.versions[v.id] = v
         uow.user_story_versions.versions[v2.id] = v2
         svc = _make_service(uow)
 
         diffs = svc.compare_versions(story_id, 1, 2)
-        # Same data → all 10 fields are "unchanged"
         assert len(diffs) == 10
 
-    def test_compare_versions_cross_story_blocked(self):
+    def test_compare_versions_cross_story_blocked(self) -> None:
         story_a = uuid4()
         story_b = uuid4()
         v1 = _make_version(story_a, version_number=1, title="A")
         v2 = _make_version(story_b, version_number=1, title="B")
         uow = FakeUoW()
-        uow.user_stories.stories[story_a] = FakeUserStory(
-            id=story_a, session_id=uuid4()
-        )
-        uow.user_stories.stories[story_b] = FakeUserStory(
-            id=story_b, session_id=uuid4()
-        )
+        uow.user_stories.stories[story_a] = FakeUserStory(id=story_a, session_id=uuid4())
+        uow.user_stories.stories[story_b] = FakeUserStory(id=story_b, session_id=uuid4())
         uow.user_story_versions.versions[v1.id] = v1
         uow.user_story_versions.versions[v2.id] = v2
         svc = _make_service(uow)
 
-        # v2 belongs to story_b, not found under story_a → empty
         diffs = svc.compare_versions(story_a, 1, 2)
         assert diffs == []
 
-    # ── F3-001: manual_create project_id ──
+    # ── manual_create ──
 
-    def test_manual_create_inherits_project_id_from_session(self):
+    def test_manual_create_inherits_project_id_from_session(self) -> None:
         session_id = uuid4()
         project_id = uuid4()
         uow = FakeUoW()
@@ -625,7 +664,7 @@ class TestStoryDiscarded:
         assert story.project_id == project_id
         assert story.session_id == session_id
 
-    def test_manual_create_session_not_found(self):
+    def test_manual_create_session_not_found(self) -> None:
         svc = _make_service()
         with pytest.raises(StoryNotFoundError):
             svc.manual_create(
@@ -635,4 +674,458 @@ class TestStoryDiscarded:
                 goal="目标",
                 business_value="价值",
                 acceptance_criteria=["AC"],
+            )
+
+
+# ── SkillRun persistence & idempotency tests ──
+
+
+class TestSkillRunPersistence:
+    """refinement 成功时创建真实 SkillRun 记录。"""
+
+    def test_creates_skill_run_on_success(self) -> None:
+        story_id = uuid4()
+        base_vid = uuid4()
+        base_version = _make_version(story_id, id=base_vid)
+
+        uow = FakeUoW()
+        uow.user_stories.stories[story_id] = FakeUserStory(
+            id=story_id, session_id=uuid4(), adopted_version_id=base_vid
+        )
+        uow.user_story_versions.versions[base_vid] = base_version
+
+        svc = _make_service(uow)
+
+        result = svc.refine(
+            session_id=uow.user_stories.stories[story_id].session_id,
+            story_id=story_id,
+            operation="rewrite",
+            user_instruction="test",
+            request_id=uuid4(),
+            generation_intent_id=uuid4(),
+            base_version_id=base_vid,
+        )
+
+        # skill_run_id 来自数据库
+        skill_run_id_raw = result.get("skill_run_id")
+        assert skill_run_id_raw is not None
+        assert isinstance(skill_run_id_raw, str)
+
+        run_id = UUID(str(skill_run_id_raw))
+        run = uow.skill_runs.get_by_id(run_id)
+        assert run is not None
+        assert run.skill_name == "user_story_refinement"
+        assert run.skill_version == "1.0.0"
+        assert run.status == SkillRunStatus.SUCCEEDED
+
+    def test_records_provider_and_model_on_success(self) -> None:
+        story_id = uuid4()
+        base_vid = uuid4()
+        base_version = _make_version(story_id, id=base_vid)
+
+        uow = FakeUoW()
+        uow.user_stories.stories[story_id] = FakeUserStory(
+            id=story_id, session_id=uuid4(), adopted_version_id=base_vid
+        )
+        uow.user_story_versions.versions[base_vid] = base_version
+
+        svc = _make_service(uow)
+
+        result = svc.refine(
+            session_id=uow.user_stories.stories[story_id].session_id,
+            story_id=story_id,
+            operation="rewrite",
+            user_instruction="test",
+            request_id=uuid4(),
+            generation_intent_id=uuid4(),
+            base_version_id=base_vid,
+        )
+
+        run_id = UUID(str(result["skill_run_id"]))
+        run = uow.skill_runs.get_by_id(run_id)
+        assert run is not None
+        assert run.model_provider == "fake"
+        assert run.model_name == "stub"
+        assert run.model_params_snapshot == {"provider": "fake", "model": "stub"}
+
+    def test_api_skill_run_id_matches_db_record(self) -> None:
+        """API skill_run_id 与数据库记录一致（非 uuid4 伪造）。"""
+        story_id = uuid4()
+        base_vid = uuid4()
+        base_version = _make_version(story_id, id=base_vid)
+
+        uow = FakeUoW()
+        uow.user_stories.stories[story_id] = FakeUserStory(
+            id=story_id, session_id=uuid4(), adopted_version_id=base_vid
+        )
+        uow.user_story_versions.versions[base_vid] = base_version
+
+        svc = _make_service(uow)
+
+        result = svc.refine(
+            session_id=uow.user_stories.stories[story_id].session_id,
+            story_id=story_id,
+            operation="rewrite",
+            user_instruction="test",
+            request_id=uuid4(),
+            generation_intent_id=uuid4(),
+            base_version_id=base_vid,
+        )
+
+        result_run_id = UUID(str(result["skill_run_id"]))
+        db_run = uow.skill_runs.get_by_id(result_run_id)
+        assert db_run is not None
+        # The ids should be identical
+        assert db_run.id == result_run_id
+
+
+class TestSkillRunFailure:
+    """SkillRun 失败时记录失败状态、不创建版本。"""
+
+    def test_failed_skill_run_records_error(self) -> None:
+        story_id = uuid4()
+        base_vid = uuid4()
+        base_version = _make_version(story_id, id=base_vid)
+
+        uow = FakeUoW()
+        uow.user_stories.stories[story_id] = FakeUserStory(
+            id=story_id, session_id=uuid4(), adopted_version_id=base_vid
+        )
+        uow.user_story_versions.versions[base_vid] = base_version
+
+        executor = FakeSkillExecutor(fail=True, error_msg="deepseek timeout")
+        svc = _make_service(uow, executor)
+
+        with pytest.raises(StoryRefinementOutputInvalidError):
+            svc.refine(
+                session_id=uow.user_stories.stories[story_id].session_id,
+                story_id=story_id,
+                operation="rewrite",
+                user_instruction="test",
+                request_id=uuid4(),
+                generation_intent_id=uuid4(),
+                base_version_id=base_vid,
+            )
+
+        # SkillRun 已创建并记录失败
+        assert len(uow.skill_runs.runs) == 1
+        run = list(uow.skill_runs.runs.values())[0]
+        assert run.status == SkillRunStatus.FAILED
+        assert run.error_type == "deepseek timeout"
+        # 没有创建版本
+        assert len(uow.user_story_versions.versions) == 1  # only base_version
+
+    def test_failed_refinement_leaves_no_version(self) -> None:
+        story_id = uuid4()
+        original_adopted = uuid4()
+        base_version = _make_version(story_id, id=original_adopted)
+
+        uow = FakeUoW()
+        story = FakeUserStory(id=story_id, session_id=uuid4(), adopted_version_id=original_adopted)
+        uow.user_stories.stories[story_id] = story
+        uow.user_story_versions.versions[original_adopted] = base_version
+
+        version_count_before = len(uow.user_story_versions.versions)
+
+        executor = FakeSkillExecutor(fail=True)
+        svc = _make_service(uow, executor)
+
+        try:
+            svc.refine(
+                session_id=story.session_id,
+                story_id=story_id,
+                operation="rewrite",
+                user_instruction="test",
+                request_id=uuid4(),
+                generation_intent_id=uuid4(),
+                base_version_id=original_adopted,
+            )
+        except StoryRefinementOutputInvalidError:
+            pass
+
+        assert story.adopted_version_id == original_adopted
+        assert len(uow.user_story_versions.versions) == version_count_before
+
+
+class TestRequestIdIdempotency:
+    """request_id 幂等——同 request_id + 同 payload 不重复调用、不重复创建版本。"""
+
+    def test_same_request_id_same_payload_returns_existing(self) -> None:
+        story_id = uuid4()
+        base_vid = uuid4()
+        base_version = _make_version(story_id, id=base_vid)
+        session_id = uuid4()
+        request_id = uuid4()
+        intent_id = uuid4()
+
+        uow = FakeUoW()
+        uow.user_stories.stories[story_id] = FakeUserStory(
+            id=story_id, session_id=session_id, adopted_version_id=base_vid
+        )
+        uow.user_story_versions.versions[base_vid] = base_version
+
+        executor = FakeSkillExecutor()
+        svc = _make_service(uow, executor)
+
+        # First call
+        r1 = svc.refine(
+            session_id=session_id,
+            story_id=story_id,
+            operation="rewrite",
+            user_instruction="test",
+            request_id=request_id,
+            generation_intent_id=intent_id,
+            base_version_id=base_vid,
+        )
+
+        model_calls_after_first = len(executor.calls)
+        versions_after_first = len(uow.user_story_versions.versions)
+
+        # Second call with same request_id AND same intent_id
+        r2 = svc.refine(
+            session_id=session_id,
+            story_id=story_id,
+            operation="rewrite",
+            user_instruction="test",
+            request_id=request_id,
+            generation_intent_id=intent_id,
+            base_version_id=base_vid,
+        )
+
+        # 不重复调用模型
+        assert len(executor.calls) == model_calls_after_first
+        # 不重复创建版本
+        assert len(uow.user_story_versions.versions) == versions_after_first
+        # 返回相同 new_version_id
+        assert r2["new_version_id"] == r1["new_version_id"]
+        # 返回相同 skill_run_id（因为复用了 SkillRun）
+        assert r2["skill_run_id"] == r1["skill_run_id"]
+
+    def test_same_request_id_different_payload_raises_conflict(self) -> None:
+        story_id = uuid4()
+        base_vid = uuid4()
+        base_version = _make_version(story_id, id=base_vid)
+        session_id = uuid4()
+        request_id = uuid4()
+
+        uow = FakeUoW()
+        uow.user_stories.stories[story_id] = FakeUserStory(
+            id=story_id, session_id=session_id, adopted_version_id=base_vid
+        )
+        uow.user_story_versions.versions[base_vid] = base_version
+
+        svc = _make_service(uow)
+
+        # First call with one instruction
+        svc.refine(
+            session_id=session_id,
+            story_id=story_id,
+            operation="rewrite",
+            user_instruction="first instruction",
+            request_id=request_id,
+            generation_intent_id=uuid4(),
+            base_version_id=base_vid,
+        )
+
+        # Second call with same request_id but different instruction
+        with pytest.raises(RequestIdPayloadConflictError):
+            svc.refine(
+                session_id=session_id,
+                story_id=story_id,
+                operation="rewrite",
+                user_instruction="different instruction",
+                request_id=request_id,
+                generation_intent_id=uuid4(),
+                base_version_id=base_vid,
+            )
+
+    def test_different_request_id_creates_separate_refinements(self) -> None:
+        story_id = uuid4()
+        base_vid = uuid4()
+        base_version = _make_version(story_id, id=base_vid)
+        session_id = uuid4()
+
+        uow = FakeUoW()
+        uow.user_stories.stories[story_id] = FakeUserStory(
+            id=story_id, session_id=session_id, adopted_version_id=base_vid
+        )
+        uow.user_story_versions.versions[base_vid] = base_version
+
+        executor = FakeSkillExecutor()
+        svc = _make_service(uow, executor)
+
+        r1 = svc.refine(
+            session_id=session_id,
+            story_id=story_id,
+            operation="rewrite",
+            user_instruction="first",
+            request_id=uuid4(),
+            generation_intent_id=uuid4(),
+            base_version_id=base_vid,
+        )
+
+        r2 = svc.refine(
+            session_id=session_id,
+            story_id=story_id,
+            operation="rewrite",
+            user_instruction="second",
+            request_id=uuid4(),
+            generation_intent_id=uuid4(),
+            base_version_id=base_vid,
+        )
+
+        # 两次独立调用 → 两个 SkillRun
+        assert len(uow.skill_runs.runs) == 2
+        # 两个新版本
+        assert len(uow.user_story_versions.versions) == 3  # base + 2 new
+        # skill_run_id 不同
+        assert r1["skill_run_id"] != r2["skill_run_id"]
+
+
+class TestFailureBoundaries:
+    """失败边界——原有测试迁移至新 SkillRun 模式。"""
+
+    def test_nonexistent_story_raises(self) -> None:
+        uow = FakeUoW()
+        svc = _make_service(uow)
+
+        with pytest.raises(StoryNotFoundError):
+            svc.refine(
+                session_id=uuid4(),
+                story_id=uuid4(),
+                operation="rewrite",
+                user_instruction="test",
+                request_id=uuid4(),
+                generation_intent_id=uuid4(),
+            )
+
+    def test_empty_instruction_allowed(self) -> None:
+        story_id = uuid4()
+        base_vid = uuid4()
+        base_version = _make_version(story_id, id=base_vid)
+
+        uow = FakeUoW()
+        uow.user_stories.stories[story_id] = FakeUserStory(
+            id=story_id, session_id=uuid4(), adopted_version_id=base_vid
+        )
+        uow.user_story_versions.versions[base_vid] = base_version
+
+        svc = _make_service(uow)
+
+        result = svc.refine(
+            session_id=uow.user_stories.stories[story_id].session_id,
+            story_id=story_id,
+            operation="rewrite",
+            user_instruction="",
+            request_id=uuid4(),
+            generation_intent_id=uuid4(),
+            base_version_id=base_vid,
+        )
+
+        assert result["new_version_id"] is not None
+
+    def test_output_payload_none_returns_empty(self) -> None:
+        """executor 返回 output_payload=None 时 new_version_id 为空。"""
+        story_id = uuid4()
+        base_vid = uuid4()
+        base_version = _make_version(story_id, id=base_vid)
+
+        uow = FakeUoW()
+        uow.user_stories.stories[story_id] = FakeUserStory(
+            id=story_id, session_id=uuid4(), adopted_version_id=base_vid
+        )
+        uow.user_story_versions.versions[base_vid] = base_version
+
+        executor = FakeSkillExecutor(
+            output=StoryRefinementOutput(
+                new_candidate_version=None,
+                change_summary="empty",
+            )
+        )
+        svc = _make_service(uow, executor)
+
+        result = svc.refine(
+            session_id=uow.user_stories.stories[story_id].session_id,
+            story_id=story_id,
+            operation="rewrite",
+            user_instruction="test",
+            request_id=uuid4(),
+            generation_intent_id=uuid4(),
+            base_version_id=base_vid,
+        )
+
+        assert result.get("new_version_id") is None
+        assert result.get("refined_stories") == []
+        # SkillRun exists and is SUCCEEDED
+        assert len(uow.skill_runs.runs) == 1
+
+    def test_output_not_story_refinement_output_raises(self) -> None:
+        """executor 返回非 StoryRefinementOutput 类型时抛错 + SkillRun 记录失败。"""
+        story_id = uuid4()
+        base_vid = uuid4()
+        base_version = _make_version(story_id, id=base_vid)
+
+        uow = FakeUoW()
+        uow.user_stories.stories[story_id] = FakeUserStory(
+            id=story_id, session_id=uuid4(), adopted_version_id=base_vid
+        )
+        uow.user_story_versions.versions[base_vid] = base_version
+
+        original_execute = FakeSkillExecutor().execute
+
+        class _BadExecutor:
+            def execute(self, request: SkillExecutionRequest) -> SkillExecutionResult:
+                result = original_execute(request)
+                return SkillExecutionResult(
+                    skill_name=result.skill_name,
+                    skill_version=result.skill_version,
+                    task_id=result.task_id,
+                    status=SkillRunStatus.SUCCEEDED,
+                    output_payload="not a refinement output",  # type: ignore[arg-type]
+                    model_provider="fake",
+                    model_name="stub",
+                    error=None,
+                )
+
+        svc_bad = _make_service(uow, _BadExecutor())  # type: ignore[arg-type]
+
+        with pytest.raises(StoryRefinementOutputInvalidError):
+            svc_bad.refine(
+                session_id=uow.user_stories.stories[story_id].session_id,
+                story_id=story_id,
+                operation="rewrite",
+                user_instruction="test",
+                request_id=uuid4(),
+                generation_intent_id=uuid4(),
+                base_version_id=base_vid,
+            )
+
+        # SkillRun 记录了失败
+        assert len(uow.skill_runs.runs) == 1
+        run = list(uow.skill_runs.runs.values())[0]
+        assert run.status == SkillRunStatus.FAILED
+
+    def test_failed_skill_raises(self) -> None:
+        story_id = uuid4()
+        base_vid = uuid4()
+        base_version = _make_version(story_id, id=base_vid)
+
+        uow = FakeUoW()
+        uow.user_stories.stories[story_id] = FakeUserStory(
+            id=story_id, session_id=uuid4(), adopted_version_id=base_vid
+        )
+        uow.user_story_versions.versions[base_vid] = base_version
+
+        executor = FakeSkillExecutor(fail=True)
+        svc = _make_service(uow, executor)
+
+        with pytest.raises(StoryRefinementOutputInvalidError):
+            svc.refine(
+                session_id=uow.user_stories.stories[story_id].session_id,
+                story_id=story_id,
+                operation="rewrite",
+                user_instruction="test",
+                request_id=uuid4(),
+                generation_intent_id=uuid4(),
+                base_version_id=base_vid,
             )
