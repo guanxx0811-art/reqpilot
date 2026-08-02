@@ -97,11 +97,7 @@ export function StoryListPanel({
         }}
       >
         <span>Story 列表 ({stories.length})</span>
-        <Button
-          type="primary"
-          size="small"
-          icon={<ThunderboltOutlined />}
-          disabled={isTemporarySession || workOrderSelectedIds.length < 2}
+        <Tooltip
           title={
             isTemporarySession
               ? '临时会话不支持创建 WorkOrder'
@@ -111,10 +107,20 @@ export function StoryListPanel({
                   ? `请选择至少 2 条 Story（已选 ${workOrderSelectedIds.length} 条）`
                   : undefined
           }
-          onClick={() => setModalOpen(true)}
         >
-          生成 WorkOrder
-        </Button>
+          {/* Tooltip 需要可触发子元素；disabled button 本身不响应鼠标，用 span 包裹 */}
+          <span>
+            <Button
+              type="primary"
+              size="small"
+              icon={<ThunderboltOutlined />}
+              disabled={isTemporarySession || workOrderSelectedIds.length < 2}
+              onClick={() => setModalOpen(true)}
+            >
+              生成 WorkOrder
+            </Button>
+          </span>
+        </Tooltip>
       </div>
       {stories.map((s) => {
         const isSelected = s.id === selectedStoryId;
