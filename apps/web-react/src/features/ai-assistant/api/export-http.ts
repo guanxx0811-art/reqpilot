@@ -1,5 +1,6 @@
 /** UserStoryExportApi HTTP Adapter — 直接 fetch 处理 Blob 下载 */
 
+import { getApiBaseUrl } from './http-client';
 import type { UserStoryExportApi, ExportStoriesRequest, ExportStoriesResult } from './export-interface';
 
 const SAFE_STATUS_MESSAGES: Record<number, string> = {
@@ -80,7 +81,8 @@ export class HttpUserStoryExportApi implements UserStoryExportApi {
     req: ExportStoriesRequest,
     signal?: AbortSignal,
   ): Promise<ExportStoriesResult> {
-    const path = `${this.basePath}/sessions/${req.sessionId}/user-stories/export`;
+    const apiBase = getApiBaseUrl();
+    const path = `${apiBase}${this.basePath}/sessions/${req.sessionId}/user-stories/export`;
     const body: Record<string, unknown> = {
       format: req.format,
       scope: req.scope,
