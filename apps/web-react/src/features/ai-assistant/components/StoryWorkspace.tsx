@@ -17,6 +17,7 @@ interface StoryWorkspaceProps {
 
 export function StoryWorkspace({ sessionId, sessionMode, onReturnToChat }: StoryWorkspaceProps) {
   const [selectedStoryId, setSelectedStoryId] = useState<string | undefined>(undefined);
+  const [workOrderSelectedIds, setWorkOrderSelectedIds] = useState<string[]>([]);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const { data: stories, isLoading, isError, refetch } = useStories(sessionId);
@@ -47,6 +48,11 @@ export function StoryWorkspace({ sessionId, sessionMode, onReturnToChat }: Story
       doGenerate(false);
     }
   };
+
+  // Clear WorkOrder selection when sessionId changes
+  useEffect(() => {
+    setWorkOrderSelectedIds([]);
+  }, [sessionId]);
 
   // Auto-select first story when stories load and none selected
   useEffect(() => {
@@ -140,6 +146,8 @@ export function StoryWorkspace({ sessionId, sessionMode, onReturnToChat }: Story
             onSelect={setSelectedStoryId}
             sessionId={sessionId}
             isTemporarySession={sessionMode === 'temporary'}
+            workOrderSelectedIds={workOrderSelectedIds}
+            onWorkOrderSelectionChange={setWorkOrderSelectedIds}
           />
         </div>
         <div className={styles.detailPanel}>

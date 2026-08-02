@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import { Modal } from 'antd';
 import { v4 as uuidv4 } from 'uuid';
 import { useStories } from '@/features/ai-assistant/story-hooks';
@@ -26,6 +26,7 @@ interface CreateFromStoriesModalProps {
   onClose: () => void;
   sessionId: string;
   isTemporarySession: boolean;
+  defaultSelectedIds?: string[];
 }
 
 export function CreateFromStoriesModal({
@@ -33,9 +34,17 @@ export function CreateFromStoriesModal({
   onClose,
   sessionId,
   isTemporarySession,
+  defaultSelectedIds,
 }: CreateFromStoriesModalProps) {
   const [step, setStep] = useState<Step>('selection');
   const [selectedStoryIds, setSelectedStoryIds] = useState<string[]>([]);
+
+  // Sync initial selection when modal opens
+  useEffect(() => {
+    if (open && defaultSelectedIds && defaultSelectedIds.length > 0) {
+      setSelectedStoryIds(defaultSelectedIds);
+    }
+  }, [open, defaultSelectedIds]);
   const [previewData, setPreviewData] = useState<WorkOrderGroupingPreview | null>(null);
   const [fingerprint, setFingerprint] = useState<string>('');
   const [previewLoading, setPreviewLoading] = useState(false);
