@@ -35,11 +35,23 @@ class FakeModelGateway:
         *,
         result: BaseModel | None = None,
         error: Exception | None = None,
+        provider: str = "fake",
+        model: str = "fake-test-model",
     ) -> None:
         self._result = result
         self._error = error
+        self._provider = provider
+        self._model = model
         self.calls: list[dict[str, object]] = []
         """每次调用的 (role, messages, output_schema, context) 记录。"""
+
+    @property
+    def provider(self) -> str:
+        return self._provider
+
+    @property
+    def model_name(self) -> str:
+        return self._model
 
     def generate_structured(
         self,

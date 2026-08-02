@@ -149,9 +149,16 @@ class SkillRunService:
                 fresh.status = SkillRunStatus.FAILED
                 fresh.error_type = exec_error
 
-            fresh.model_provider = "fake"
-            fresh.model_name = "stub"
-            fresh.model_params_snapshot = {"provider": "fake", "model": "stub"}
+            if exec_result is not None:
+                fresh.model_provider = exec_result.model_provider or None
+                fresh.model_name = exec_result.model_name or None
+            else:
+                fresh.model_provider = None
+                fresh.model_name = None
+            fresh.model_params_snapshot = {
+                "provider": fresh.model_provider,
+                "model": fresh.model_name,
+            }
             fresh.started_at = now
             fresh.completed_at = datetime.now(UTC)
             fresh.latency_ms = int((fresh.completed_at - now).total_seconds() * 1000)

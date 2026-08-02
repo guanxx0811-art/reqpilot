@@ -72,8 +72,8 @@ def test_start_fake_run_succeeds(
     )
     assert run.status == SkillRunStatus.SUCCEEDED
     assert run.model_provider == "fake"
-    assert run.model_name == "stub"
-    assert run.model_params_snapshot == {"provider": "fake", "model": "stub"}
+    assert run.model_name == "fake-test-model"
+    assert run.model_params_snapshot == {"provider": "fake", "model": "fake-test-model"}
 
 
 def test_request_id_idempotent(

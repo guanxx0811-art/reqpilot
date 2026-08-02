@@ -184,7 +184,7 @@ def test_start_skill_run(client: TestClient) -> None:
     data = resp.json()
     assert data["status"] == "succeeded"
     assert data["model_provider"] == "fake"
-    assert data["model_name"] == "stub"
+    assert data["model_name"] == "fake-test-model"
 
 
 def test_get_skill_run(client: TestClient) -> None:

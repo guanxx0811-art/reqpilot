@@ -172,14 +172,85 @@ def client(
 
         return _factory
 
+    from apps.api import dependencies as deps_module
+
     app.dependency_overrides[get_db] = _override_get_db
     app.dependency_overrides[get_uow_factory] = _override_uow_factory
+
+    def _override_model_gateway() -> object:
+        from tests.fakes.model_gateway import FakeModelGateway
+
+        return FakeModelGateway(
+            result=_build_fake_brainstorm_output(),
+            provider="fake",
+            model="fake-test-model",
+        )
+
+    # 必须在模块级替换，因为 get_brainstorm_turn_service 等内部调用不经过 Depends
+    monkeypatch.setattr(
+        deps_module, "get_model_gateway", _override_model_gateway
+    )
     monkeypatch.setattr(tasks_module, "build_chunk_index", lambda: _NoopChunkIndex())
     try:
         with TestClient(app) as c:
             yield c
     finally:
         app.dependency_overrides.clear()
+
+
+def _build_fake_brainstorm_output() -> object:
+    """构建确定性的 RequirementBrainstormOutput，供集成测试固定使用。"""
+    from uuid import uuid4
+
+    from reqpilot.ai.skills.brainstorm_schemas import (
+        ConclusionDeltaItem,
+        RequirementBrainstormOutput,
+        SourceRefOutputItem,
+        StructuredDelta,
+    )
+    from reqpilot.domain.enums import (
+        ConclusionCategory,
+        ConclusionDeltaAction,
+        ConclusionItemStatus,
+    )
+
+    return RequirementBrainstormOutput(
+        assistant_reply="根据您的需求，已提取以下结论。",
+        follow_up_needed=False,
+        structured_delta=StructuredDelta(
+            actions=[
+                ConclusionDeltaItem(
+                    action=ConclusionDeltaAction.ADD,
+                    category=ConclusionCategory.USER_GOAL,
+                    content="用户忘记密码时可通过注册邮箱重置密码",
+                    status=ConclusionItemStatus.AI_SUGGESTED,
+                    assumptions_marker=False,
+                    reason="从需求中提取",
+                ),
+                ConclusionDeltaItem(
+                    action=ConclusionDeltaAction.ADD,
+                    category=ConclusionCategory.BUSINESS_RULE,
+                    content="连续5次登录失败后自动锁定账户",
+                    status=ConclusionItemStatus.AI_SUGGESTED,
+                    assumptions_marker=False,
+                    reason="从需求中提取",
+                ),
+            ],
+            source_refs=[
+                SourceRefOutputItem(
+                    source_type="user_message",
+                    source_id=uuid4(),
+                    display_label="用户输入",
+                    inference=False,
+                ),
+            ],
+            assumptions=[],
+            readiness="partial",
+        ),
+        readiness="partial",
+        assumptions=[],
+        warnings=[],
+    )
 
 
 class _NoopChunkIndex:

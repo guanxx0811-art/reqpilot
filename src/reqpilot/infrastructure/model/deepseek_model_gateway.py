@@ -105,16 +105,20 @@ def _parse_envelope(
         _logger.warning(
             "DeepSeek returned empty content. "
             "finish_reason=%s content_type=%s content_len=%s "
-            "reasoning_content_len=%s msg_keys=%s",
+            "reasoning_content_len=%s msg_keys=%s choices_count=%s",
             finish_reason,
             type(content).__name__,
             len(str(content)) if content else 0,
             len(str(rc)) if rc else 0,
             list(msg.keys()),
+            len(choices),
         )
         raise ModelEmptyResponseError(
             f"模型返回空 content（finish_reason={finish_reason}，"
-            f"reasoning_content={'有' if rc else '无'}）"
+            f"content_type={type(content).__name__}，"
+            f"content_len={len(str(content)) if content else 0}，"
+            f"reasoning_content={'有' if rc else '无'}，"
+            f"choices={len(choices)}）"
         )
 
     prompt_tokens, completion_tokens, total_tokens = _parse_usage(body.get("usage"))
@@ -216,6 +220,14 @@ class DeepSeekModelGateway:
             sleeper=sleeper,
         )
 
+    @property
+    def provider(self) -> str:
+        return "deepseek"
+
+    @property
+    def model_name(self) -> str:
+        return self._model
+
     def generate_structured(
         self,
         *,
@@ -242,9 +254,10 @@ class DeepSeekModelGateway:
         ct: int | None = None
         tt: int | None = None
 
-        # Retry once on truncation with higher max_tokens
+        # Retry once on truncation with higher max_tokens, and once on empty response
         retry_max_tokens = min(self._max_tokens * 2, 131072)
-        for attempt in range(2):
+        empty_retried = False
+        for attempt in range(3):  # 3 max: initial + length retry + empty retry
             mt = retry_max_tokens if attempt > 0 else self._max_tokens
             body = _build_request_body(
                 model=self._model, messages=messages,
@@ -271,6 +284,43 @@ class DeepSeekModelGateway:
                 self._record(context, role, latency_ms, pt, ct, tt,
                              ModelCallStatus.SUCCEEDED, True, None)
                 return result
+            except ModelEmptyResponseError as e:
+                if not empty_retried:
+                    empty_retried = True
+                    if self._logger is not None:
+                        self._logger.warning(
+                            "Empty model response, retrying once. "
+                            "provider=%s model=%s error=%s",
+                            self.provider, self._model, e,
+                        )
+                    continue  # controlled retry — same model, same params
+                # Second empty response → definitive failure
+                error_type = type(e).__name__
+                latency_ms = int((self._clock() - t0) * 1000.0)
+                _log_call(
+                    logger=self._logger, status="failed", context=context,
+                    role=role, model=self._model, latency_ms=latency_ms,
+                    prompt_tokens=pt, completion_tokens=ct, total_tokens=tt,
+                    error_type=error_type,
+                )
+                self._record(context, role, latency_ms, pt, ct, tt,
+                             ModelCallStatus.FAILED, False, error_type)
+                choices_raw = resp_body.get("choices", [])
+                choices_len = (
+                    len(choices_raw) if isinstance(choices_raw, list) else 0
+                )
+                fr: str | None = None
+                if choices_len > 0 and isinstance(choices_raw, list):
+                    raw_choice = choices_raw[0]
+                    if isinstance(raw_choice, dict):
+                        raw_fr = raw_choice.get("finish_reason")
+                        if isinstance(raw_fr, str):
+                            fr = raw_fr
+                raise ModelEmptyResponseError(
+                    f"模型连续两次返回空 content（provider={self.provider}，"
+                    f"model={self._model}，finish_reason={fr}，"
+                    f"choices={choices_len}）"
+                ) from e
             except (
                 ModelProtocolError,
                 ModelSchemaValidationError,
