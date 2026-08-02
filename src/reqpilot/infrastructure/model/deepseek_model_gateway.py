@@ -87,8 +87,8 @@ def _parse_envelope(
         raise ModelProtocolError("chat completion choice 格式错误")
 
     finish_reason = choice.get("finish_reason")
-    if finish_reason != "stop":
-        raise ModelProtocolError(f"finish_reason 必须为 stop，实际: {finish_reason!r}")
+    if finish_reason not in ("stop", "length"):
+        raise ModelProtocolError(f"finish_reason 无效，实际: {finish_reason!r}")
 
     msg = choice.get("message")
     if not isinstance(msg, dict):
