@@ -240,9 +240,13 @@ export function useSendTurn() {
         }
       }
     },
-    onSettled: (_data, _error, { sessionId }) => {
-      qc.invalidateQueries({ queryKey: messagesKey(sessionId) });
-      qc.invalidateQueries({ queryKey: conclusionsKey(sessionId) });
+    onSettled: (_data, error, { sessionId }) => {
+      // On success, onSuccess already set the query data directly.
+      // Only invalidate on error so the server state can be refetched.
+      if (error) {
+        qc.invalidateQueries({ queryKey: messagesKey(sessionId) });
+        qc.invalidateQueries({ queryKey: conclusionsKey(sessionId) });
+      }
     },
   });
 }
