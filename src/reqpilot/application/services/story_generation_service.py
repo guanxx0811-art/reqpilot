@@ -201,6 +201,8 @@ class StoryGenerationService:
             generation_intent_id,
             output,
             selected_story_ids or [],
+            model_provider=exec_result.model_provider,
+            model_name=exec_result.model_name,
         )
 
     def _validate_output(self, output: StoryGenerationOutput) -> None:
@@ -230,6 +232,9 @@ class StoryGenerationService:
         generation_intent_id: UUID,
         output: StoryGenerationOutput,
         selected_story_ids: list[UUID],
+        *,
+        model_provider: str = "",
+        model_name: str = "",
     ) -> GenerationBatch:
         with self._uow_factory() as uow:
             # Check idempotency
@@ -264,6 +269,8 @@ class StoryGenerationService:
                 generation_intent_id=generation_intent_id,
                 payload_fingerprint=_fingerprint(output),
                 status=SkillRunStatus.SUCCEEDED,
+                model_provider=model_provider or None,
+                model_name=model_name or None,
             )
             created_run = uow.skill_runs.create(skill_run)
 
