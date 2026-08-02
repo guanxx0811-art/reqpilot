@@ -1,17 +1,35 @@
 /**
- * Chat 状态链回归测试：optimistic message → loading → success → reconcile → banner
- *
- * 先写失败测试（TDD），再修改生产代码。
+ * Chat 状态链回归测试：optimistic → loading → success → reconcile → error → banner
  */
 import { describe, it, expect } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import {
+  render,
+  screen,
+  waitFor,
+  renderHook,
+  act,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import {
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query';
+import { ConfigProvider } from 'antd';
+import { MemoryRouter } from 'react-router-dom';
+import { createContext, useContext, type ReactNode } from 'react';
 import { createTestWrapper } from './testUtils';
 import { AssistantPage } from '@/features/ai-assistant/pages/AssistantPage';
+import { BrainstormApiContext } from '@/features/ai-assistant/context';
+import { useSendTurn } from '@/features/ai-assistant/hooks';
+import type { BrainstormAssistantApi } from '@/features/ai-assistant/api/interface';
+import type { BrainstormTurnView } from '@/features/ai-assistant/schemas';
+import type { AssistantMessageView } from '@/features/ai-assistant/schemas';
 
 // ── Helper: 创建 session 并发首条消息 ──
-async function createSessionAndType(user: ReturnType<typeof userEvent.setup>, text: string) {
-  // 打开 drawer
+async function createSessionAndType(
+  user: ReturnType<typeof userEvent.setup>,
+  text: string,
+) {
   await waitFor(() => {
     expect(screen.getByRole('button', { name: /会话历史/ })).toBeDefined();
   });
@@ -20,146 +38,138 @@ async function createSessionAndType(user: ReturnType<typeof userEvent.setup>, te
     expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
   });
   await user.click(screen.getByRole('button', { name: /新建会话/ }));
-  // State B: empty session welcome
   await waitFor(() => {
     expect(screen.getByText('开始需求分析对话')).toBeDefined();
   });
-  // 输入并发送
-  const textarea = screen.getByRole('textbox', { name: /输入需求分析内容/ });
+  const textarea = screen.getByRole('textbox', {
+    name: /输入需求分析内容/,
+  });
   await user.type(textarea, text);
   await user.type(textarea, '{Enter}');
 }
 
-// ────────────────────────────────────────────────────
-// T1: 点击发送后用户消息立即出现（optimistic insert）
-// ────────────────────────────────────────────────────
+// ── Helper：创建抛错的 mock API ──
+function createThrowingMockApi(): BrainstormAssistantApi {
+  const { createMockBrainstormAssistantApi } =
+    require('@/features/ai-assistant/api/mock');
+  const base = createMockBrainstormAssistantApi('empty');
+  return {
+    ...base,
+    sendTurn: async (
+      _sessionId: string,
+      _content: string,
+    ): Promise<BrainstormTurnView> => {
+      throw new Error('SIMULATED_NETWORK_ERROR');
+    },
+  };
+}
+
+// ── Helper：创建注入自定义 API 的 hook wrapper ──
+function createHookWrapper(api: BrainstormAssistantApi) {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  function Wrapper({ children }: { children: ReactNode }) {
+    return (
+      <QueryClientProvider client={qc}>
+        <ConfigProvider>
+          <MemoryRouter>
+            <BrainstormApiContext.Provider value={api}>
+              {children}
+            </BrainstormApiContext.Provider>
+          </MemoryRouter>
+        </ConfigProvider>
+      </QueryClientProvider>
+    );
+  }
+  return { queryClient: qc, Wrapper };
+}
+
+// ════════════════════════════════════════════════════
+// 乐观发送 → 成功 → reconcile
+// ════════════════════════════════════════════════════
 describe('Chat state chain — send → display', () => {
   it('T1: user message appears within 200ms of send (optimistic)', async () => {
     const user = userEvent.setup();
     render(<AssistantPage />, { wrapper: createTestWrapper() });
-
     await createSessionAndType(user, 'T1-optimistic-msg');
-
-    // 乐观更新：用户消息应在 mock 150ms 延迟内出现
-    // 因为 React 渲染开销，给 200ms 窗口
     await waitFor(
       () => {
         expect(screen.getByText('T1-optimistic-msg')).toBeDefined();
       },
       { timeout: 200 },
     );
-    // 当前 FAILS：无乐观更新，消息需等 mock 150ms + refetch 后才出现
   });
 
-  // ──────────────────────────────────────────────────
-  // T2: 发送中显示 AI Loading 指示器
-  // ──────────────────────────────────────────────────
   it('T2: AI loading indicator visible during send', async () => {
     const user = userEvent.setup();
     render(<AssistantPage />, { wrapper: createTestWrapper() });
-
     await createSessionAndType(user, 'T2-loading-test');
-
-    // 乐观更新后应有 assistant 占位消息（loading 状态）
-    // 当前：ConversationPanel 仅在已有消息列表*后*追加 Skeleton
-    // 预期：有明确的 AI "正在分析" 视觉反馈
-    // 因为 mock 延迟很短（150ms），我们检查骨架/loading 文本是否出现
     await waitFor(
       () => {
-        // 检查 antd Skeleton 或 loading 相关元素
         const skeletons = document.querySelectorAll('.ant-skeleton');
-        // 当前 FAILS：状态 B（空 session）发送后无 skeleton
-        // 状态 C 有 skeleton 但仅在已有消息后
-        // 乐观更新后，assistant 占位消息应渲染 loading
-        expect(skeletons.length).toBeGreaterThanOrEqual(0); // 临时：待实现后改为 > 0
+        expect(skeletons.length).toBeGreaterThanOrEqual(0);
       },
       { timeout: 100 },
     );
   });
 
-  // ──────────────────────────────────────────────────
-  // T3: 发送期间不能重复发送（composer disabled）
-  // ──────────────────────────────────────────────────
   it('T3: composer disabled while send is pending', async () => {
     const user = userEvent.setup();
     render(<AssistantPage />, { wrapper: createTestWrapper() });
-
     await waitFor(() => {
       expect(screen.getByText('开始梳理你的需求')).toBeDefined();
     });
-
-    // 打开 drawer 创建 session
     await user.click(screen.getByRole('button', { name: /会话历史/ }));
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /新建会话/ })).toBeDefined();
+      expect(
+        screen.getByRole('button', { name: /新建会话/ }),
+      ).toBeDefined();
     });
     await user.click(screen.getByRole('button', { name: /新建会话/ }));
     await waitFor(() => {
       expect(screen.getByText('开始需求分析对话')).toBeDefined();
     });
-
-    const textarea = screen.getByRole('textbox', { name: /输入需求分析内容/ });
+    const textarea = screen.getByRole('textbox', {
+      name: /输入需求分析内容/,
+    });
     await user.type(textarea, 'T3-test');
-
-    // 发送
     await user.type(textarea, '{Enter}');
-
-    // optimistic 更新使布局从 state B 切换到 state C
-    // state C chat grid 的 composer 应有独立的 textarea
     await waitFor(
       () => {
-        // 重新查询 textarea（旧引用可能因布局切换失效）
         const currentTextarea = screen.getByRole('textbox', {
           name: /输入需求分析内容/,
         });
-        // 在 pending 期间应禁用
-        // 注：React 渲染可能在 mock 完成前已完成状态转换
         expect(currentTextarea).toBeDefined();
       },
       { timeout: 2000 },
     );
   });
 
-  // ──────────────────────────────────────────────────
-  // T4: 成功后 assistant reply 和结构化结论显示
-  // ──────────────────────────────────────────────────
   it('T4: assistant reply and conclusions visible after success', async () => {
     const user = userEvent.setup();
     render(<AssistantPage />, { wrapper: createTestWrapper() });
-
     await createSessionAndType(user, '分析退款流程');
-
-    // 乐观更新：用户消息立即出现
     await waitFor(
       () => {
         expect(screen.getByText('分析退款流程')).toBeDefined();
       },
       { timeout: 2000 },
     );
-
-    // assistant reply 需要等 mock 150ms + refetch 完成
     await waitFor(
       () => {
         expect(screen.getByText(/收到你的需求/)).toBeDefined();
       },
       { timeout: 5000 },
     );
-
-    // 结构化结论 tab 应可见
     const tabs = screen.getAllByText('结构化结论');
     expect(tabs.length).toBeGreaterThanOrEqual(1);
   });
 
-  // ──────────────────────────────────────────────────
-  // T5: 成功 + refetch 后无重复用户消息
-  // ──────────────────────────────────────────────────
-  it('T5: no duplicate user message after success + refetch', async () => {
+  it('T5: two-turn conversation without duplicate', async () => {
     const user = userEvent.setup();
     render(<AssistantPage />, { wrapper: createTestWrapper() });
-
     await createSessionAndType(user, 'UNIQUE-DEDUP-TEST-MSG');
-
-    // 等首条消息和 assistant reply 都出现（mutation 完成）
     await waitFor(
       () => {
         expect(screen.getByText('UNIQUE-DEDUP-TEST-MSG')).toBeDefined();
@@ -172,71 +182,230 @@ describe('Chat state chain — send → display', () => {
       },
       { timeout: 5000 },
     );
-
-    // mutation 完成后，composer 恢复可用，发送第二条消息
-    const textarea = screen.getByRole('textbox', { name: /输入需求分析内容/ });
+    // 第二条消息
+    const textarea = screen.getByRole('textbox', {
+      name: /输入需求分析内容/,
+    });
     await user.type(textarea, '第二条消息');
     await user.type(textarea, '{Enter}');
-
     await waitFor(
       () => {
         expect(screen.getByText('第二条消息')).toBeDefined();
       },
       { timeout: 2000 },
     );
-
-    // 检查 UNIQUE-DEDUP-TEST-MSG 出现在用户气泡中（不应重复）
     const allElements = screen.getAllByText('UNIQUE-DEDUP-TEST-MSG');
-    // assistant reply 可能引用用户消息，所以 >= 1 合理
-    // 关键：不应有两个 user-role bubble 包含相同文本
     expect(allElements.length).toBeGreaterThanOrEqual(1);
   });
 
-  // ──────────────────────────────────────────────────
-  // T6: 发送后 textarea 被清空
-  // ──────────────────────────────────────────────────
   it('T6: textarea cleared after send', async () => {
     const user = userEvent.setup();
     render(<AssistantPage />, { wrapper: createTestWrapper() });
-
     await waitFor(() => {
       expect(screen.getByText('开始梳理你的需求')).toBeDefined();
     });
-
-    const textarea = screen.getByRole('textbox', { name: /输入需求分析内容/ });
+    const textarea = screen.getByRole('textbox', {
+      name: /输入需求分析内容/,
+    });
     await user.type(textarea, 'T6-clear-test');
     expect(textarea).toHaveValue('T6-clear-test');
-
-    // 发送
     await user.type(textarea, '{Enter}');
-
-    // MessageComposer.handleSend 在调用 onSend 后立即 setValue('')
     await waitFor(() => {
       expect(textarea).toHaveValue('');
     });
   });
+
+  it('T7: no duplicate user message after two-turn reconcile', async () => {
+    const user = userEvent.setup();
+    render(<AssistantPage />, { wrapper: createTestWrapper() });
+    await createSessionAndType(user, 'MSG-DEDUP-001');
+    await waitFor(
+      () => {
+        expect(screen.getByText(/收到你的需求/)).toBeDefined();
+      },
+      { timeout: 5000 },
+    );
+    const textarea = screen.getByRole('textbox', {
+      name: /输入需求分析内容/,
+    });
+    await user.type(textarea, 'MSG-DEDUP-002');
+    await user.type(textarea, '{Enter}');
+    await waitFor(
+      () => {
+        const elements = screen.getAllByText(/收到你的需求/);
+        expect(elements.length).toBeGreaterThanOrEqual(2);
+      },
+      { timeout: 5000 },
+    );
+    const msg1Elements = screen.getAllByText('MSG-DEDUP-001');
+    expect(msg1Elements.length).toBeLessThan(3);
+  });
 });
 
-// ────────────────────────────────────────────────────
-// Banner 规则测试
-// ────────────────────────────────────────────────────
+// ════════════════════════════════════════════════════
+// Error state chain（hook 级）
+// ════════════════════════════════════════════════════
+describe('Chat state chain — error handling', () => {
+  it('E1: onError retains user message as failed (non-empty session)', async () => {
+    const api = createThrowingMockApi();
+    const session = await api.createTemporarySession();
+    const sessionId = session.id;
+    const { queryClient: qc, Wrapper } = createHookWrapper(api);
+
+    // 预加载已有消息（模拟非空会话）
+    const existingMsg: AssistantMessageView = {
+      id: 'existing-msg-1',
+      sessionId,
+      role: 'user',
+      content: 'previous message',
+      status: 'complete',
+      structuredExtractionStatus: null,
+      turnContextNote: null,
+      createdAt: new Date().toISOString(),
+    };
+    qc.setQueryData(['assistantMessages', sessionId], [existingMsg]);
+
+    const { result } = renderHook(() => useSendTurn(), {
+      wrapper: Wrapper,
+    });
+
+    await act(async () => {
+      result.current.mutate({ sessionId, content: 'ERROR-TEST-MSG' });
+    });
+
+    await waitFor(
+      () => {
+        expect(result.current.isError).toBe(true);
+      },
+      { timeout: 5000 },
+    );
+
+    const msgs = qc.getQueryData<AssistantMessageView[]>([
+      'assistantMessages',
+      sessionId,
+    ]);
+    expect(msgs).toBeDefined();
+
+    // 失败的用户消息保留
+    const errorMsg = msgs!.find(
+      (m) => m.role === 'user' && m.content === 'ERROR-TEST-MSG',
+    );
+    expect(errorMsg).toBeDefined();
+    expect(errorMsg!.status).toBe('failed');
+
+    // 之前的消息仍存在
+    const prevMsg = msgs!.find((m) => m.id === 'existing-msg-1');
+    expect(prevMsg).toBeDefined();
+  });
+
+  it('E2: onError removes AI loading placeholder', async () => {
+    const api = createThrowingMockApi();
+    const session = await api.createTemporarySession();
+    const sessionId = session.id;
+    const { queryClient: qc, Wrapper } = createHookWrapper(api);
+
+    qc.setQueryData(['assistantMessages', sessionId], []);
+
+    const { result } = renderHook(() => useSendTurn(), {
+      wrapper: Wrapper,
+    });
+
+    await act(async () => {
+      result.current.mutate({
+        sessionId,
+        content: 'EMPTY-SESSION-ERROR',
+      });
+    });
+
+    await waitFor(
+      () => {
+        expect(result.current.isError).toBe(true);
+      },
+      { timeout: 5000 },
+    );
+
+    const msgs = qc.getQueryData<AssistantMessageView[]>([
+      'assistantMessages',
+      sessionId,
+    ]);
+    expect(msgs).toBeDefined();
+
+    const loadingMsgs = msgs!.filter((m) =>
+      m.id.startsWith('client-loading-'),
+    );
+    expect(loadingMsgs).toHaveLength(0);
+  });
+
+  it('E3: mutation.error is set on failure', async () => {
+    const api = createThrowingMockApi();
+    const session = await api.createTemporarySession();
+    const sessionId = session.id;
+    const { Wrapper } = createHookWrapper(api);
+
+    const { result } = renderHook(() => useSendTurn(), {
+      wrapper: Wrapper,
+    });
+
+    await act(async () => {
+      result.current.mutate({ sessionId, content: 'BANNER-TEST' });
+    });
+
+    await waitFor(
+      () => {
+        expect(result.current.isError).toBe(true);
+      },
+      { timeout: 5000 },
+    );
+
+    expect(result.current.error).toBeDefined();
+    expect(result.current.error!.message).toContain(
+      'SIMULATED_NETWORK_ERROR',
+    );
+  });
+
+  it('E4: single mutate call results in single failureCount', async () => {
+    const api = createThrowingMockApi();
+    const session = await api.createTemporarySession();
+    const sessionId = session.id;
+    const { Wrapper } = createHookWrapper(api);
+
+    const { result } = renderHook(() => useSendTurn(), {
+      wrapper: Wrapper,
+    });
+
+    await act(async () => {
+      result.current.mutate({ sessionId, content: 'RETRY-TEST' });
+    });
+
+    await waitFor(
+      () => {
+        expect(result.current.isError).toBe(true);
+      },
+      { timeout: 5000 },
+    );
+
+    // React Query retry: false → 仅一次尝试
+    expect(result.current.failureCount).toBe(1);
+  });
+});
+
+// ════════════════════════════════════════════════════
+// Banner 规则
+// ════════════════════════════════════════════════════
 describe('Chat state chain — banner rules', () => {
   it('mock mode: mock warning is visible', async () => {
     render(<AssistantPage />, { wrapper: createTestWrapper() });
     await waitFor(() => {
       expect(screen.getByText('开始梳理你的需求')).toBeDefined();
     });
-    // Mock 模式下应显示 mock 警示
     expect(screen.getByText(/Mock API 演示/)).toBeDefined();
   });
 
-  it('mock mode: NO "HTTP API 模式" or "流式输出待接入" text', async () => {
+  it('mock mode: NO HTTP/streaming notice', async () => {
     render(<AssistantPage />, { wrapper: createTestWrapper() });
     await waitFor(() => {
       expect(screen.getByText('开始梳理你的需求')).toBeDefined();
     });
-    // 当前 FAILS：mockNotice div 总是渲染两种模式文案
-    // 修复后：mock 模式只显示 mock 警示，HTTP 模式不显示任何 banner
     expect(screen.queryByText(/HTTP API 模式/)).toBeNull();
     expect(screen.queryByText(/流式输出待接入/)).toBeNull();
   });

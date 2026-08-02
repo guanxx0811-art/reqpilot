@@ -4,7 +4,7 @@ import { createMockBrainstormAssistantApi } from './api/mock';
 import { HttpBrainstormAssistantApi } from './api/http';
 import { getApiMode } from './api/http-client';
 
-const BrainstormApiContext = createContext<BrainstormAssistantApi | null>(null);
+export const BrainstormApiContext = createContext<BrainstormAssistantApi | null>(null);
 
 function createBrainstormApi(): BrainstormAssistantApi {
   if (getApiMode() === 'http') {

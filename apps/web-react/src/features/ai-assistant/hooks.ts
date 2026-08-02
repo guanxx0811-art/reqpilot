@@ -210,35 +210,19 @@ export function useSendTurn() {
       ]);
     },
     onError: (_error, { sessionId }, context) => {
-      if (context?.previousMessages !== undefined) {
-        // 回滚到发送前快照（保留用户消息但移除 loading 指示器）
-        // 乐观用户消息转标记为 failed
-        const previous = context.previousMessages;
-        if (previous) {
-          // 如果发送前有消息，回滚到之前状态
-          qc.setQueryData<AssistantMessageView[]>(
-            messagesKey(sessionId),
-            previous,
-          );
-        } else {
-          // 如果发送前为空，保留用户消息并标记失败
-          const current =
-            qc.getQueryData<AssistantMessageView[]>(
-              messagesKey(sessionId),
-            ) || [];
-          const marked = current
-            .filter((m) => m.id !== context.optimisticAssistantId)
-            .map((m) =>
-              m.id === context.optimisticUserId
-                ? { ...m, status: 'failed' as const }
-                : m,
-            );
-          qc.setQueryData<AssistantMessageView[]>(
-            messagesKey(sessionId),
-            marked,
-          );
-        }
-      }
+      if (!context) return;
+      // 始终保留用户消息并标记 failed，移除 AI loading 占位
+      // previousMessages 非空时也不回滚——用户的输入不应消失
+      const current =
+        qc.getQueryData<AssistantMessageView[]>(messagesKey(sessionId)) || [];
+      const marked = current
+        .filter((m) => m.id !== context.optimisticAssistantId)
+        .map((m) =>
+          m.id === context.optimisticUserId
+            ? { ...m, status: 'failed' as const }
+            : m,
+        );
+      qc.setQueryData<AssistantMessageView[]>(messagesKey(sessionId), marked);
     },
     onSettled: (_data, error, { sessionId }) => {
       // On success, onSuccess already set the query data directly.
