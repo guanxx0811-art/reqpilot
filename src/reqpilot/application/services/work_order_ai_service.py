@@ -1060,7 +1060,11 @@ def _verify_concurrency(
             raise ConflictError(
                 f"row_version 不匹配: expected={expected_row_version}, actual={wo.row_version}"
             )
-    if lock_token:
-        active_lock = uow.work_order_edit_locks.get_active_by_work_order(work_order_id)  # type: ignore[attr-defined]
-        if active_lock is None or str(active_lock.lock_token) != lock_token:
-            raise ConflictError("lock_token 不匹配或锁已过期")
+    # Phase 10B1: long-lived edit lock is temporarily disabled.
+    # Optimistic concurrency is enforced by row_version only.
+    # if lock_token:
+    #     active_lock = uow.work_order_edit_locks.get_active_by_work_order(
+    #         work_order_id
+    #     )  # type: ignore[attr-defined]
+    #     if active_lock is None or str(active_lock.lock_token) != lock_token:
+    #         raise ConflictError("lock_token 不匹配或锁已过期")

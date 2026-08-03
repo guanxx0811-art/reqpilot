@@ -19,7 +19,7 @@ import {
   useReviewDetail, useSaveReviewDecisions, useCompleteReview,
   useRetryRegistration, useRegistrationResult,
 } from '../hooks';
-import { useWorkOrderLifecycle, usePreviousVersionRef, useWorkOrderEditLock, useReReview, useVoidWorkOrder } from '../lifecycle-hooks';
+import { useWorkOrderLifecycle, usePreviousVersionRef, useReReview, useVoidWorkOrder } from '../lifecycle-hooks';
 import { useRequestId, requireWriteContext, WriteBlockedError, classifyConflict } from '../write-context';
 import { useUpdateAIResults } from '../hooks';
 import { LoadingState } from '@/components/LoadingState';
@@ -95,7 +95,6 @@ export function WorkOrderDetailPage() {
   const { data: prevVersionRef } = usePreviousVersionRef(projectId, workOrderId);
 
   const canEdit = lifecycle?.can_edit ?? false;
-  const editLock = useWorkOrderEditLock(projectId, workOrderId, canEdit);
   const reReviewMutation = useReReview(projectId ?? '');
   const voidMutation = useVoidWorkOrder(projectId ?? '');
 
@@ -129,9 +128,10 @@ export function WorkOrderDetailPage() {
 
   const currentStep = PHASE_ORDER.indexOf(wo.phase);
 
-  // Helper: build concurrency payload — MUST have valid write context (hard guard)
+  // Phase 10B1: long-lived edit lock is temporarily disabled.
+  // Optimistic concurrency is enforced by row_version.
   const getConcurrency = () => {
-    const ctx = requireWriteContext(lifecycle?.row_version, editLock.lockToken, canEdit);
+    const ctx = requireWriteContext(lifecycle?.row_version, null, canEdit);
     return { expected_row_version: ctx.expectedRowVersion, lock_token: ctx.lockToken };
   };
 
@@ -180,7 +180,8 @@ export function WorkOrderDetailPage() {
   const inPhase = (p: string) => wo.phase === p;
   const pastPhase = (p: string) => PHASE_ORDER.indexOf(wo.phase) > PHASE_ORDER.indexOf(p);
   // Readonly: not editable lifecycle, or locked by other session, or terminal status
-  const isReadonly = !canEdit || editLock.isLockedByOther || wo.status === 'completed' || wo.status === 'cancelled';
+  // Phase 10B1: long-lived edit lock is temporarily disabled.
+  const isReadonly = !canEdit || wo.status === 'completed' || wo.status === 'cancelled';
 
   return (
     <div style={{ maxWidth: 1440, margin: '0 auto', width: '100%' }}>
@@ -211,9 +212,6 @@ export function WorkOrderDetailPage() {
               <Button type="link" size="small" onClick={() => navigate(`/work-orders/${lifecycle.source_work_order_id}`)} style={{ padding: 0 }}>
                 上一版本：v{prevVersionRef.source_workflow_version}
               </Button>
-            )}
-            {editLock.isLockedByOther && (
-              <Tag color="warning">其他会话正在编辑 — 只读</Tag>
             )}
             {!canEdit && (
               <Tag>{label.workOrderStatus(wo.status)}（只读）</Tag>
@@ -259,21 +257,7 @@ export function WorkOrderDetailPage() {
         </div>
       )}
 
-      {/* Edit lock warning */}
-      {editLock.isLockedByOther && (
-        <Alert
-          message="当前工作单正在其他会话中编辑，暂时以只读方式打开。"
-          type="warning" showIcon style={{ marginBottom: 16 }}
-        />
-      )}
-
-      {/* Edit lock acquire prompt (not owner, can edit, not locked by other) */}
-      {!editLock.isOwner && canEdit && !editLock.isLockedByOther && wo.phase !== 'requirement_registration' && (
-        <div style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 12 }}>
-          <Button size="small" onClick={() => editLock.acquire()}>开始编辑</Button>
-          <Text type="secondary" style={{ fontSize: 12 }}>获取编辑锁以修改本工作单</Text>
-        </div>
-      )}
+      {/* Phase 10B1: long-lived edit lock is temporarily disabled. */}
 
       <Alert message="模拟 AI 结果，仅用于本地流程验证" type="info" showIcon style={{ marginBottom: 16 }} banner />
 
@@ -299,7 +283,7 @@ export function WorkOrderDetailPage() {
               <Descriptions column={1} size="small" style={{ marginBottom: 16 }}><Descriptions.Item label="原始需求"><pre style={{ whiteSpace: 'pre-wrap', margin: 0, fontFamily: 'inherit', fontSize: 13 }}>{wo.original_requirement}</pre></Descriptions.Item></Descriptions>
               <Divider />
               {inPhase('ai_review') && wo.status !== 'completed' && wo.status !== 'ai_review_pending_confirmation' && (<div style={{ textAlign: 'center', padding: '40px 0' }}><Spin size="large" tip={wo.status.includes('queued') ? '排队中…' : 'AI 正在分析需求…'}><div style={{ padding: 30 }} /></Spin></div>)}
-              {(aiReviewDetail && aiReviewDetail.requirements.length > 0) && <ReadOnlyAIResults reviewDetail={aiReviewDetail} projectId={projectId} workOrderId={workOrderId ?? ''} canEdit={canEdit} editLock={editLock} lifecycle={lifecycle} onRefetch={async () => { await refetch(); }} />}
+              {(aiReviewDetail && aiReviewDetail.requirements.length > 0) && <ReadOnlyAIResults reviewDetail={aiReviewDetail} projectId={projectId} workOrderId={workOrderId ?? ''} canEdit={canEdit} lifecycle={lifecycle} onRefetch={async () => { await refetch(); }} />}
               {inPhase('ai_review') && (wo.status === 'completed' || wo.status === 'ai_review_pending_confirmation') && (<><Divider /><Button type="primary" icon={<SendOutlined />} onClick={handleSubmitHuman} loading={submitMutation.isPending}>提交人工审核</Button></>)}
             </Card>
           ),
@@ -308,7 +292,7 @@ export function WorkOrderDetailPage() {
       {/* Phase 3 */}
       {wo.phase === 'human_review' && (
         <Card title={<span style={{ fontWeight: 600 }}>{label.workOrderPhase('human_review')}</span>} styles={{ body: { padding: 20 } }}>
-          <HumanReviewPhase projectId={projectId} workOrderId={workOrderId ?? ''} aiDetail={aiReviewDetail} editLock={editLock} lifecycle={lifecycle} onRefresh={async () => { await refetch(); }} />
+          <HumanReviewPhase projectId={projectId} workOrderId={workOrderId ?? ''} aiDetail={aiReviewDetail} lifecycle={lifecycle} onRefresh={async () => { await refetch(); }} />
         </Card>
       )}
 
@@ -322,11 +306,10 @@ export function WorkOrderDetailPage() {
   );
 }
 
-function ReadOnlyAIResults({ reviewDetail, projectId, workOrderId, canEdit, editLock, lifecycle, onRefetch }: {
+function ReadOnlyAIResults({ reviewDetail, projectId, workOrderId, canEdit, lifecycle, onRefetch }: {
   reviewDetail: AIReviewDetail;
   projectId: string; workOrderId: string;
   canEdit: boolean;
-  editLock: { lockToken: string | null; isOwner: boolean };
   lifecycle: { row_version: number } | null | undefined;
   onRefetch: () => Promise<void>;
 }) {
@@ -337,13 +320,14 @@ function ReadOnlyAIResults({ reviewDetail, projectId, workOrderId, canEdit, edit
 
   if (reviewDetail.requirements.length === 0) return <EmptyState title="暂无候选需求" />;
 
-  const canEditAI = canEdit && editLock.isOwner && !!editLock.lockToken;
+  // Phase 10B1: long-lived edit lock is temporarily disabled.
+  const canEditAI = canEdit;
 
   const handleSaveAIEdit = async (reqId: string) => {
     const formData = editFormValues[reqId];
     if (!formData) return;
     try {
-      const cc = requireWriteContext(lifecycle?.row_version, editLock.lockToken, canEdit);
+      const cc = requireWriteContext(lifecycle?.row_version, null, canEdit);
       const updatedReqs = reviewDetail.requirements.map(r => {
         if (r.requirement_id === reqId) {
           return {
@@ -422,9 +406,8 @@ function ReadOnlyAIResults({ reviewDetail, projectId, workOrderId, canEdit, edit
   );
 }
 
-function HumanReviewPhase({ projectId, workOrderId, aiDetail, editLock, lifecycle, onRefresh }: {
+function HumanReviewPhase({ projectId, workOrderId, aiDetail, lifecycle, onRefresh }: {
   projectId: string; workOrderId: string; aiDetail: AIReviewDetail | undefined;
-  editLock: { lockToken: string | null; isOwner: boolean; isLockedByOther: boolean };
   lifecycle: { row_version: number; can_edit: boolean } | null | undefined;
   onRefresh: () => Promise<void>;
 }) {
@@ -433,9 +416,10 @@ function HumanReviewPhase({ projectId, workOrderId, aiDetail, editLock, lifecycl
   const saveDecisionsMutation = useSaveReviewDecisions(projectId, workOrderId);
   const completeMutation = useCompleteReview(projectId, workOrderId);
 
-  // Hard guard for review decisions concurrency — uses editLock from parent
+  // Phase 10B1: long-lived edit lock is temporarily disabled.
+  // Optimistic concurrency is enforced by row_version.
   const getReviewConcurrency = () => {
-    const ctx = requireWriteContext(lifecycle?.row_version, editLock.lockToken, lifecycle?.can_edit ?? false);
+    const ctx = requireWriteContext(lifecycle?.row_version, null, lifecycle?.can_edit ?? false);
     return { expected_row_version: ctx.expectedRowVersion, lock_token: ctx.lockToken };
   };
   const [decisions, setDecisions] = useState<Record<string, { decision: string; registry_action: string | null; target_requirement_id: string | null; edited_content: Record<string, unknown> | null; clarification_note: string; rejection_reason: string }>>({});

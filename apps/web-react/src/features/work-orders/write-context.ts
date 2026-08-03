@@ -17,8 +17,10 @@ export function buildWriteContext(
   rowVersion: number | undefined,
   lockToken: string | null,
 ): WorkOrderWriteContext | null {
-  if (rowVersion == null || !lockToken) return null;
-  return { expectedRowVersion: rowVersion, lockToken };
+  // Phase 10B1: long-lived edit lock is temporarily disabled.
+  // Optimistic concurrency is enforced by row_version.
+  if (rowVersion == null) return null;
+  return { expectedRowVersion: rowVersion, lockToken: lockToken ?? '' };
 }
 
 /**
@@ -44,10 +46,9 @@ export function requireWriteContext(
   if (rowVersion == null) {
     throw new WriteBlockedError('缺少 row_version。');
   }
-  if (!lockToken) {
-    throw new WriteBlockedError('缺少编辑锁，请先获取编辑权限。');
-  }
-  return { expectedRowVersion: rowVersion, lockToken };
+  // Phase 10B1: long-lived edit lock is temporarily disabled.
+  // Optimistic concurrency is enforced by row_version.
+  return { expectedRowVersion: rowVersion, lockToken: lockToken ?? '' };
 }
 
 // ── Request ID Hook ──

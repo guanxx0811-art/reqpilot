@@ -7,12 +7,20 @@ describe('buildWriteContext', () => {
     expect(buildWriteContext(undefined, 'token-123')).toBeNull();
   });
 
-  it('returns null when lockToken is null', () => {
-    expect(buildWriteContext(5, null)).toBeNull();
+  // Phase 10B1: long-lived edit lock is temporarily disabled.
+  // lockToken is no longer required; buildWriteContext succeeds with null/empty lockToken.
+  it('returns valid context when lockToken is null', () => {
+    const ctx = buildWriteContext(5, null);
+    expect(ctx).not.toBeNull();
+    expect(ctx!.expectedRowVersion).toBe(5);
+    expect(ctx!.lockToken).toBe('');
   });
 
-  it('returns null when lockToken is empty string', () => {
-    expect(buildWriteContext(5, '')).toBeNull();
+  it('returns valid context when lockToken is empty string', () => {
+    const ctx = buildWriteContext(5, '');
+    expect(ctx).not.toBeNull();
+    expect(ctx!.expectedRowVersion).toBe(5);
+    expect(ctx!.lockToken).toBe('');
   });
 
   it('builds valid context with both fields', () => {
