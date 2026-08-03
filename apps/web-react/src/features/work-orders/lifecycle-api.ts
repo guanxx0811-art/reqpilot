@@ -17,9 +17,11 @@ import type {
 export async function fetchWorkOrderLifecycle(
   projectId: string,
   workOrderId: string,
+  clientSessionId?: string,
 ): Promise<LifecycleDetail> {
+  const qs = clientSessionId ? `?client_session_id=${encodeURIComponent(clientSessionId)}` : '';
   const raw = await apiClient.get<unknown>(
-    `/projects/${projectId}/work-orders/${workOrderId}/lifecycle`,
+    `/projects/${projectId}/work-orders/${workOrderId}/lifecycle${qs}`,
   );
   return lifecycleDetailSchema.parse(raw);
 }

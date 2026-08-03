@@ -30,10 +30,10 @@ function getClientSessionId(): string {
 const lifecycleKey = (projectId: string, woId: string) =>
   ['workOrderLifecycle', projectId, woId] as const;
 
-export function useWorkOrderLifecycle(projectId: string | undefined, woId: string | undefined) {
+export function useWorkOrderLifecycle(projectId: string | undefined, woId: string | undefined, clientSessionId?: string) {
   return useQuery({
     queryKey: lifecycleKey(projectId!, woId!),
-    queryFn: () => fetchWorkOrderLifecycle(projectId!, woId!),
+    queryFn: () => fetchWorkOrderLifecycle(projectId!, woId!, clientSessionId),
     enabled: !!projectId && !!woId,
     staleTime: 10_000,
   });
@@ -90,6 +90,7 @@ export function useWorkOrderEditLock(
   workOrderId: string | undefined,
   canEdit: boolean,
 ): EditLockState {
+  const qc = useQueryClient();
   const clientSessionId = useRef(getClientSessionId());
   const [lockToken, setLockToken] = useState<string | null>(null);
   const [isOwner, setIsOwner] = useState(false);
@@ -102,7 +103,7 @@ export function useWorkOrderEditLock(
   useEffect(() => { lockTokenRef.current = lockToken; }, [lockToken]);
 
   // Query existing lock state from lifecycle
-  const { data: lifecycle } = useWorkOrderLifecycle(projectId, workOrderId);
+  const { data: lifecycle } = useWorkOrderLifecycle(projectId, workOrderId, clientSessionId.current);
 
   useEffect(() => {
     if (!lifecycle || !canEdit) return;
@@ -164,10 +165,11 @@ export function useWorkOrderEditLock(
       setIsOwner(true);
       setIsLockedByOther(false);
       setExpiresAt(result.expires_at);
+      qc.invalidateQueries({ queryKey: lifecycleKey(projectId, workOrderId) });
     } catch {
       setIsLockedByOther(true);
     }
-  }, [projectId, workOrderId, canEdit]);
+  }, [projectId, workOrderId, canEdit, qc]);
 
   const release = useCallback(async () => {
     const token = lockTokenRef.current;
@@ -179,7 +181,8 @@ export function useWorkOrderEditLock(
     setIsOwner(false);
     setIsLockedByOther(false);
     setExpiresAt(null);
-  }, [projectId, workOrderId]);
+    qc.invalidateQueries({ queryKey: lifecycleKey(projectId, workOrderId) });
+  }, [projectId, workOrderId, qc]);
 
   return {
     lockToken,

@@ -165,6 +165,7 @@ def get_work_order_lifecycle(
     work_order_id: UUID,
     service: Annotated[WorkOrderService, Depends(get_work_order_service)],
     lock_service: Annotated[object, Depends(get_work_order_edit_lock_service)],
+    client_session_id: Annotated[str | None, Query()] = None,
 ) -> dict:
     """获取 WorkOrder 完整生命周期详情。"""
     try:
@@ -234,7 +235,7 @@ def get_work_order_lifecycle(
             "can_re_review": can_re_review,
             "can_void": can_void,
             "readonly_reason": None if can_edit else f"状态为 {wo.status.value}",
-            "edit_lock": _get_edit_lock_status(lock_service, project_id, work_order_id),
+            "edit_lock": _get_edit_lock_status(lock_service, project_id, work_order_id, client_session_id or ""),
             "cancellation": _get_cancellation_info(service, project_id, work_order_id),
             "current_review_run": (
                 str(wo.current_review_run_id) if wo.current_review_run_id else None
@@ -464,13 +465,13 @@ def release_edit_lock(
         raise HTTPException(status_code=422, detail=str(e)) from e
 
 
-def _get_edit_lock_status(lock_service, project_id, work_order_id) -> dict | None:
+def _get_edit_lock_status(lock_service, project_id, work_order_id, client_session_id: str = "") -> dict | None:
     try:
         from reqpilot.application.services.work_order_edit_lock_service import (
             WorkOrderEditLockService,
         )
 
-        info = lock_service.get(project_id, work_order_id, "")
+        info = lock_service.get(project_id, work_order_id, client_session_id)
         if isinstance(lock_service, WorkOrderEditLockService):
             pass
         return _lock_info_to_dict(info)
