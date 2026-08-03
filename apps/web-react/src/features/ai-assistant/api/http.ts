@@ -64,7 +64,7 @@ function mapSession(raw: Record<string, unknown>): AssistantSessionView {
   return {
     id: String(s.id ?? ''),
     title: String(s.title ?? ''),
-    mode: (s.mode as string) === 'project' ? 'project' : 'temporary',
+    mode: (s.mode as string) === 'project_bound' ? 'project' : 'temporary',
     projectId: s.projectId ? String(s.projectId) : null,
     projectName: (s.projectName as string) ?? null,
     status: (s.status as string) === 'archived' ? 'archived' : 'active',
@@ -174,10 +174,12 @@ export class HttpBrainstormAssistantApi implements BrainstormAssistantApi {
     }
   }
 
-  async createTemporarySession(): Promise<AssistantSessionView> {
+  async createTemporarySession(projectId?: string): Promise<AssistantSessionView> {
     const path = `${this.basePath}/sessions`;
+    const body: Record<string, unknown> = {};
+    if (projectId) body.project_id = projectId;
     try {
-      const raw = await apiClient.post<unknown>(path, {});
+      const raw = await apiClient.post<unknown>(path, body);
       return mapSession(raw as Record<string, unknown>);
     } catch (e) {
       handleBrainstormError(e);

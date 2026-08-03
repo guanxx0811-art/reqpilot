@@ -101,15 +101,16 @@ class MockBrainstormAssistantApiImpl implements BrainstormAssistantApi {
     return result;
   }
 
-  async createTemporarySession(): Promise<AssistantSessionView> {
+  async createTemporarySession(projectId?: string): Promise<AssistantSessionView> {
     await delay();
     this.tempCounter += 1;
     const id = nextId();
+    const isProject = Boolean(projectId);
     const session: AssistantSessionView = {
       id,
-      title: `临时探索 ${this.tempCounter}`,
-      mode: 'temporary',
-      projectId: null,
+      title: isProject ? `项目会话 ${this.tempCounter}` : `临时探索 ${this.tempCounter}`,
+      mode: isProject ? 'project' : 'temporary',
+      projectId: projectId ?? null,
       projectName: null,
       status: 'active',
       messageCount: 0,

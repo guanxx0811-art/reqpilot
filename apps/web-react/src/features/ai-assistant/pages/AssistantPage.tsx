@@ -51,7 +51,7 @@ export function AssistantPage() {
     isSending: isWelcomeSending,
     error: welcomeError,
     createdSessionId,
-  } = useEnsureSession();
+  } = useEnsureSession(projectId);
 
   // ── For sending to an existing empty session ──
   const sendTurn = useSendTurn();

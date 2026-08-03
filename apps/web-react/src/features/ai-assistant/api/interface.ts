@@ -10,7 +10,7 @@ import type {
 export interface BrainstormAssistantApi {
   // ── Sessions（7 methods） ──
   listSessions(params: { projectId?: string; search?: string }): Promise<AssistantSessionView[]>;
-  createTemporarySession(): Promise<AssistantSessionView>;
+  createTemporarySession(projectId?: string): Promise<AssistantSessionView>;
   getSession(sessionId: string): Promise<AssistantSessionView>;
   renameSession(sessionId: string, title: string): Promise<AssistantSessionView>;
   archiveSession(sessionId: string): Promise<AssistantSessionView>;

@@ -479,7 +479,9 @@ interface UseEnsureSessionResult {
  * Welcoming page flow: creates a temporary session if none exists,
  * then sends the message. Preserves user input on failure.
  */
-export function useEnsureSession(): UseEnsureSessionResult {
+export function useEnsureSession(
+  projectId?: string,
+): UseEnsureSessionResult {
   const api = useBrainstormApi();
   const qc = useQueryClient();
   const [isCreating, setIsCreating] = useState(false);
@@ -492,7 +494,7 @@ export function useEnsureSession(): UseEnsureSessionResult {
       setError(null);
       setIsCreating(true);
       try {
-        const session = await api.createTemporarySession();
+        const session = await api.createTemporarySession(projectId);
         qc.invalidateQueries({ queryKey: SESSIONS_ROOT });
         qc.setQueryData(sessionKey(session.id), session);
         setCreatedSessionId(session.id);
@@ -588,7 +590,7 @@ export function useEnsureSession(): UseEnsureSessionResult {
         throw e;
       }
     },
-    [api, qc],
+    [api, qc, projectId],
   );
 
   return { ensureAndSend, isCreating, isSending, error, createdSessionId };
