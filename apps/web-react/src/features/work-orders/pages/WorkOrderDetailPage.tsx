@@ -450,7 +450,8 @@ function HumanReviewPhase({ projectId, workOrderId, aiDetail, lifecycle, onRefre
   const pendingCount = totalCount - decidedCount;
 
   const handleSave = async () => {
-    const entries = Object.entries(decisions).filter(([, d]) => d.decision).map(([reqId, d]) => ({
+    const savedIds = new Set((reviewDetail?.saved_decisions ?? []).map(sd => sd.requirement_id));
+    const entries = Object.entries(decisions).filter(([, d]) => d.decision).filter(([reqId]) => !savedIds.has(reqId)).map(([reqId, d]) => ({
       requirement_id: reqId, decision: d.decision as 'confirmed' | 'confirmed_after_edit' | 'clarification_required' | 'rejected',
       registry_action: d.decision === 'rejected' ? undefined : (d.registry_action as 'create_new' | 'update_existing' | 'no_longer_applicable' | undefined),
       target_requirement_id: ((d.registry_action === 'update_existing' || d.registry_action === 'no_longer_applicable') ? d.target_requirement_id : undefined) as string | undefined,

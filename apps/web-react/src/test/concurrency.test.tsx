@@ -109,3 +109,73 @@ describe('Concurrency field requirements per contract', () => {
     expect(reqId.length).toBe(36);
   });
 });
+
+// ── Review decisions save: only submit unsaved decisions ──
+
+interface ReviewDecisionState {
+  decision: string;
+  registry_action: string | null;
+  target_requirement_id: string | null;
+  edited_content: Record<string, unknown> | null;
+  clarification_note: string;
+  rejection_reason: string;
+}
+
+function filterUnsavedDecisions(
+  decisions: Record<string, ReviewDecisionState>,
+  savedRequirementIds: Set<string>,
+): [string, ReviewDecisionState][] {
+  return Object.entries(decisions)
+    .filter(([, d]) => d.decision)
+    .filter(([reqId]) => !savedRequirementIds.has(reqId));
+}
+
+describe('filterUnsavedDecisions', () => {
+  const saved = new Set(['req-a', 'req-b']);
+  const makeEntry = (decision: string) => ({
+    decision,
+    registry_action: null as string | null,
+    target_requirement_id: null as string | null,
+    edited_content: null,
+    clarification_note: '',
+    rejection_reason: '',
+  });
+
+  it('excludes already-saved decisions from payload', () => {
+    const decisions: Record<string, ReviewDecisionState> = {
+      'req-a': makeEntry('confirmed'),        // already saved
+      'req-b': makeEntry('confirmed'),        // already saved
+      'req-c': makeEntry('confirmed'),        // new
+    };
+    const result = filterUnsavedDecisions(decisions, saved);
+    expect(result).toHaveLength(1);
+    expect(result[0][0]).toBe('req-c');
+  });
+
+  it('returns empty when all decisions are already saved', () => {
+    const decisions: Record<string, ReviewDecisionState> = {
+      'req-a': makeEntry('confirmed'),
+      'req-b': makeEntry('confirmed'),
+    };
+    const result = filterUnsavedDecisions(decisions, saved);
+    expect(result).toHaveLength(0);
+  });
+
+  it('excludes entries with no decision selected', () => {
+    const decisions: Record<string, ReviewDecisionState> = {
+      'req-a': makeEntry(''),
+      'req-c': makeEntry('confirmed'),
+    };
+    const result = filterUnsavedDecisions(decisions, saved);
+    expect(result).toHaveLength(1);
+    expect(result[0][0]).toBe('req-c');
+  });
+
+  it('returns empty when no decisions are selected', () => {
+    const decisions: Record<string, ReviewDecisionState> = {
+      'req-c': makeEntry(''),
+    };
+    const result = filterUnsavedDecisions(decisions, saved);
+    expect(result).toHaveLength(0);
+  });
+});
