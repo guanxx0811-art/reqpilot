@@ -59,7 +59,11 @@ export const workOrderGroupingConfirmRequestSchema = z.object({
 export const workOrderGroupMappingSchema = z.object({
   groupKey: z.string(),
   workOrderId: z.string().uuid(),
+  name: z.string(),
+  status: z.string(),
   storyIds: z.array(z.string().uuid()),
+  storyTitles: z.array(z.string()),
+  storyNumbers: z.array(z.number().int()),
 });
 
 // Confirm response

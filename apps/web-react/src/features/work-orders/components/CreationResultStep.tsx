@@ -129,43 +129,38 @@ export function CreationResultStep({
             size="small"
             style={{ marginBottom: 12 }}
           >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 500, fontSize: 14, marginBottom: 4 }}>
-                  <FileTextOutlined style={{ marginRight: 6, color: 'var(--rp-purple, #7f56d9)' }} />
-                  {mapping.workOrderId}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--rp-secondary)' }}>
-                  Story 快照: {mapping.storyIds.map((sid) => (
-                    <Tag key={sid} style={{ fontSize: 11 }}>
-                      {sid.slice(0, 8)}...
-                    </Tag>
-                  ))}
-                </div>
+            <div style={{ marginBottom: 8 }}>
+              <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 4 }}>
+                <FileTextOutlined style={{ marginRight: 6, color: 'var(--rp-purple, #7f56d9)' }} />
+                {mapping.name}
               </div>
-              <Space style={{ flexShrink: 0, marginLeft: 12 }}>
-                <Button
-                  size="small"
-                  icon={<LinkOutlined />}
-                  onClick={() => handleViewWorkOrder(mapping.workOrderId)}
-                >
-                  查看
-                </Button>
-                <Button
-                  size="small"
-                  icon={<FileTextOutlined />}
-                  onClick={() => handleViewSnapshot(mapping.workOrderId)}
-                >
-                  查看快照
-                </Button>
+              <Space size={8} wrap>
+                <Tag color="processing">{mapping.status === 'draft' ? '草稿' : mapping.status}</Tag>
+                {mapping.storyTitles.map((title, i) => (
+                  <span key={i} style={{ fontSize: 12, color: 'var(--rp-secondary)' }}>
+                    来源: {title}
+                    {mapping.storyNumbers[i] !== undefined && ` (#${mapping.storyNumbers[i]})`}
+                  </span>
+                ))}
               </Space>
             </div>
+            <Space>
+              <Button
+                size="small"
+                type="primary"
+                icon={<LinkOutlined />}
+                onClick={() => handleViewWorkOrder(mapping.workOrderId)}
+              >
+                查看 WorkOrder
+              </Button>
+              <Button
+                size="small"
+                icon={<FileTextOutlined />}
+                onClick={() => handleViewSnapshot(mapping.workOrderId)}
+              >
+                查看快照
+              </Button>
+            </Space>
           </Card>
         ))}
       </div>

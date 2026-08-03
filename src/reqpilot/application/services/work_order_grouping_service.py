@@ -430,7 +430,11 @@ class WorkOrderGroupingService:
                     {
                         "group_key": group_key,
                         "work_order_id": str(created_wo.id),
+                        "name": name,
+                        "status": "draft",
                         "story_ids": [str(s[0].id) for s in group_stories],
+                        "story_titles": [v.title for _, v, _ in group_stories],
+                        "story_numbers": [s.story_number for s, _, _ in group_stories],
                     }
                 )
 

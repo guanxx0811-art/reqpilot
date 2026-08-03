@@ -137,7 +137,11 @@ describe('Grouping Schemas', () => {
           {
             groupKey: 'story-xxx',
             workOrderId: '00000000-0000-4000-a000-000000000002',
+            name: '测试 WorkOrder',
+            status: 'draft',
             storyIds: ['00000000-0000-4000-a000-000000000003'],
+            storyTitles: ['用户登录'],
+            storyNumbers: [1],
           },
         ],
         snapshotCount: 1,
@@ -145,6 +149,8 @@ describe('Grouping Schemas', () => {
       });
       expect(result.isReplay).toBe(false);
       expect(result.createdWorkOrders).toHaveLength(1);
+      expect(result.createdWorkOrders[0].name).toBe('测试 WorkOrder');
+      expect(result.createdWorkOrders[0].status).toBe('draft');
     });
 
     it('handles isReplay true', () => {

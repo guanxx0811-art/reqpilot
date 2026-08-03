@@ -139,7 +139,11 @@ function mapGroupingConfirm(raw: Record<string, unknown>): WorkOrderGroupingConf
           return {
             groupKey: String(item.groupKey ?? ''),
             workOrderId: String(item.workOrderId ?? ''),
+            name: String(item.name ?? ''),
+            status: String(item.status ?? 'draft'),
             storyIds: Array.isArray(item.storyIds) ? item.storyIds.map(String) : [],
+            storyTitles: Array.isArray(item.storyTitles) ? item.storyTitles.map(String) : [],
+            storyNumbers: Array.isArray(item.storyNumbers) ? item.storyNumbers.map(Number) : [],
           };
         })
       : [],
@@ -293,7 +297,11 @@ function mockConfirmNormal(
     createdWorkOrders: groups.map((g) => ({
       groupKey: g.groupKey,
       workOrderId: uuidv4(),
+      name: g.name,
+      status: 'draft',
       storyIds: g.storyIds,
+      storyTitles: [g.name],
+      storyNumbers: [1],
     })),
     snapshotCount: groups.length,
     isReplay: false,
