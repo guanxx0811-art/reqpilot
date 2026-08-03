@@ -19,10 +19,11 @@ import { useSetStorySessionId } from '../story-context';
 import styles from './AssistantPage.module.css';
 
 export function AssistantPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const projectId = searchParams.get('project_id') ?? undefined;
+  const urlSessionId = searchParams.get('session_id') ?? undefined;
   const [selectedSessionId, setSelectedSessionId] = useState<string | undefined>(
-    undefined,
+    urlSessionId,
   );
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [assistantMode, setAssistantMode] = useState<'chat' | 'stories'>('chat');
@@ -57,12 +58,21 @@ export function AssistantPage() {
   const sendTurn = useSendTurn();
   const isSessionSending = sendTurn.isPending;
 
-  // ── Auto-select first session (only on first load with existing sessions) ──
+  // ── Auto-select: prefer URL session_id, fallback to most-recently-updated ──
   useEffect(() => {
-    if (!selectedSessionId && sessions && sessions.length > 0) {
+    if (!sessions || sessions.length === 0) return;
+    // If URL has session_id and it exists in the list, use it
+    if (urlSessionId && sessions.some((s) => s.id === urlSessionId)) {
+      if (selectedSessionId !== urlSessionId) {
+        setSelectedSessionId(urlSessionId);
+      }
+      return;
+    }
+    // Otherwise pick the most recently updated (sessions[0])
+    if (!selectedSessionId) {
       setSelectedSessionId(sessions[0].id);
     }
-  }, [sessions, selectedSessionId]);
+  }, [sessions, selectedSessionId, urlSessionId]);
 
   // ── After welcome send creates a session, select it ──
   const handleWelcomeSend = useCallback(
@@ -87,7 +97,10 @@ export function AssistantPage() {
   const handleSelectSession = useCallback((sessionId: string) => {
     setSelectedSessionId(sessionId);
     setDrawerOpen(false);
-  }, []);
+    const next = new URLSearchParams(searchParams);
+    next.set('session_id', sessionId);
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   // ── Generation (stay in chat mode, offer "View Stories" action) ──
   const handleGenerate = useCallback(
