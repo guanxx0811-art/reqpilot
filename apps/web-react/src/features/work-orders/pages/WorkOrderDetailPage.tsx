@@ -308,7 +308,7 @@ export function WorkOrderDetailPage() {
       {/* Phase 3 */}
       {wo.phase === 'human_review' && (
         <Card title={<span style={{ fontWeight: 600 }}>{label.workOrderPhase('human_review')}</span>} styles={{ body: { padding: 20 } }}>
-          <HumanReviewPhase projectId={projectId} workOrderId={workOrderId ?? ''} aiDetail={aiReviewDetail} onRefresh={async () => { await refetch(); }} />
+          <HumanReviewPhase projectId={projectId} workOrderId={workOrderId ?? ''} aiDetail={aiReviewDetail} editLock={editLock} lifecycle={lifecycle} onRefresh={async () => { await refetch(); }} />
         </Card>
       )}
 
@@ -422,17 +422,20 @@ function ReadOnlyAIResults({ reviewDetail, projectId, workOrderId, canEdit, edit
   );
 }
 
-function HumanReviewPhase({ projectId, workOrderId, aiDetail, onRefresh }: { projectId: string; workOrderId: string; aiDetail: AIReviewDetail | undefined; onRefresh: () => Promise<void> }) {
+function HumanReviewPhase({ projectId, workOrderId, aiDetail, editLock, lifecycle, onRefresh }: {
+  projectId: string; workOrderId: string; aiDetail: AIReviewDetail | undefined;
+  editLock: { lockToken: string | null; isOwner: boolean; isLockedByOther: boolean };
+  lifecycle: { row_version: number; can_edit: boolean } | null | undefined;
+  onRefresh: () => Promise<void>;
+}) {
   const { message } = App.useApp();
   const { data: reviewDetail, isLoading: rdLoading } = useReviewDetail(projectId, workOrderId);
   const saveDecisionsMutation = useSaveReviewDecisions(projectId, workOrderId);
   const completeMutation = useCompleteReview(projectId, workOrderId);
-  const { data: rLifecycle } = useWorkOrderLifecycle(projectId, workOrderId);
-  const rEditLock = useWorkOrderEditLock(projectId, workOrderId, rLifecycle?.can_edit ?? false);
 
-  // Hard guard for review decisions concurrency
+  // Hard guard for review decisions concurrency — uses editLock from parent
   const getReviewConcurrency = () => {
-    const ctx = requireWriteContext(rLifecycle?.row_version, rEditLock.lockToken, rLifecycle?.can_edit ?? false);
+    const ctx = requireWriteContext(lifecycle?.row_version, editLock.lockToken, lifecycle?.can_edit ?? false);
     return { expected_row_version: ctx.expectedRowVersion, lock_token: ctx.lockToken };
   };
   const [decisions, setDecisions] = useState<Record<string, { decision: string; registry_action: string | null; target_requirement_id: string | null; edited_content: Record<string, unknown> | null; clarification_note: string; rejection_reason: string }>>({});
