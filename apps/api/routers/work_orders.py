@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from apps.api.dependencies import (
     get_uow_factory,
@@ -165,7 +165,7 @@ def get_work_order_lifecycle(
     work_order_id: UUID,
     service: Annotated[WorkOrderService, Depends(get_work_order_service)],
     lock_service: Annotated[object, Depends(get_work_order_edit_lock_service)],
-    client_session_id: Annotated[str | None, Query()] = None,
+    client_session_id: str | None = Query(default=None),
 ) -> dict:
     """获取 WorkOrder 完整生命周期详情。"""
     try:
