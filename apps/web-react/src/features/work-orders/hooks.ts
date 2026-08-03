@@ -156,6 +156,8 @@ export function useSaveReviewDecisions(projectId: string, woId: string) {
       qc.invalidateQueries({ queryKey: reviewDetailKey(projectId, woId) });
       qc.invalidateQueries({ queryKey: workOrderKey(projectId, woId) });
       qc.invalidateQueries({ queryKey: workOrdersKey(projectId) });
+      // Sync lifecycle row_version so next save uses updated value.
+      qc.invalidateQueries({ queryKey: ['workOrderLifecycle', projectId] });
     },
   });
 }
