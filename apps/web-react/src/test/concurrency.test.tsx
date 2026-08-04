@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildWriteContext, classifyConflict } from '@/features/work-orders/write-context';
+import { getIncompleteNewDecisionIndices } from '@/features/work-orders/pages/WorkOrderDetailPage';
 import { ApiError } from '@/api/client';
 
 describe('buildWriteContext', () => {
@@ -177,5 +178,79 @@ describe('filterUnsavedDecisions', () => {
     };
     const result = filterUnsavedDecisions(decisions, saved);
     expect(result).toHaveLength(0);
+  });
+});
+
+// ── Incomplete decision detection ──
+
+const makeIncompleteEntry = (decision: string, overrides: Record<string, unknown> = {}) => ({
+  decision,
+  registry_action: (overrides.registry_action ?? null) as string | null,
+  target_requirement_id: (overrides.target_requirement_id ?? null) as string | null,
+  clarification_note: (overrides.clarification_note ?? '') as string,
+  rejection_reason: (overrides.rejection_reason ?? '') as string,
+  edited_content: (overrides.edited_content ?? null) as Record<string, unknown> | null,
+});
+
+describe('getIncompleteNewDecisionIndices', () => {
+  const saved = new Set(['req-a', 'req-b']);
+  const order = ['req-a', 'req-b', 'req-c', 'req-d'];
+
+  it('returns index for confirmed without registry_action', () => {
+    const decisions: Record<string, ReturnType<typeof makeIncompleteEntry>> = {
+      'req-c': makeIncompleteEntry('confirmed', { registry_action: null }),
+    };
+    const result = getIncompleteNewDecisionIndices(decisions, saved, order);
+    expect(result).toEqual([3]); // 3rd candidate (1-based)
+  });
+
+  it('returns empty when confirmed has registry_action', () => {
+    const decisions: Record<string, ReturnType<typeof makeIncompleteEntry>> = {
+      'req-c': makeIncompleteEntry('confirmed', { registry_action: 'create_new' }),
+    };
+    const result = getIncompleteNewDecisionIndices(decisions, saved, order);
+    expect(result).toEqual([]);
+  });
+
+  it('skips already-saved decisions even if incomplete in state', () => {
+    const decisions: Record<string, ReturnType<typeof makeIncompleteEntry>> = {
+      'req-a': makeIncompleteEntry('confirmed', { registry_action: null }),
+      'req-c': makeIncompleteEntry('confirmed', { registry_action: 'create_new' }),
+    };
+    const result = getIncompleteNewDecisionIndices(decisions, saved, order);
+    expect(result).toEqual([]); // req-a is already saved → skipped
+  });
+
+  it('rejected without rejection_reason is incomplete', () => {
+    const decisions: Record<string, ReturnType<typeof makeIncompleteEntry>> = {
+      'req-c': makeIncompleteEntry('rejected', { rejection_reason: '' }),
+    };
+    const result = getIncompleteNewDecisionIndices(decisions, saved, order);
+    expect(result).toEqual([3]);
+  });
+
+  it('rejected with rejection_reason is complete', () => {
+    const decisions: Record<string, ReturnType<typeof makeIncompleteEntry>> = {
+      'req-c': makeIncompleteEntry('rejected', { rejection_reason: 'not needed' }),
+    };
+    const result = getIncompleteNewDecisionIndices(decisions, saved, order);
+    expect(result).toEqual([]);
+  });
+
+  it('skips entries without a decision', () => {
+    const decisions: Record<string, ReturnType<typeof makeIncompleteEntry>> = {
+      'req-c': makeIncompleteEntry(''),
+    };
+    const result = getIncompleteNewDecisionIndices(decisions, saved, order);
+    expect(result).toEqual([]);
+  });
+
+  it('returns multiple indices for multiple incomplete decisions', () => {
+    const decisions: Record<string, ReturnType<typeof makeIncompleteEntry>> = {
+      'req-c': makeIncompleteEntry('confirmed', { registry_action: null }),
+      'req-d': makeIncompleteEntry('clarification_required', { clarification_note: '' }),
+    };
+    const result = getIncompleteNewDecisionIndices(decisions, saved, order);
+    expect(result).toEqual([3, 4]);
   });
 });

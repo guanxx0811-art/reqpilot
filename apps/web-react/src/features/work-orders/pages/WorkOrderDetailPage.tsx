@@ -65,6 +65,28 @@ function isDecisionComplete(d: { decision: string; registry_action: string | nul
 
 const VALID_RETURN_PREFIXES = ['/requirements/', '/work-orders', '/documents', '/ai-reviews', '/human-reviews', '/evaluation', '/projects'];
 
+/**
+ * Returns 1-based display indices of new (unsaved) decisions that are selected
+ * but incomplete—e.g. "confirmed" without a registry_action.
+ * Used to warn the user before saving.
+ */
+export function getIncompleteNewDecisionIndices(
+  decisions: Record<string, { decision: string; registry_action: string | null; target_requirement_id: string | null; clarification_note: string; rejection_reason: string; edited_content: Record<string, unknown> | null }>,
+  savedRequirementIds: Set<string>,
+  candidateOrder: string[],
+): number[] {
+  const result: number[] = [];
+  candidateOrder.forEach((reqId, idx) => {
+    if (savedRequirementIds.has(reqId)) return; // already saved — skip
+    const d = decisions[reqId];
+    if (!d || !d.decision) return;              // no decision selected — skip
+    if (!isDecisionComplete(d)) {
+      result.push(idx + 1); // 1-based display index
+    }
+  });
+  return result;
+}
+
 function resolveReturnContext(locationState: unknown): { label: string; path: string; isValid: boolean } {
   const DEFAULT = { label: '返回工作单列表', path: '/work-orders', isValid: false };
   if (!locationState || typeof locationState !== 'object') return DEFAULT;
@@ -460,6 +482,14 @@ function HumanReviewPhase({ projectId, workOrderId, aiDetail, lifecycle, onRefre
       rejection_reason: d.decision === 'rejected' ? (d.rejection_reason || undefined) : undefined,
       comment: undefined,
     }));
+    // Block if any new decisions are incomplete (e.g. confirmed without registry_action)
+    const candidateOrder = (aiDetail?.requirements ?? []).map(c => c.requirement_id);
+    const incomplete = getIncompleteNewDecisionIndices(decisions, savedIds, candidateOrder);
+    if (incomplete.length > 0) {
+      const labels = incomplete.map(i => `第 ${i} 条`).join('、');
+      message.warning(`${labels}审核决定未完成：请选择登记方式`);
+      return;
+    }
     if (entries.length === 0) { message.warning('没有需要保存的决定'); return; }
     // Hard guard: block request if write context is invalid
     let cc: { expected_row_version: number; lock_token: string };
