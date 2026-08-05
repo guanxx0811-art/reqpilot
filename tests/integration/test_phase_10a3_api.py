@@ -453,3 +453,58 @@ def _create_ai_req_via_session(s: Session, pid: UUID, run_id: UUID) -> UUID:
     )
     s.flush()
     return req_id
+
+
+def _create_registered_req_via_session(s: Session, pid: UUID, run_id: UUID) -> UUID:
+    """Create a requirement with REG_* origin_key (simulating registration output)."""
+    req_id = uuid4()
+    ver_id = uuid4()
+    s.add(
+        RequirementRecord(
+            id=req_id,
+            project_id=pid,
+            created_by_review_run_id=run_id,
+            origin_key=f"REG_{uuid4().hex[:12]}",
+            status="confirmed",
+            current_version=1,
+        )
+    )
+    s.flush()
+    s.add(
+        RequirementVersionRecord(
+            id=ver_id,
+            requirement_id=req_id,
+            project_id=pid,
+            version_number=1,
+            title="正式需求",
+            description="登记产生",
+            requirement_type="functional",
+            risk_level="medium",
+        )
+    )
+    s.flush()
+    return req_id
+
+
+class TestReviewCandidatesExcludeRegistered:
+    """评审候选查询不得包含已登记的正式需求（REG_* origin_key）。"""
+
+    def test_review_detail_excludes_registered(self, client: TestClient, db_session: Session):
+        pid = _ensure_project_via_session(db_session, name="_t_review_excl")
+        run_id = _create_review_run_via_session(db_session, pid)
+        wid = _create_work_order_via_session(
+            db_session, pid, run_id=run_id, status="human_review_in_progress"
+        )
+
+        # 3 AI candidates
+        for _ in range(3):
+            _create_ai_req_via_session(db_session, pid, run_id)
+        # 3 registered requirements
+        for _ in range(3):
+            _create_registered_req_via_session(db_session, pid, run_id)
+
+        r = client.get(_wo_url(pid, wid, "/review-detail"))
+        assert r.status_code == 200, r.text
+        data = r.json()
+        candidates = data.get("ai_candidates", [])
+        assert len(candidates) == 3, f"Expected 3 candidates, got {len(candidates)}"

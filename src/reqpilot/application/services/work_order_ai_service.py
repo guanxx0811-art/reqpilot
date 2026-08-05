@@ -672,6 +672,8 @@ class WorkOrderAIService:
             for r in reqs:
                 if r.created_by_review_run_id != review_run_id:
                     continue
+                if not _is_review_candidate(r.origin_key):
+                    continue
                 current_v = uow.requirements.get_current_version(project_id, r.id)
                 # 获取 Evidence
                 evidence_info: list[dict[str, object]] = []
@@ -1068,3 +1070,14 @@ def _verify_concurrency(
     #     )  # type: ignore[attr-defined]
     #     if active_lock is None or str(active_lock.lock_token) != lock_token:
     #         raise ConflictError("lock_token 不匹配或锁已过期")
+
+
+def _is_review_candidate(origin_key: str) -> bool:
+    """Return True if the requirement is an AI review candidate.
+
+    Registered formal requirements (origin_key starting with ``REG_``)
+    are created by the registration process and share the same
+    ``created_by_review_run_id`` as the original candidates, but they
+    are not review candidates.
+    """
+    return not origin_key.startswith("REG_")

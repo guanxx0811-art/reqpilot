@@ -210,8 +210,12 @@ class WorkOrderReviewService:
             if current_run_id is not None:
                 # 获取 AI 候选
                 reqs = uow.requirements.list_by_project(project_id, limit=500)
+                from reqpilot.application.services.work_order_ai_service import _is_review_candidate
+
                 for r in reqs:
                     if r.created_by_review_run_id != current_run_id:
+                        continue
+                    if not _is_review_candidate(r.origin_key):
                         continue
                     current_v = uow.requirements.get_current_version(project_id, r.id)
                     ai_candidates.append(
