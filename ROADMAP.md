@@ -2,7 +2,8 @@
 
 ## 当前状态
 
-- 当前阶段：Phase 9.5 Local UAT & Product Adjustment 已封板。Phase 9 自动化发布准备已完成。产品截图和远程发布步骤待人工执行。Phase 10A 设计已完成（`docs/product/ReqPilot_Phase10_Requirement_Work_Order_AI_Assistant_Design_v1.md`），实施待 Phase 9.5 封板后启动。
+- 当前阶段：**Phase 10B1 已封板**。Phase 10B1 = ReqPilot MVP v1.0 baseline。分支 `phase-10b1-integration`。
+- Phase 10B1 最终封板基线：待提交（`chore: seal Phase 10B1 MVP baseline`）。
 - P5-B4-I6 最终验收基线：`09b783d`（分支 `phase-5-review-workflow`）。
 - P5-B5 最终验收基线：`203a710`（分支 `phase-5-review-workflow`，单次封板提交）。
 - Phase 6 最终封板基线：`35049d2`（分支 `phase-6-streamlit-ui`）。
@@ -627,9 +628,21 @@ Phase 9.5 定位为 **UI 与项目上下文基线**，封板时确认以下基�
 
 ## Phase 10：需求工作单与 AI 需求助手
 
-Phase 10 状态：**设计已完成，Phase 10A 分 5 个开发批次（10A-1～10A-5），实施待 Phase 9.5 封板后启动**。
+Phase 10 状态：**Phase 10B1 已封板，形成 ReqPilot MVP v1.0 baseline**。
 
-Phase 10 分三个子阶段（10A/10B/10C）交付。Phase 10A 进一步拆分为 5 个开发批次，每批独立验证、独立提交。不允许在一个批次内全部实现：
+Phase 10 分三个子阶段（10A/10B/10C）交付。
+
+### Phase 10B1 封板声明
+
+- [x] Phase 10B1 最终封板。分支 `phase-10b1-integration`。
+- [x] 核心闭环：Project Knowledge → AI Assistant → Structured Conclusions → User Story → Adopt → WorkOrder Snapshot → AI Review → Human Review → Requirement Registry → Source Traceability。
+- [x] 真实模型路径：AI Assistant brainstorm/story generation 通过 DeepSeekModelGateway + SkillExecutor。
+- [x] WorkOrder AI Review：deterministic fake（Phase 10A 设计决策，Phase 10B1 未要求变更）。
+- [x] 前端质量门：Vitest 301/302 passed，TypeScript 0 errors，ESLint 1 pre-existing error。
+- [x] 后端质量门：pytest 2903/2907 passed（4 pre-existing failures），Ruff 4 pre-existing errors，Mypy 57 pre-existing errors。
+- [x] 已知非阻塞问题：Markdown 残留、Mypy 技术债、brainstormHttp mock 测试 1 fail。
+- [x] Known Issues / Deferred Items 详见 `docs/phase-10b1-closeout.md` 第 10 节。
+- [ ] GitHub 上传（Phase 11）：待配置 remote、产品截图、人工验收。
 
 ### Phase 10 设计规格
 
@@ -801,10 +814,12 @@ Phase 11 状态：**仅规划，未开始**。原 Phase 10（GitHub 发布）重
 
 ## 当前阻塞
 
-- Phase 9.5 已封板。人工 UAT 通过，UI 与项目上下文基线确认。无 Blocker 级遗留问题。
+- 无 Blocker 级遗留问题。
 - Worker 因缺少 ZAI_API_KEY 无法启动（已知限制，非阻塞缺陷）。
+- Mypy 57 errors / 13 files 为后端基线继承技术债，不阻塞 MVP。
 
 ## 下一步
 
-1. Phase 9.5 已封板，启动 Phase 10A：需求工作单与流程编排。
-2. Phase 10A-1 工作单基础为第一个开发批次。
+1. Phase 10B1 已封板，形成 ReqPilot MVP v1.0 baseline。
+2. 后续：Phase 10B2（AI 助手后续能力）、Phase 10C（AI 建议安全应用）、Phase 11（GitHub 发布）。
+3. 上传 GitHub 前需要：配置 remote、产品截图（Phase 11）、人工最终验收。

@@ -523,7 +523,13 @@ function HumanReviewPhase({ projectId, workOrderId, aiDetail, lifecycle, onRefre
 
   const handleComplete = async () => {
     if (pendingCount > 0) { message.error(`还有 ${pendingCount} 条候选未完成审核`); return; }
-    try { await handleSave(); } catch { /* continue */ }
+    // Only save if there are unsaved decisions; skip save to avoid misleading
+    // "没有需要保存的决定" warning when all decisions were already persisted.
+    const savedIds = new Set((reviewDetail?.saved_decisions ?? []).map(sd => sd.requirement_id));
+    const hasUnsaved = Object.keys(decisions).some(reqId => decisions[reqId]?.decision && !savedIds.has(reqId));
+    if (hasUnsaved) {
+      try { await handleSave(); } catch { /* continue */ }
+    }
     try {
       const result = await completeMutation.mutateAsync();
       message.success(`审核完成！已登记 ${result.create_new_count + result.update_existing_count + result.no_longer_applicable_count} 条需求`);

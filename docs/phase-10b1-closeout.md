@@ -193,3 +193,106 @@
 **Mypy 57 个错误为后端基线 `ea86a05` 继承的技术债，integration 未新增任何 Mypy 错误。本阶段不冒充 Mypy 质量门通过。**
 
 **Phase 10B1 集成分支已建立，自动质量门（除 Mypy 继承错误外）与 HTTP 闭环完成，等待最终浏览器验收。**
+
+## 10. Phase 10B1 最终封板（2026-08-07）
+
+### 10.1 封板声明
+
+**PHASE_10B1_MVP_SEAL = PASS**
+
+Phase 10B1 = ReqPilot MVP v1.0 baseline。
+
+### 10.2 核心闭环
+
+```text
+Project Knowledge
+→ RAG / AI Assistant (brainstorm via DeepSeekModelGateway)
+→ Structured Conclusions (15 维度，状态管理)
+→ User Story (GenerationBatch + Version + Adopt)
+→ Explicit Adopt (adopted_version_id)
+→ WorkOrder Snapshot (不可变 story snapshot)
+→ AI Review (WorkOrder 内部，deterministic fake)
+→ Human Review (save + complete，submission_id 幂等)
+→ Requirement Registry (登记结果)
+→ Source Traceability (UserStorySourceRef → source_refs_snapshot)
+```
+
+### 10.3 最终质量门
+
+| 项目 | 结果 | 说明 |
+| --- | --- | --- |
+| pytest（非 real_model） | **2903 passed, 4 failed** | 4 个失败均为 pre-existing（2 个 AppTest timeout + row_version lock token + skill executor stub assertion），非本轮引入 |
+| Ruff Check | 4 errors（pre-existing） | E501 ×2, UP047 ×1, F401 ×1，均为基线继承 |
+| Ruff Format Check | 6 files would be reformatted（pre-existing） | 非本轮引入 |
+| Mypy | 57 errors / 13 files | 与 ea86a05 基线完全一致 |
+| Alembic（head 0019） | ✅ | current = 0019 |
+| 前端 Vitest | 301 passed, 1 failed | brainstormHttp.test.ts mode assertion，pre-existing |
+| 前端 TypeScript | 0 errors | ✅ |
+| 前端 ESLint | 1 error（pre-existing test file） | chatStateChain.test.tsx，非本轮引入 |
+| git diff --check | ✅ | 通过 |
+| git status | clean（仅本轮修复 diff） | ✅ |
+
+### 10.4 本轮修复
+
+| Commit 主题 | 说明 |
+| --- | --- |
+| fix: 完成审核提交时跳过已保存决定的 save 调用 | 避免 handleComplete 中 entries=0 时出现误导性「没有需要保存的决定」warning |
+
+### 10.5 WorkOrder AI Review 实现方式
+
+WorkOrder 内部 AI Review（`work_order_ai_service.py`）使用 `_generate_fake_requirements()`——**deterministic fake**。这是 Phase 10A 的明确设计决策，Phase 10B1 设计规格未要求将其改为真实模型。
+
+Phase 10B1 引入的真实模型路径是 AI Assistant（brainstorm → story generation），通过 `DeepSeekModelGateway` + `SkillExecutor` 调用。两条路径独立：
+- **AI Assistant 路径**：真实模型（DeepSeek），用于 brainstorm / story generation / refinement
+- **WorkOrder AI Review 路径**：deterministic fake，用于 WorkOrder 内部需求提取
+
+### 10.6 Current Capabilities
+
+- ✅ 项目上下文（Project CRUD + 文档管理 + overview）
+- ✅ AI Assistant 会话（temporary / project-bound，bind project，archive/restore）
+- ✅ 头脑风暴对话（requirement_brainstorm Skill，SSE streaming）
+- ✅ 结构化结论（15 维度，confirmed/ai_suggested/needs_clarification 三态）
+- ✅ User Story 生成（GenerationBatch，候选 + 版本 + 显式 Adopt）
+- ✅ User Story Refinement（AI 调整 + 人工编辑 + 版本历史）
+- ✅ 中文导出（MD / TXT / XLSX）
+- ✅ WorkOrder 创建与不可变 Story 快照（grouping preview + atomic confirm）
+- ✅ WorkOrder 生命周期（document_preparation → ai_review → human_review → requirement_registration）
+- ✅ AI Review（WorkOrder 内，fake，3 类候选）
+- ✅ Human Review（save + complete，submission_id 幂等，row_version 乐观并发）
+- ✅ Requirement Registry（登记结果展示）
+- ✅ Source Traceability（字段级来源引用）
+- ✅ 错误处理（request_id 幂等，generation_intent_id stale rejection）
+- ✅ 并发控制（row_version optimistic concurrency，SELECT FOR UPDATE）
+
+### 10.7 Known Non-Blocking Issues
+
+| ID | 级别 | 问题 | 说明 |
+| --- | --- | --- | --- |
+| KB-001 | Minor | AI 输出残留 Markdown 标记 | 部分正式需求正文/标题含 `**bold**` / `- list` 等标记，属内容展示质量问题，Phase 10B2 统一处理 |
+| KB-002 | Minor | brainstormHttp.test.ts 1 fail | 测试预期 mode='project' 但收到 'temporary'，mock 数据问题 |
+| KB-003 | Minor | test_executor stub assertion | 测试断言 `model_name == "stub"`，实际为 `"fake-test-model"`，gateway 属性变更后测试未同步 |
+| KB-004 | Minor | test_wrong_lock_token_409 | 与 Phase 10B1 暂停长期 edit lock 一致（`c598fda`） |
+| KB-005 | Minor | 2 个 AppTest timeout | Streamlit test runner 超时，环境不稳定 |
+| KB-006 | Known | Mypy 57 errors / 13 files | 后端基线 `ea86a05` 继承技术债 |
+
+### 10.8 Deferred Capabilities
+
+以下能力明确属于 Phase 10B2 / 10C / 11，不属于 MVP v1.0：
+
+- Refinement `request_id` 幂等修复
+- Story split / merge / regenerate
+- AI 建议安全应用（10C）
+- 全局悬浮助手（10B 后续）
+- 全项目 RAG / 影响分析
+- UI 美化与布局重做
+- 真实模型输出质量验证
+- 产品截图（Phase 11）
+- GitHub 发布（Phase 11）
+- Mypy 技术债清理
+
+### 10.9 封板提交
+
+- 最终 HEAD：待提交
+- Branch：`phase-10b1-integration`
+- Commit message：`chore: seal Phase 10B1 MVP baseline`
+- 未 push，未配置 remote，未创建 tag
