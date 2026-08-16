@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-**Phase 9 自动化发布准备已完成。产品截图等待人工补充。**
+**Phase 10B 已完成，进入 RC 准备。Phase 10C 延期。产品截图等待人工补充。**
 
 ReqPilot 是一个 AI Copilot，帮助产品经理和 BA 从分散的项目材料中提取候选需求、查找原文证据、识别重复/冲突/歧义，并协助形成澄清问题、决策记录和行动项。
 
@@ -54,7 +54,7 @@ ReqPilot 是一个 AI Copilot，帮助产品经理和 BA 从分散的项目材�
 
 ## 技术栈
 
-- **Web**：Streamlit
+- **Web**：Streamlit（apps/web）+ React（apps/web-react）
 - **API**：FastAPI
 - **AI 编排**：LangGraph + PostgresSaver（Checkpoint）
 - **数据校验**：Pydantic
@@ -73,7 +73,8 @@ ReqPilot 是一个 AI Copilot，帮助产品经理和 BA 从分散的项目材�
 reqpilot/
 ├── apps/
 │   ├── api/          # FastAPI 入口、路由、依赖注入
-│   ├── web/          # Streamlit 页面与组件
+│   ├── web/          # Streamlit UI（页面与组件）
+│   ├── web-react/    # React 前端（Vite + pnpm）
 │   └── worker/       # 独立后台 Worker CLI
 ├── src/reqpilot/
 │   ├── domain/       # 领域实体、枚举、业务规则
@@ -104,6 +105,8 @@ reqpilot/
 - PostgreSQL 17（通过 Docker Compose 提供）
 - Qdrant v1.18.3（通过 Docker Compose 提供）
 - uv（Python 包管理器）
+- Node.js 18+（React 前端，Vite 6 要求）
+- pnpm（React 前端包管理器）
 
 ## 本地启动
 
@@ -132,7 +135,7 @@ docker compose ps   # 确认 postgres 和 qdrant 均为 healthy
 ```bash
 uv run --locked --default-index https://pypi.org/simple alembic upgrade head
 uv run --locked --default-index https://pypi.org/simple alembic current
-# 预期输出：0006 (head)
+# 预期输出：0020 (head)
 ```
 
 ### 4. 启动 API
@@ -151,7 +154,24 @@ uv run --locked --default-index https://pypi.org/simple streamlit run apps/web/H
 
 Web 界面：http://localhost:8501
 
-### 6. 启动 Worker
+### 6. 启动 React 前端
+
+React 前端位于 `apps/web-react/`，使用 Vite + pnpm：
+
+```bash
+cd apps/web-react
+
+# 安装依赖
+pnpm install
+
+# 启动开发服务器
+pnpm dev
+
+# 生产构建（含 TypeScript 类型检查）
+pnpm build
+```
+
+### 7. 启动 Worker
 
 ```bash
 uv run --locked --default-index https://pypi.org/simple python -m apps.worker.main
@@ -194,7 +214,17 @@ uv run --locked --default-index https://pypi.org/simple ruff format --check .
 uv run --locked --default-index https://pypi.org/simple mypy src apps
 
 # 非真实模型全量测试
-uv run --locked --default-index https://pypi.org/simple python -m pytest -m "not real_model" -q
+uv run --locked --default-index https://pypi.org/simple python -m pytest \
+  -m "not real_model" --basetemp .pytest_tmp/ci_regression -q --tb=short
+```
+
+React 前端质量检查（在 `apps/web-react/` 内）：
+
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
 ```
 
 ## 演示流程
