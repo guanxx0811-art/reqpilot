@@ -127,6 +127,7 @@ export function useSubmitForHumanReview(projectId: string, woId: string) {
     onSuccess: (wo) => {
       qc.setQueryData(workOrderKey(projectId, woId), wo);
       qc.invalidateQueries({ queryKey: workOrdersKey(projectId) });
+      qc.invalidateQueries({ queryKey: ['workOrderLifecycle', projectId] });
     },
   });
 }
