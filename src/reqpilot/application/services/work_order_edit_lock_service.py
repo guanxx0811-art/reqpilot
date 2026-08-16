@@ -11,6 +11,7 @@ from reqpilot.application.ports.unit_of_work import UnitOfWork
 from reqpilot.domain.enums import WorkOrderStatus
 from reqpilot.domain.errors import ConflictError, NotFoundError
 from reqpilot.domain.work_orders.edit_lock import WorkOrderEditLock
+from reqpilot.domain.work_orders.entity import WorkOrder
 
 
 @dataclass
@@ -177,7 +178,7 @@ class WorkOrderEditLockService:
                 raise ConflictError("lock_token 不匹配或锁已过期")
 
 
-def _readonly_reason(wo) -> str | None:
+def _readonly_reason(wo: WorkOrder) -> str | None:
     if wo.status.is_terminal:
         return f"WorkOrder 状态为 {wo.status.value}，只读"
     if wo.source_work_order_id is not None:

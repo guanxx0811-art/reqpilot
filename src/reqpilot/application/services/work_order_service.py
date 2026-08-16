@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 from uuid import UUID, uuid4
 
 from reqpilot.domain.enums import WorkOrderPhase, WorkOrderStatus
@@ -200,7 +201,7 @@ class WorkOrderService:
         if source is None:
             raise NotFoundError(f"来源 WorkOrder {wo.source_work_order_id} 不存在")
 
-        ref: dict = {
+        ref: dict[str, Any] = {
             "source_work_order_id": str(source.id),
             "source_workflow_version": source.workflow_version,
             "source_user_business_version": source.user_business_version,

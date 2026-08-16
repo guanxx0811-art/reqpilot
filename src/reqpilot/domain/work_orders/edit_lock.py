@@ -76,7 +76,7 @@ class WorkOrderEditLock:
         )
 
 
-def _validate_uuid(value, name):
+def _validate_uuid(value: object, name: str) -> None:
     if value is None:
         raise ValueError(f"{name} 不能为 None")
     if not isinstance(value, UUID):

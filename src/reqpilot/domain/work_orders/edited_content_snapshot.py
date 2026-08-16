@@ -41,7 +41,7 @@ class EditedContentSnapshot(BaseModel):
     review_run_id: str | None = None
 
     @classmethod
-    def from_requirement_version(cls, rv) -> EditedContentSnapshot:
+    def from_requirement_version(cls, rv: RequirementVersion) -> EditedContentSnapshot:
         """从 RequirementVersion 领域实体构造快照。"""
         from reqpilot.domain.requirements.entity import RequirementVersion
 

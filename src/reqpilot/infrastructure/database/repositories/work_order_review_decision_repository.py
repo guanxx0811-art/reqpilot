@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select
@@ -179,7 +180,7 @@ def _handle_batch_submission_conflict(
 # ── JSONB serialization ──
 
 
-def _version_to_dict(v: RequirementVersion | None) -> dict | None:
+def _version_to_dict(v: RequirementVersion | None) -> dict[str, Any] | None:
     if v is None:
         return None
     from reqpilot.domain.work_orders.edited_content_snapshot import EditedContentSnapshot
@@ -190,7 +191,7 @@ def _version_to_dict(v: RequirementVersion | None) -> dict | None:
     return {k: v for k, v in result.items() if v is not None}
 
 
-def _dict_to_version(d: dict | None) -> RequirementVersion | None:
+def _dict_to_version(d: dict[str, Any] | None) -> RequirementVersion | None:
     if d is None:
         return None
     from uuid import UUID, uuid4

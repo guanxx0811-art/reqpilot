@@ -28,8 +28,10 @@ from reqpilot.domain.enums import (
 from reqpilot.domain.errors import ConflictError, NotFoundError, ValidationError
 from reqpilot.domain.evidence.entity import RequirementVersionEvidence
 from reqpilot.domain.requirements.entity import Requirement, RequirementVersion
+from reqpilot.domain.work_orders.entity import WorkOrder
 from reqpilot.domain.work_orders.review_decision import (
     RegistryAction,
+    WorkOrderReviewDecision,
     WorkOrderReviewDecisionType,
 )
 
@@ -123,7 +125,9 @@ class WorkOrderRegistrationService:
 
     # ── 内部：校验 + 阶段推进 ──
 
-    def _validate_and_transition(self, project_id: UUID, work_order_id: UUID) -> list:
+    def _validate_and_transition(
+        self, project_id: UUID, work_order_id: UUID
+    ) -> list[WorkOrderReviewDecision]:
         """校验所有候选均有决定，推进阶段到 REGISTRATION_IN_PROGRESS，返回决定列表。"""
         uow = self._uow_factory()
         with uow:
@@ -190,7 +194,9 @@ class WorkOrderRegistrationService:
         result.work_order_phase = WorkOrderPhase.REQUIREMENT_REGISTRATION.value
 
     @staticmethod
-    def _assert_registration_retryable(uow: UnitOfWork, project_id: UUID, work_order_id: UUID):
+    def _assert_registration_retryable(
+        uow: UnitOfWork, project_id: UUID, work_order_id: UUID
+    ) -> WorkOrder:
         wo = uow.work_orders.get_by_id(project_id, work_order_id)
         if wo is None:
             raise NotFoundError(f"WorkOrder {work_order_id} 不存在")
@@ -205,7 +211,11 @@ class WorkOrderRegistrationService:
     # ── 内部：逐条登记 ──
 
     def _register_all(
-        self, project_id: UUID, work_order_id: UUID, decisions: list, retry: bool = False
+        self,
+        project_id: UUID,
+        work_order_id: UUID,
+        decisions: list[WorkOrderReviewDecision],
+        retry: bool = False,
     ) -> RegistrationResult:
         """逐条执行登记——每条在独立事务中处理，部分失败不阻塞其他条目。"""
         result = RegistrationResult()
@@ -221,7 +231,13 @@ class WorkOrderRegistrationService:
                 )
         return result
 
-    def _register_one(self, project_id: UUID, dec, result: RegistrationResult, retry: bool) -> None:
+    def _register_one(
+        self,
+        project_id: UUID,
+        dec: WorkOrderReviewDecision,
+        result: RegistrationResult,
+        retry: bool,
+    ) -> None:
         dt = dec.decision
 
         if dt is WorkOrderReviewDecisionType.REJECTED:
@@ -239,7 +255,11 @@ class WorkOrderRegistrationService:
         self._dispatch_registry_action(project_id, dec, result, retry)
 
     def _dispatch_registry_action(
-        self, project_id: UUID, dec, result: RegistrationResult, retry: bool
+        self,
+        project_id: UUID,
+        dec: WorkOrderReviewDecision,
+        result: RegistrationResult,
+        retry: bool,
     ) -> None:
         action = dec.registry_action
         if action is RegistryAction.CREATE_NEW:

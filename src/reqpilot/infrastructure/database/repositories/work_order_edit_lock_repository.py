@@ -53,7 +53,7 @@ class SqlAlchemyWorkOrderEditLockRepository:
             .values(heartbeat_at=now, expires_at=new_expiry)
         )
         result = self._session.execute(stmt)
-        if result.rowcount == 0:
+        if result.rowcount == 0:  # type: ignore[attr-defined]
             raise ConflictError("lock_token 不匹配或锁已释放/过期")
         self._session.flush()
         record = self._session.execute(
@@ -88,7 +88,7 @@ class SqlAlchemyWorkOrderEditLockRepository:
             .values(released_at=now)
         )
         result = self._session.execute(stmt)
-        if result.rowcount == 0:
+        if result.rowcount == 0:  # type: ignore[attr-defined]
             # No matching active lock — wrong token or already released by other
             raise ConflictError("lock_token 不匹配或锁已释放/过期")
 

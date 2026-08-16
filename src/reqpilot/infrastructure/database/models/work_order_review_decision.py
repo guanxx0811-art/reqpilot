@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
@@ -35,7 +36,7 @@ class WorkOrderReviewDecisionRecord(Base):
     requirement_id: Mapped[UUID] = mapped_column(Uuid, nullable=False)
 
     decision: Mapped[str] = mapped_column(String(32), nullable=False)
-    edited_content: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    edited_content: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     clarification_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     registry_action: Mapped[str | None] = mapped_column(String(32), nullable=True)

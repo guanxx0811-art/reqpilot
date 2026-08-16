@@ -47,6 +47,7 @@ from apps.api.schemas.work_order_review import (
 from reqpilot.application.services.work_order_ai_service import (
     SaveDocumentPreparationInput,
 )
+from reqpilot.application.services.work_order_edit_lock_service import LockInfo
 from reqpilot.application.services.work_order_registration_service import (
     WorkOrderRegistrationService,
 )
@@ -166,7 +167,7 @@ def get_work_order_lifecycle(
     service: Annotated[WorkOrderService, Depends(get_work_order_service)],
     lock_service: Annotated[object, Depends(get_work_order_edit_lock_service)],
     client_session_id: str | None = Query(default=None),
-) -> dict:
+) -> dict[str, Any]:
     """获取 WorkOrder 完整生命周期详情。"""
     try:
         wo = service.get_work_order(project_id, work_order_id)
@@ -307,7 +308,7 @@ def get_previous_version_reference(
     project_id: UUID,
     work_order_id: UUID,
     service: Annotated[WorkOrderService, Depends(get_work_order_service)],
-) -> dict:
+) -> dict[str, Any]:
     """获取上版参考快照——只读。"""
     try:
         return service.get_previous_version_reference(project_id, work_order_id)
@@ -344,7 +345,7 @@ def get_cancellation_status(
     project_id: UUID,
     work_order_id: UUID,
     service: Annotated[WorkOrderService, Depends(get_work_order_service)],
-) -> dict:
+) -> dict[str, Any]:
     """查询作废/取消状态。"""
     try:
         return service.get_cancellation_status(project_id, work_order_id)
@@ -367,7 +368,7 @@ def acquire_edit_lock(
     work_order_id: UUID,
     query: Annotated[EditLockAcquireQuery, Depends()],
     lock_service: Annotated[object, Depends(get_work_order_edit_lock_service)],
-) -> dict:
+) -> dict[str, Any]:
     """获取编辑锁。"""
     try:
         from reqpilot.application.services.work_order_edit_lock_service import (
@@ -395,7 +396,7 @@ def get_edit_lock(
     work_order_id: UUID,
     query: Annotated[EditLockGetQuery, Depends()],
     lock_service: Annotated[object, Depends(get_work_order_edit_lock_service)],
-) -> dict:
+) -> dict[str, Any]:
     """查询编辑锁状态。"""
     try:
         from reqpilot.application.services.work_order_edit_lock_service import (
@@ -419,7 +420,7 @@ def heartbeat_edit_lock(
     work_order_id: UUID,
     query: Annotated[EditLockHeartbeatQuery, Depends()],
     lock_service: Annotated[object, Depends(get_work_order_edit_lock_service)],
-) -> dict:
+) -> dict[str, Any]:
     """编辑锁心跳续期。"""
     try:
         from reqpilot.application.services.work_order_edit_lock_service import (
@@ -447,7 +448,7 @@ def release_edit_lock(
     work_order_id: UUID,
     query: Annotated[EditLockReleaseQuery, Depends()],
     lock_service: Annotated[object, Depends(get_work_order_edit_lock_service)],
-) -> dict:
+) -> dict[str, Any]:
     """释放编辑锁。幂等 DELETE：重复释放返回 200。"""
     try:
         from reqpilot.application.services.work_order_edit_lock_service import (
@@ -468,8 +469,11 @@ def release_edit_lock(
 
 
 def _get_edit_lock_status(
-    lock_service, project_id, work_order_id, client_session_id: str = ""
-) -> dict | None:
+    lock_service: Any,
+    project_id: UUID,
+    work_order_id: UUID,
+    client_session_id: str = "",
+) -> dict[str, Any] | None:
     try:
         from reqpilot.application.services.work_order_edit_lock_service import (
             WorkOrderEditLockService,
@@ -483,14 +487,16 @@ def _get_edit_lock_status(
         return None
 
 
-def _get_cancellation_info(service, project_id, work_order_id) -> dict | None:
+def _get_cancellation_info(
+    service: WorkOrderService, project_id: UUID, work_order_id: UUID
+) -> dict[str, Any] | None:
     try:
         return service.get_cancellation_status(project_id, work_order_id)
     except Exception:
         return None
 
 
-def _lock_info_to_dict(info) -> dict:
+def _lock_info_to_dict(info: LockInfo) -> dict[str, Any]:
     return {
         "work_order_id": str(info.work_order_id),
         "client_session_id": info.client_session_id,
@@ -701,12 +707,12 @@ def get_ai_review_detail(
                     expected_behavior=str(r["expected_behavior"])
                     if r.get("expected_behavior")
                     else None,
-                    business_rules=(  # type: ignore[call-overload]
+                    business_rules=(
                         list(r["business_rules"])  # type: ignore[call-overload]
                         if isinstance(r.get("business_rules"), list)
                         else []
                     ),
-                    acceptance_criteria=(  # type: ignore[call-overload]
+                    acceptance_criteria=(
                         list(r["acceptance_criteria"])  # type: ignore[call-overload]
                         if isinstance(r.get("acceptance_criteria"), list)
                         else []
@@ -715,7 +721,7 @@ def get_ai_review_detail(
                     confidence=float(r["confidence"]) if r.get("confidence") is not None else None,  # type: ignore[arg-type]
                     status=str(r["status"]),
                     evidence=[
-                        EvidenceItem(  # type: ignore[call-overload]
+                        EvidenceItem(
                             evidence_id=str(ev["evidence_id"]),
                             document_id=str(ev["document_id"]),
                             document_version_id=str(ev["document_version_id"]),
