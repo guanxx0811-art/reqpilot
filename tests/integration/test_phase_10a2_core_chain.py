@@ -417,6 +417,45 @@ class TestCoreChainIntegration:
         assert updated.phase is WorkOrderPhase.HUMAN_REVIEW
 
 
+class TestWorkerCancellationRegression:
+    def test_cancelling_work_order_cancels_queued_execution(
+        self, db_session: Session, uow_factory: Callable[[], UnitOfWork]
+    ) -> None:
+        """worker 取消 checkpoint：CANCELLING 工作单不执行正常 AI review 路径。"""
+        s = db_session
+        pid = _ensure_project(s)
+        wo = _create_work_order(s, pid)
+        svc = _make_svc(uow_factory, s)
+
+        # 入队：QUEUED execution + WO AI_REVIEW_QUEUED
+        enq = svc.start_ai_review(pid, wo.id)
+        assert enq.workflow_status == WorkflowExecutionStatus.QUEUED.value
+
+        # 模拟作废运行中工作单后的 CANCELLING 状态
+        repo = SqlAlchemyWorkOrderRepository(s)
+        cancelling = repo.get_by_id(pid, wo.id)
+        assert cancelling is not None
+        object.__setattr__(cancelling, "status", WorkOrderStatus.CANCELLING)
+        repo.update(cancelling)
+
+        # worker 执行：取消 checkpoint 应触发，不进入正常 review 路径
+        result = svc.execute_pending_work_order_review()
+        assert result is None
+
+        # 工作单应进入 CANCELLED
+        final = repo.get_by_id(pid, wo.id)
+        assert final is not None
+        assert final.status is WorkOrderStatus.CANCELLED
+
+        # WorkflowExecution 应进入 FAILED（cancelled）
+        with uow_factory() as uow:
+            ex = uow.workflow_executions.get_by_id(pid, enq.workflow_execution_id)
+            assert ex is not None
+            assert ex.status is WorkflowExecutionStatus.FAILED
+            assert ex.last_error_code == "cancelled"
+            assert ex.last_error_message == "WorkOrder cancelled"
+
+
 class TestEvidence:
     """检查点 3：Evidence 持久化。"""
 

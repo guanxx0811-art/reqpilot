@@ -857,6 +857,66 @@ class TestFailRunning:
         assert result.processing_token is None
 
 
+class TestMarkCancelled:
+    def test_queued_to_failed(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        rec = _make_queued_record(pid, rid1)
+        eid = rec.id
+        with uow_factory() as uow:
+            uow._session.add(rec)
+            uow.commit()
+
+        with uow_factory() as uow:
+            result = uow.workflow_executions.mark_cancelled(pid, eid)
+            uow.commit()
+
+        assert result.status is WorkflowExecutionStatus.FAILED
+        assert result.last_error_code == "cancelled"
+        assert result.last_error_message == "WorkOrder cancelled"
+        assert result.processing_token is None
+        assert result.processing_started_at is None
+        assert result.worker_id is None
+
+        with uow_factory() as uow:
+            retrieved = uow.workflow_executions.get_by_id(pid, eid)
+            assert retrieved is not None
+            assert retrieved.status is WorkflowExecutionStatus.FAILED
+            assert retrieved.last_error_code == "cancelled"
+            assert retrieved.last_error_message == "WorkOrder cancelled"
+            assert retrieved.processing_token is None
+            assert retrieved.processing_started_at is None
+            assert retrieved.worker_id is None
+
+    def test_running_to_failed(self, uow_factory: Callable[[], SqlAlchemyUnitOfWork]) -> None:
+        pid, rid1, rid2 = _seed_project_and_two_runs(uow_factory)
+        rec = _make_running_record(pid, rid1, age_minutes=3)
+        eid = rec.id
+        with uow_factory() as uow:
+            uow._session.add(rec)
+            uow.commit()
+
+        with uow_factory() as uow:
+            result = uow.workflow_executions.mark_cancelled(pid, eid)
+            uow.commit()
+
+        assert result.status is WorkflowExecutionStatus.FAILED
+        assert result.last_error_code == "cancelled"
+        assert result.last_error_message == "WorkOrder cancelled"
+        assert result.processing_token is None
+        assert result.processing_started_at is None
+        assert result.worker_id is None
+
+        with uow_factory() as uow:
+            retrieved = uow.workflow_executions.get_by_id(pid, eid)
+            assert retrieved is not None
+            assert retrieved.status is WorkflowExecutionStatus.FAILED
+            assert retrieved.last_error_code == "cancelled"
+            assert retrieved.last_error_message == "WorkOrder cancelled"
+            assert retrieved.processing_token is None
+            assert retrieved.processing_started_at is None
+            assert retrieved.worker_id is None
+
+
 # -- H. adopt / reconciliation --
 
 
