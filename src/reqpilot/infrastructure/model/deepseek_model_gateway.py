@@ -135,7 +135,7 @@ def _parse_json_object(content: str) -> dict[str, object]:
     return parsed
 
 
-def _validate_schema(parsed: dict[str, object], output_schema: type[ModelOutputT]) -> ModelOutputT:
+def _validate_schema[T: BaseModel](parsed: dict[str, object], output_schema: type[T]) -> T:
     try:
         return output_schema.model_validate(parsed)
     except PydanticValidationError as exc:
@@ -260,8 +260,10 @@ class DeepSeekModelGateway:
         for attempt in range(3):  # 3 max: initial + length retry + empty retry
             mt = retry_max_tokens if attempt > 0 else self._max_tokens
             body = _build_request_body(
-                model=self._model, messages=messages,
-                output_schema=output_schema, max_tokens=mt,
+                model=self._model,
+                messages=messages,
+                output_schema=output_schema,
+                max_tokens=mt,
             )
             try:
                 resp_body = self._http.post(self._endpoint, body, "")
@@ -269,46 +271,57 @@ class DeepSeekModelGateway:
                 if finish_reason == "length":
                     if attempt == 0:
                         continue  # retry with higher max_tokens
-                    raise ModelOutputTruncatedError(
-                        "模型输出超过长度限制，请重试或缩小需求范围"
-                    )
+                    raise ModelOutputTruncatedError("模型输出超过长度限制，请重试或缩小需求范围")
                 parsed_obj = _parse_json_object(content)
                 result: ModelOutputT = _validate_schema(parsed_obj, output_schema)
                 latency_ms = int((self._clock() - t0) * 1000.0)
                 _log_call(
-                    logger=self._logger, status="succeeded", context=context,
-                    role=role, model=self._model, latency_ms=latency_ms,
-                    prompt_tokens=pt, completion_tokens=ct, total_tokens=tt,
+                    logger=self._logger,
+                    status="succeeded",
+                    context=context,
+                    role=role,
+                    model=self._model,
+                    latency_ms=latency_ms,
+                    prompt_tokens=pt,
+                    completion_tokens=ct,
+                    total_tokens=tt,
                     error_type=None,
                 )
-                self._record(context, role, latency_ms, pt, ct, tt,
-                             ModelCallStatus.SUCCEEDED, True, None)
+                self._record(
+                    context, role, latency_ms, pt, ct, tt, ModelCallStatus.SUCCEEDED, True, None
+                )
                 return result
             except ModelEmptyResponseError as e:
                 if not empty_retried:
                     empty_retried = True
                     if self._logger is not None:
                         self._logger.warning(
-                            "Empty model response, retrying once. "
-                            "provider=%s model=%s error=%s",
-                            self.provider, self._model, e,
+                            "Empty model response, retrying once. provider=%s model=%s error=%s",
+                            self.provider,
+                            self._model,
+                            e,
                         )
                     continue  # controlled retry — same model, same params
                 # Second empty response → definitive failure
                 error_type = type(e).__name__
                 latency_ms = int((self._clock() - t0) * 1000.0)
                 _log_call(
-                    logger=self._logger, status="failed", context=context,
-                    role=role, model=self._model, latency_ms=latency_ms,
-                    prompt_tokens=pt, completion_tokens=ct, total_tokens=tt,
+                    logger=self._logger,
+                    status="failed",
+                    context=context,
+                    role=role,
+                    model=self._model,
+                    latency_ms=latency_ms,
+                    prompt_tokens=pt,
+                    completion_tokens=ct,
+                    total_tokens=tt,
                     error_type=error_type,
                 )
-                self._record(context, role, latency_ms, pt, ct, tt,
-                             ModelCallStatus.FAILED, False, error_type)
-                choices_raw = resp_body.get("choices", [])
-                choices_len = (
-                    len(choices_raw) if isinstance(choices_raw, list) else 0
+                self._record(
+                    context, role, latency_ms, pt, ct, tt, ModelCallStatus.FAILED, False, error_type
                 )
+                choices_raw = resp_body.get("choices", [])
+                choices_len = len(choices_raw) if isinstance(choices_raw, list) else 0
                 fr: str | None = None
                 if choices_len > 0 and isinstance(choices_raw, list):
                     raw_choice = choices_raw[0]

@@ -79,8 +79,8 @@ class SkillExecutor:
         )
 
         # 4. 通过 ModelGateway 执行
-        model_provider = str(getattr(self._gateway, 'provider', 'unknown'))
-        model_name = str(getattr(self._gateway, 'model_name', 'unknown'))
+        model_provider = str(getattr(self._gateway, "provider", "unknown"))
+        model_name = str(getattr(self._gateway, "model_name", "unknown"))
         try:
             output = self._gateway.generate_structured(
                 role=skill_def.model_role,

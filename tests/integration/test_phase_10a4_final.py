@@ -208,11 +208,12 @@ class TestRowVersion:
                 )
             )
 
-    def test_wrong_lock_token_409(self, db_session: Session, uow_factory):
+    def test_wrong_lock_token_ignored(self, db_session: Session, uow_factory):
+        """Phase 10B1：长期编辑锁已暂停，save 不再校验 lock_token。"""
         pid = _ensure_project(db_session)
         wid = _create_draft_wo(db_session, pid)
 
-        # Acquire lock
+        # Acquire lock（服务仍记录锁，但 save 路径忽略 lock_token）
         lock_svc = WorkOrderEditLockService(uow_factory=uow_factory)
         lock_svc.acquire(pid, wid, "session-a")
 
@@ -220,15 +221,16 @@ class TestRowVersion:
             uow_factory=uow_factory,
             version_repo=SqlAlchemyDocumentVersionRepository(db_session),
         )
-        with pytest.raises(ConflictError, match="lock_token"):
-            ai_svc.save_document_preparation(
-                SaveDocumentPreparationInput(
-                    project_id=pid,
-                    work_order_id=wid,
-                    name="v1",
-                    lock_token=str(uuid4()),
-                )
+        # 错误 lock_token 不应再触发 ConflictError，save 正常完成并递增 row_version。
+        wo = ai_svc.save_document_preparation(
+            SaveDocumentPreparationInput(
+                project_id=pid,
+                work_order_id=wid,
+                name="v1",
+                lock_token=str(uuid4()),
             )
+        )
+        assert wo.row_version == 2
 
 
 # ── Request ID Idempotency ──

@@ -681,6 +681,12 @@ class TestRegistryPage:
         at = AppTest.from_string("""
 import streamlit as st
 from apps.web.pages.requirement_registry import run
+from apps.web.api_client import ReqPilotApiClient
+import httpx
+c = ReqPilotApiClient(
+    transport=httpx.MockTransport(lambda r: httpx.Response(200, json=[])),
+    base_url="http://t")
+st.session_state["_reqpilot_api_client"] = c
 st.session_state["current_project_id"] = None
 run()
 """)

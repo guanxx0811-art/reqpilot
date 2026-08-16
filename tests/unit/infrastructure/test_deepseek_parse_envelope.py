@@ -6,7 +6,6 @@ import pytest
 
 from reqpilot.domain.errors import (
     ModelEmptyResponseError,
-    ModelOutputTruncatedError,
     ModelProtocolError,
 )
 from reqpilot.infrastructure.model.deepseek_model_gateway import (

@@ -428,7 +428,7 @@ describe('Chat state chain — conclusions refresh', () => {
     );
     expect(conclusionsCalls.length).toBeGreaterThanOrEqual(1);
     const firstCall = conclusionsCalls[0]!;
-    expect((firstCall[0] as any).queryKey).toEqual([
+    expect((firstCall[0] as unknown as { queryKey: unknown[] }).queryKey).toEqual([
       'assistantConclusions',
       sessionId,
     ]);

@@ -187,9 +187,7 @@ def client(
         )
 
     # 必须在模块级替换，因为 get_brainstorm_turn_service 等内部调用不经过 Depends
-    monkeypatch.setattr(
-        deps_module, "get_model_gateway", _override_model_gateway
-    )
+    monkeypatch.setattr(deps_module, "get_model_gateway", _override_model_gateway)
     monkeypatch.setattr(tasks_module, "build_chunk_index", lambda: _NoopChunkIndex())
     try:
         with TestClient(app) as c:

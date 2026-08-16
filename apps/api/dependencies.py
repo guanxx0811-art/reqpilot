@@ -78,6 +78,7 @@ def get_model_gateway() -> ModelGateway:
         from reqpilot.infrastructure.model.deepseek_model_gateway import (
             DeepSeekModelGateway,
         )
+
         return DeepSeekModelGateway(
             api_key=settings.deepseek_api_key.strip(),
             endpoint=settings.deepseek_chat_endpoint.strip(),

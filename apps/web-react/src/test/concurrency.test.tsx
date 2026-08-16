@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildWriteContext, classifyConflict } from '@/features/work-orders/write-context';
-import { getIncompleteNewDecisionIndices } from '@/features/work-orders/pages/WorkOrderDetailPage';
+import { getIncompleteNewDecisionIndices } from '@/features/work-orders/review-decisions';
 import { ApiError } from '@/api/client';
 
 describe('buildWriteContext', () => {

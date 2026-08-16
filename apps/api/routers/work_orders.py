@@ -235,7 +235,9 @@ def get_work_order_lifecycle(
             "can_re_review": can_re_review,
             "can_void": can_void,
             "readonly_reason": None if can_edit else f"状态为 {wo.status.value}",
-            "edit_lock": _get_edit_lock_status(lock_service, project_id, work_order_id, client_session_id or ""),
+            "edit_lock": _get_edit_lock_status(
+                lock_service, project_id, work_order_id, client_session_id or ""
+            ),
             "cancellation": _get_cancellation_info(service, project_id, work_order_id),
             "current_review_run": (
                 str(wo.current_review_run_id) if wo.current_review_run_id else None
@@ -465,7 +467,9 @@ def release_edit_lock(
         raise HTTPException(status_code=422, detail=str(e)) from e
 
 
-def _get_edit_lock_status(lock_service, project_id, work_order_id, client_session_id: str = "") -> dict | None:
+def _get_edit_lock_status(
+    lock_service, project_id, work_order_id, client_session_id: str = ""
+) -> dict | None:
     try:
         from reqpilot.application.services.work_order_edit_lock_service import (
             WorkOrderEditLockService,

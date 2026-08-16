@@ -371,9 +371,7 @@ class BrainstormTurnService:
                 }
             else:
                 fresh.status = SkillRunStatus.FAILED
-                fresh.error_type = (
-                    exec_result.error if exec_result is not None else exec_error
-                )
+                fresh.error_type = exec_result.error if exec_result is not None else exec_error
             fresh.started_at = now
             fresh.completed_at = datetime.now(UTC)
             fresh.latency_ms = int((fresh.completed_at - now).total_seconds() * 1000)

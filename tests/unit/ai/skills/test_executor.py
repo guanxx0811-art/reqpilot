@@ -58,7 +58,7 @@ class TestSkillExecutorWithFakeGateway:
         assert result.status == SkillRunStatus.SUCCEEDED
         assert result.skill_name == "requirement_brainstorm"
         assert result.model_provider == "fake"
-        assert result.model_name == "stub"
+        assert result.model_name == "fake-test-model"
         assert result.output_payload is not None
         assert isinstance(result.output_payload, RequirementBrainstormOutput)
         assert result.output_payload.assistant_reply == "fake reply"

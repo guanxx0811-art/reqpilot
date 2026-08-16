@@ -49,7 +49,7 @@ describe('HttpBrainstormAssistantApi — Sessions', () => {
       {
         id: '10000000-0000-4000-a000-000000000001',
         project_id: '20000000-0000-4000-a000-000000000001',
-        mode: 'project',
+        mode: 'project_bound',
         status: 'active',
         title: 'Test Session',
         created_at: '2026-08-01T12:00:00Z',
