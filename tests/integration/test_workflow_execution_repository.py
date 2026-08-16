@@ -590,12 +590,44 @@ class TestListCheckpointSyncPending:
 # -- D. FOR UPDATE SKIP LOCKED --
 
 
+def _cleanup_skip_locked_data(test_engine, project_id) -> None:
+    """删除 test_two_sessions_skip_locked 通过真实 commit 写入的测试数据。
+
+    必须在 finally 中执行，保证无论 assertion 成败都清理。
+    FK-safe 顺序：review_workflow_executions → review_runs → projects。
+    """
+    from sqlalchemy import text as sa_text
+
+    conn = test_engine.connect()
+    try:
+        conn.execute(
+            sa_text("DELETE FROM review_workflow_executions WHERE project_id = :pid"),
+            {"pid": project_id},
+        )
+        conn.execute(
+            sa_text("DELETE FROM review_runs WHERE project_id = :pid"),
+            {"pid": project_id},
+        )
+        conn.execute(
+            sa_text("DELETE FROM projects WHERE id = :pid"),
+            {"pid": project_id},
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 class TestSkipLocked:
     def test_two_sessions_skip_locked(
         self, uow_factory: Callable[[], SqlAlchemyUnitOfWork], test_engine
     ) -> None:
         """Session A locks first QUEUED execution; Session B gets the second."""
+        from sqlalchemy import text as sa_text
         from sqlalchemy.orm import Session
+
+        pid = uuid4()
+        rid1 = uuid4()
+        rid2 = uuid4()
 
         # Use test_engine connections directly for data setup and test,
         # bypassing the savepoint-based db_connection fixture.
@@ -605,11 +637,6 @@ class TestSkipLocked:
             try:
                 s_setup = Session(bind=conn_setup, future=True)
                 try:
-                    pid = uuid4()
-                    rid1 = uuid4()
-                    rid2 = uuid4()
-                    from sqlalchemy import text as sa_text
-
                     s_setup.execute(
                         sa_text("INSERT INTO projects (id, name) VALUES (:id, :name)"),
                         {"id": pid, "name": "sl-test"},
@@ -655,34 +682,37 @@ class TestSkipLocked:
             SqlAlchemyWorkflowExecutionRepository,
         )
 
-        conn_a = test_engine.connect()
-        conn_b = test_engine.connect()
         try:
-            ta = conn_a.begin()
-            tb = conn_b.begin()
+            conn_a = test_engine.connect()
+            conn_b = test_engine.connect()
             try:
-                sa = Session(bind=conn_a, future=True)
-                sb = Session(bind=conn_b, future=True)
+                ta = conn_a.begin()
+                tb = conn_b.begin()
                 try:
-                    repo_a = SqlAlchemyWorkflowExecutionRepository(sa)
-                    repo_b = SqlAlchemyWorkflowExecutionRepository(sb)
+                    sa = Session(bind=conn_a, future=True)
+                    sb = Session(bind=conn_b, future=True)
+                    try:
+                        repo_a = SqlAlchemyWorkflowExecutionRepository(sa)
+                        repo_b = SqlAlchemyWorkflowExecutionRepository(sb)
 
-                    result_a = repo_a.select_next_queued_for_update()
-                    assert result_a is not None
+                        result_a = repo_a.select_next_queued_for_update()
+                        assert result_a is not None
 
-                    result_b = repo_b.select_next_queued_for_update()
-                    assert result_b is not None
-                    # SKIP LOCKED: Session B must get a different record than Session A
-                    assert result_b.id != result_a.id
+                        result_b = repo_b.select_next_queued_for_update()
+                        assert result_b is not None
+                        # SKIP LOCKED: Session B must get a different record than Session A
+                        assert result_b.id != result_a.id
+                    finally:
+                        sb.close()
+                        sa.close()
                 finally:
-                    sb.close()
-                    sa.close()
+                    tb.rollback()
+                    ta.rollback()
             finally:
-                tb.rollback()
-                ta.rollback()
+                conn_b.close()
+                conn_a.close()
         finally:
-            conn_b.close()
-            conn_a.close()
+            _cleanup_skip_locked_data(test_engine, pid)
 
 
 # -- E. claim_queued (generation +1) --
