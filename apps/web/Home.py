@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import streamlit as st
+from streamlit.navigation.page import StreamlitPage
 
 from apps.web.api_client import ReqPilotApiClient
 from apps.web.layout import (
@@ -51,7 +52,7 @@ def _load_overview(client: ReqPilotApiClient) -> list[object] | None:
         return None
 
 
-def build_pages() -> dict[str, list[st.Page]]:
+def build_pages() -> dict[str, list[StreamlitPage]]:
     return {
         "工作台": [
             st.Page(str(_PAGES_ROOT / "project_workspace.py"), title="项目中心", default=True),

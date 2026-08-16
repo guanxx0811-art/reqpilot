@@ -6,8 +6,10 @@
 from __future__ import annotations
 
 import html
+from typing import Literal, cast
 
 import streamlit as st
+from streamlit.navigation.page import StreamlitPage
 
 from apps.web.theme import (
     BODY_COLOR,
@@ -21,7 +23,7 @@ from apps.web.theme import (
 def init_page(
     page_title: str = "ReqPilot",
     page_icon: str = "📋",
-    layout: str = "wide",
+    layout: Literal["centered", "wide"] = "wide",
 ) -> None:
     """初始化 Streamlit 页面配置和全局主题。
 
@@ -99,7 +101,9 @@ def render_sidebar_brand() -> None:
     )
 
 
-def render_custom_sidebar(page_groups: dict[str, list[object]], current_page: object) -> None:
+def render_custom_sidebar(
+    page_groups: dict[str, list[StreamlitPage]], current_page: StreamlitPage
+) -> None:
     """使用原生 Streamlit 组件渲染自定义侧边栏。
 
     page_groups 必须与传给 st.navigation() 的 dict 一致。
@@ -291,7 +295,7 @@ def _render_selected_project_bar(
         # 字段信息
         desc = info.get("description")
         goal = info.get("goal")
-        tags_list = list(info.get("tags", []) or [])
+        tags_list = cast(list[str], info.get("tags", []) or [])
         parts = []
         if desc:
             parts.append(f"项目简介：{html.escape(str(desc)[:120])}")
