@@ -443,11 +443,13 @@ class WorkOrderRegistrationService:
 
     # ── 辅助方法 ──
 
-    def _get_content(self, uow: UnitOfWork, project_id: UUID, dec: object) -> RequirementVersion:
+    def _get_content(
+        self, uow: UnitOfWork, project_id: UUID, dec: WorkOrderReviewDecision
+    ) -> RequirementVersion:
         """获取登记内容源。"""
-        if dec.decision is WorkOrderReviewDecisionType.CONFIRMED_AFTER_EDIT:  # type: ignore[attr-defined]
-            if dec.edited_content is not None:  # type: ignore[attr-defined]
-                return dec.edited_content  # type: ignore[return-value,attr-defined]
+        if dec.decision is WorkOrderReviewDecisionType.CONFIRMED_AFTER_EDIT:
+            if dec.edited_content is not None:
+                return dec.edited_content
         current_v = uow.requirements.get_current_version(project_id, dec.requirement_id)
         if current_v is None:
             raise NotFoundError(f"AI 候选 {dec.requirement_id} 没有 RequirementVersion")

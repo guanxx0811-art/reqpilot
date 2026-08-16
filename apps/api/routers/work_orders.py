@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -580,9 +580,9 @@ def get_work_order_document_versions(
             DocumentVersionSimpleInfo(
                 document_id=str(v["document_id"]),
                 document_version_id=str(v["document_version_id"]),
-                filename=v.get("filename"),
-                document_type=v.get("document_type"),
-                version_number=v.get("version_number"),
+                filename=cast(str | None, v.get("filename")),
+                document_type=cast(str | None, v.get("document_type")),
+                version_number=cast(int | None, v.get("version_number")),
             )
             for v in versions
         ]
@@ -690,8 +690,8 @@ def get_ai_review_detail(
                 SourceDocumentVersion(
                     document_id=str(s["document_id"]),
                     document_version_id=str(s["document_version_id"]),
-                    ordinal=s.get("ordinal", 0) if isinstance(s.get("ordinal"), int) else 0,
-                    filename=s.get("filename"),
+                    ordinal=(o if isinstance(o := s.get("ordinal", 0), int) else 0),
+                    filename=cast(str | None, s.get("filename")),
                 )
                 for s in detail.source_document_versions
             ],
@@ -729,7 +729,10 @@ def get_ai_review_detail(
                             reference=str(ev["reference"]),
                             relation=str(ev["relation"]),
                         )
-                        for ev in (r.get("evidence") if isinstance(r.get("evidence"), list) else [])
+                        for ev in cast(
+                            list[dict[str, object]],
+                            r.get("evidence") if isinstance(r.get("evidence"), list) else [],
+                        )
                     ],
                 )
                 for r in detail.requirements

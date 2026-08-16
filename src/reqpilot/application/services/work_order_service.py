@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 from uuid import UUID, uuid4
 
+from reqpilot.application.ports.unit_of_work import UnitOfWork
 from reqpilot.domain.enums import WorkOrderPhase, WorkOrderStatus
 from reqpilot.domain.errors import NotFoundError
 from reqpilot.domain.projects.repository import ProjectRepository
@@ -188,7 +189,7 @@ class WorkOrderService:
         self,
         project_id: UUID,
         work_order_id: UUID,
-        uow_factory: object = None,
+        uow_factory: Callable[[], UnitOfWork] | None = None,
     ) -> dict[str, object]:
         """获取上版参考快照——只读。含 AI 结果、审核决定、登记结果。"""
         wo = self._repo.get_by_id(project_id, work_order_id)

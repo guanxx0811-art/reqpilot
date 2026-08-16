@@ -15,6 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from datetime import timedelta as td
+from typing import cast
 from uuid import UUID, uuid4
 
 from reqpilot.application.ports.unit_of_work import UnitOfWork
@@ -771,7 +772,9 @@ class WorkOrderAIService:
                     version_number=current_v.version_number + 1,
                     title=str(req_data.get("title", current_v.title)),
                     requirement_type=RequirementType(
-                        req_data.get("requirement_type", current_v.requirement_type.value)
+                        cast(
+                            str, req_data.get("requirement_type", current_v.requirement_type.value)
+                        )
                     ),
                     id=uuid4(),
                     review_run_id=review_run_id,
@@ -788,14 +791,17 @@ class WorkOrderAIService:
                     if req_data.get("expected_behavior")
                     else current_v.expected_behavior,
                     business_rules=tuple(
-                        req_data.get("business_rules", []) or list(current_v.business_rules)
+                        cast(list[str], req_data.get("business_rules", []))
+                        or list(current_v.business_rules)
                     ),
                     acceptance_criteria=tuple(
-                        req_data.get("acceptance_criteria", [])
+                        cast(list[str], req_data.get("acceptance_criteria", []))
                         or list(current_v.acceptance_criteria)
                     ),
-                    risk_level=RiskLevel(req_data.get("risk_level", current_v.risk_level.value)),
-                    confidence=float(req_data["confidence"])
+                    risk_level=RiskLevel(
+                        cast(str, req_data.get("risk_level", current_v.risk_level.value))
+                    ),
+                    confidence=float(cast(float, req_data["confidence"]))
                     if req_data.get("confidence") is not None
                     else current_v.confidence,
                 )
