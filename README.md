@@ -2,255 +2,237 @@
 
 基于证据、由人主导决策的 AI 需求分析与评审 Copilot。
 
-## 当前状态
-
-**Phase 10B 已完成，进入 RC 准备。Phase 10C 延期。产品截图等待人工补充。**
-
-ReqPilot 是一个 AI Copilot，帮助产品经理和 BA 从分散的项目材料中提取候选需求、查找原文证据、识别重复/冲突/歧义，并协助形成澄清问题、决策记录和行动项。
-
-关键原则：AI 负责整理、提取和分析；用户负责所有正式决策。
+ReqPilot 帮助产品经理与 BA 从分散的项目材料中提取候选需求、定位原文证据、识别重复 / 冲突 / 歧义，并形成澄清问题、决策记录与行动项。核心原则：**AI 负责整理、提取与分析，人负责所有正式决策。**
 
 ## 核心能力
 
-- **文档管理**：上传并解析 PDF、DOCX、PPTX、XLSX 和文本文件。
-- **Hybrid Retrieval**：Dense + Sparse/BM25 混合检索 + RRF 融合 + Rerank + Evidence Selector。
-- **需求提取**：从多份材料中提取候选需求，每条关联原文 Evidence。
-- **冲突与问题检测**：识别重复、版本变化、冲突、歧义和证据不足。
-- **Human-in-the-loop**：高风险内容强制人工确认，不可绕过。
-- **Requirement Registry**：正式需求登记表，含版本、状态、Evidence、Issue、Decision 和 ActionItem。
-- **Evaluation Dashboard**：确定性 baseline 指标与面试 Demo 场景。
-- **后台 Worker**：独立进程，支持 lease、heartbeat、stale takeover、checkpoint recovery 和重试。
+- **项目与文档管理** — 创建项目，上传并解析 PDF、DOCX、PPTX、XLSX 与文本文件，自动分块并建立检索索引。
+- **混合检索** — Dense + Sparse/BM25 混合检索、RRF 融合、Rerank 重排与 Evidence 选择，所有检索强制按项目隔离。
+- **需求工作单（WorkOrder）** — 覆盖「发起评审 → AI 分析 → 人工审核 → 需求登记」的完整生命周期。
+- **AI 需求提取与评审** — 基于 LangGraph 编排，从多份材料提取候选需求，每条结论关联原文 Evidence。
+- **问题检测** — 识别重复、版本变化、冲突、歧义与证据不足。
+- **Human-in-the-loop** — 高风险内容强制人工确认，决策记录可审计、不可绕过。
+- **需求登记表（Requirement Registry）** — 正式需求、版本、Evidence、Decision 与 ActionItem 的统一登记与追踪。
+- **AI 助手与用户故事** — 结构化头脑风暴结论、用户故事生成 / 精炼 / 导出。
+- **评估看板** — 提供确定性 baseline 指标与逐例结果，用于回归验证。
+- **后台 Worker** — 独立进程，支持 lease、heartbeat、stale takeover、checkpoint 恢复与有限重试。
 
-## 系统架构
+## 工作流
+
+```text
+创建项目 → 上传文档 → 解析与索引 → 发起工作单 → AI 评审（LangGraph）
+        → 候选需求 + Evidence → 人工审核（HITL）→ 需求登记 → 评估
+```
+
+AI 在每个环节只产出候选结论与原文证据，不直接落定正式决策；确认、拒绝与归档等动作始终由人完成，高风险路径强制进入人工审核。
+
+## 架构
 
 ```text
 ┌──────────────────────────────────────────────┐
-│                  Streamlit                   │
-│ Project / Documents / Review / HITL / Eval  │
+│          React（主要 UI）/ Streamlit（遗留）    │
+│   项目 / 工作单 / 评审 / 登记 / 评估 / AI 助手    │
 └──────────────────────┬───────────────────────┘
                        │ HTTP
 ┌──────────────────────▼───────────────────────┐
 │                    FastAPI                   │
-│ Routers / DTO / Dependency Injection        │
+│     Routers / DTO / 依赖注入 / 错误处理         │
 └──────────────────────┬───────────────────────┘
                        │
 ┌──────────────────────▼───────────────────────┐
-│               Application Services           │
-│ Project / Document / Review / Evaluation     │
+│             Application Services             │
+│   工作单 / 评审 / 登记 / 评估 / 检索编排          │
 └───────────────┬──────────────────┬───────────┘
                 │                  │
 ┌───────────────▼────────────┐  ┌──▼────────────────────────┐
 │          Domain            │  │        LangGraph          │
-│ Entities / Policies        │  │ State / Nodes / Routing   │
-│ Lifecycle / Risk Rules     │  │ Interrupt / Checkpoint    │
-└───────────────┬────────────┘  └──┬──────────┬─────────────┘
-                │                  │          │
-┌───────────────▼──────────────────▼───┐  ┌───▼──────────────┐
-│            Infrastructure            │  │  Model Gateway   │
-│ PostgreSQL / Qdrant / Parsers        │  │    GLM-5.2       │
-│ Storage / Observability              │  │ Embed / Rerank    │
-└──────────────────────────────────────┘  └──────────────────┘
+│   实体 / 生命周期 / 风险规则  │  │  State / Node / Routing   │
+│                            │  │  Interrupt / Checkpoint   │
+└───────────────┬────────────┘  └──┬────────────────────────┘
+                │                  │
+┌───────────────▼──────────────────▼────────────────────────┐
+│                     Infrastructure                        │
+│   PostgreSQL / Qdrant / 解析 / 分块 / 存储 / 检索            │
+└───────────────┬──────────────────┬────────────────────────┘
+                │                  │
+        ┌───────▼────────┐  ┌──────▼─────────────┐
+        │  Model Gateway │  │  Embedding / Rerank │
+        │  智谱 GLM-5.2   │  │  embedding-3        │
+        │  DeepSeek      │  │  rerank             │
+        └────────────────┘  └────────────────────┘
 ```
 
 ## 技术栈
 
-- **Web**：Streamlit（apps/web）+ React（apps/web-react）
-- **API**：FastAPI
-- **AI 编排**：LangGraph + PostgresSaver（Checkpoint）
-- **数据校验**：Pydantic
-- **业务数据库**：PostgreSQL
-- **向量数据库**：Qdrant
-- **文件存储**：本地目录
-- **依赖管理**：uv
-- **数据库迁移**：Alembic
-- **测试**：pytest
-- **代码质量**：Ruff + mypy
-- **本地部署**：Docker Compose
+**后端**
 
-## 目录结构
+- Python 3.12、FastAPI、SQLAlchemy 2.0、Alembic、Pydantic
+- LangGraph + `langgraph-checkpoint-postgres`（持久化 Checkpoint）
 
-```text
-reqpilot/
-├── apps/
-│   ├── api/          # FastAPI 入口、路由、依赖注入
-│   ├── web/          # Streamlit UI（页面与组件）
-│   ├── web-react/    # React 前端（Vite + pnpm）
-│   └── worker/       # 独立后台 Worker CLI
-├── src/reqpilot/
-│   ├── domain/       # 领域实体、枚举、业务规则
-│   ├── application/  # 业务用例编排服务
-│   ├── ai/
-│   │   ├── graph/    # LangGraph State / Node / Routing / Checkpoint
-│   │   ├── models/   # ModelGateway Protocol 与 Provider Adapter
-│   │   └── retrieval/# 检索、融合、Rerank、Evidence Selector
-│   └── infrastructure/
-│       ├── database/ # PostgreSQL / ORM / Repository
-│       ├── vector/   # Qdrant Adapter
-│       └── parsers/  # PDF / DOCX / PPTX / XLSX / TXT 解析
-├── tests/
-│   ├── unit/
-│   ├── integration/
-│   └── static_typing/
-├── evals/
-│   └── phase7/       # Phase 7 Evaluation Dataset 与 CLI
-├── alembic/          # 数据库 Migration
-├── docs/             # 项目文档与决策记录
-└── data/             # 本地上传文件与 Demo 数据
-```
+**模型**
 
-## 环境要求
+- 文本生成：智谱 GLM-5.2（默认）/ DeepSeek（可选，OpenAI-compatible API），经统一 Model Gateway 调用
+- Embedding：`embedding-3`；Rerank：`rerank`
+- 所有模型调用经 `ModelGateway`，结构化输出经 Pydantic 校验
+
+**数据与检索**
+
+- PostgreSQL（业务事实源）、Qdrant（可重建的检索索引）
+- 本地文件存储
+
+**前端**
+
+- React 18 + TypeScript + Vite + Ant Design + TanStack React Query + react-hook-form + pnpm（主要产品 UI）
+- Streamlit（遗留 / 内部工具）
+
+**工程**
+
+- uv（依赖管理）、pytest（测试）、Ruff + mypy（代码质量）、Docker Compose（本地基础设施）
+
+## 快速开始
+
+### 前置条件
 
 - Python 3.12
+- uv
 - Docker 与 Docker Compose
-- PostgreSQL 17（通过 Docker Compose 提供）
-- Qdrant v1.18.3（通过 Docker Compose 提供）
-- uv（Python 包管理器）
-- Node.js 18+（React 前端，Vite 6 要求）
-- pnpm（React 前端包管理器）
+- Node.js 18+ 与 pnpm（React 前端）
 
-## 本地启动
-
-### 1. 克隆与依赖
+### 1. 安装后端依赖
 
 ```bash
 git clone <仓库地址>
 cd reqpilot
 
-# 复制并编辑环境变量
-cp .env.example .env
-
-# 安装依赖
 uv sync --locked --default-index https://pypi.org/simple
+cp .env.example .env
 ```
 
-### 2. 启动基础服务
+### 2. 启动基础服务与迁移
 
 ```bash
-docker compose up -d
-docker compose ps   # 确认 postgres 和 qdrant 均为 healthy
-```
+docker compose up -d          # PostgreSQL + Qdrant
 
-### 3. 数据库迁移
-
-```bash
 uv run --locked --default-index https://pypi.org/simple alembic upgrade head
-uv run --locked --default-index https://pypi.org/simple alembic current
-# 预期输出：0020 (head)
 ```
 
-### 4. 启动 API
+### 3. 启动 API
 
 ```bash
-uv run --locked --default-index https://pypi.org/simple python -m uvicorn apps.api.main:app --reload
+uv run --locked --default-index https://pypi.org/simple python -m uvicorn apps.api.main:app --host 0.0.0.0 --port 8002
 ```
 
-API 文档：http://localhost:8000/docs
+API 文档：http://localhost:8002/docs
 
-### 5. 启动 Web
-
-```bash
-uv run --locked --default-index https://pypi.org/simple streamlit run apps/web/Home.py
-```
-
-Web 界面：http://localhost:8501
-
-### 6. 启动 React 前端
-
-React 前端位于 `apps/web-react/`，使用 Vite + pnpm：
+### 4. 启动 React 前端（主要 UI）
 
 ```bash
 cd apps/web-react
-
-# 安装依赖
 pnpm install
-
-# 启动开发服务器
 pnpm dev
-
-# 生产构建（含 TypeScript 类型检查）
-pnpm build
 ```
 
-### 7. 启动 Worker
+访问 http://localhost:5180 （开发服务器已配置将 `/api` 代理到 `localhost:8002`）。
+
+### 5. 启动 Worker（可选）
 
 ```bash
 uv run --locked --default-index https://pypi.org/simple python -m apps.worker.main
 ```
 
-Worker 负责执行评审工作流、checkpoint 同步和恢复。
+Worker 负责执行评审工作流、checkpoint 同步与恢复。
 
-## Evaluation 使用方式
-
-Phase 7 评估使用 `evals/phase7/` 目录下的 CLI：
+### 6. Streamlit（遗留 UI，可选）
 
 ```bash
-# 校验 dataset
-uv run --locked --default-index https://pypi.org/simple python -m evals.phase7.run_phase7_eval validate
-
-# 确定性 baseline（不调用真实模型）
-uv run --locked --default-index https://pypi.org/simple python -m evals.phase7.run_phase7_eval run-deterministic \
-  --predictions evals/phase7/phase7_deterministic_predictions.jsonl \
-  --output report.json
-
-# 真实模型评估（需要 ZAI_API_KEY 和显式 opt-in）
-uv run --locked --default-index https://pypi.org/simple python -m evals.phase7.run_phase7_eval run-real-model \
-  --real-model --reasoning --output report.json
-
-# Aggregate 报告
-uv run --locked --default-index https://pypi.org/simple python -m evals.phase7.run_phase7_eval aggregate \
-  --reports r1.json r2.json --output aggregate.json
+uv run --locked --default-index https://pypi.org/simple streamlit run apps/web/Home.py
 ```
 
-## 测试和质量检查
+访问 http://localhost:8501 （默认连接 http://localhost:8000 的 API）。
+
+## 仓库结构
+
+```text
+reqpilot/
+├── apps/
+│   ├── api/             # FastAPI 入口、路由、DTO、依赖注入
+│   ├── web/             # Streamlit UI（遗留前端）
+│   ├── web-react/       # React 前端（主要产品 UI）
+│   └── worker/          # 独立后台 Worker CLI
+├── src/reqpilot/
+│   ├── domain/          # 领域实体、枚举、业务规则
+│   ├── application/     # 业务用例编排服务
+│   ├── ai/
+│   │   ├── graph/       # LangGraph State / Node / Routing / Checkpoint
+│   │   └── skills/      # 结构化输出 Skill（基于 Pydantic）
+│   ├── infrastructure/
+│   │   ├── model/       # Model Gateway 与 Provider Adapter（智谱 / DeepSeek）
+│   │   ├── retrieval/   # 混合检索、融合、Rerank、Evidence 选择
+│   │   ├── embedding/   # Embedding 调用
+│   │   ├── chunking/    # 文档分块
+│   │   ├── parsing/     # PDF / DOCX / PPTX / XLSX / TXT 解析
+│   │   ├── vector/      # Qdrant Adapter
+│   │   ├── storage/     # 本地文件存储
+│   │   └── database/    # PostgreSQL / ORM / Repository
+│   └── evaluation/      # 评估与指标
+├── tests/
+│   ├── unit/
+│   ├── integration/
+│   └── static_typing/
+├── alembic/             # 数据库迁移
+├── evals/               # 评估数据集与 CLI
+└── docs/                # 项目文档与决策记录
+```
+
+## 配置
+
+配置通过环境变量或 `.env` 文件读取，参考 [.env.example](.env.example)。关键项：
+
+- **模型网关**：`MODEL_GATEWAY_MODE=fake`（不调用真实模型，用于测试 / 演示）或 `real`（调用真实模型）。
+- **模型供应商**：`MODEL_PROVIDER` 留空默认走智谱；设为 `deepseek` 切换 DeepSeek。真实调用需填写对应 API Key。
+- **数据库与向量库**：`POSTGRES_*` 与 `QDRANT_URL` 指向本地 Docker Compose 提供的服务。
+
+## 测试与质量
 
 ```bash
-# Ruff 检查
+# 后端：Lint / 类型 / 测试
 uv run --locked --default-index https://pypi.org/simple ruff check .
-
-# Ruff 格式检查
 uv run --locked --default-index https://pypi.org/simple ruff format --check .
-
-# Mypy 类型检查
 uv run --locked --default-index https://pypi.org/simple mypy src apps
-
-# 非真实模型全量测试
 uv run --locked --default-index https://pypi.org/simple python -m pytest \
   -m "not real_model" --basetemp .pytest_tmp/ci_regression -q --tb=short
 ```
 
-React 前端质量检查（在 `apps/web-react/` 内）：
+真实模型相关测试默认跳过，需要显式设置 `REQPILOT_RUN_REAL_MODEL_TESTS=1` 才会运行。
 
 ```bash
+# React 前端：Lint / 类型 / 测试 / 构建
+cd apps/web-react
 pnpm lint
 pnpm typecheck
 pnpm test
 pnpm build
 ```
 
-## 演示流程
+## 文档
 
-当前面试 Demo 支持 5 个固定场景（详见 `evals/phase7/demo_scenarios.md`）：
+- [PROJECT_BRIEF.md](PROJECT_BRIEF.md) — 项目定位与目标
+- [ARCHITECTURE.md](ARCHITECTURE.md) — 架构设计
+- [AI_WORKFLOW.md](AI_WORKFLOW.md) — AI 工作流设计
+- [MODEL_STRATEGY.md](MODEL_STRATEGY.md) — 模型使用策略
+- [ROADMAP.md](ROADMAP.md) — 当前进度与下一步
 
-1. **创建项目工作区**——新建项目、上传文档、查看解析和索引状态。
-2. **发起 AI 需求评审**——选择文档、创建 ReviewRun、查看工作流状态。
-3. **Human-in-the-loop**——查看候选需求和证据、提交人工决策（批准/拒绝）。
-4. **需求登记表**——查看正式需求、版本历史、关联的 Evidence 和 Decision。
-5. **评估看板**——查看 Phase 7 deterministic baseline 指标、配置和 per-case 结果。
+## 当前范围
 
-## 已知限制
+ReqPilot 当前以可运行、可解释、可评估的本地部署为目标，不做生产级多租户：
 
-- **未调用真实模型**：所有测试和 baseline 均使用确定性 fake/mock，`real_model_used=false`。
-- **Token usage 不可用**：当前 ModelGateway Protocol 不暴露 token usage metadata，token 字段为 `null`。
-- **真实模型联调未执行**：`embedding-3`、`rerank-pro` 和 GLM-5.2 真实调用均未执行，相关测试标记为 `real_model` marker 默认跳过。
-- **不能自动调用**：所有 `real_model` 测试需要 `REQPILOT_RUN_REAL_MODEL_TESTS=1` 环境变量显式开启。
-- **孤儿源文件清理策略**：未实现。
-- **Qdrant 清理失败重试机制**：未实现。
-- **远程仓库未配置**：当前无 remote，无 push/deploy/CI 触发。
-- **只支持本地部署**：无生产级多租户、Kubernetes、发布流水线。
+- 单一文本生成模型 + 可配置供应商（无自动 Fallback、无 Multi-Agent）。
+- 文档理解依赖解析器提取的文本与结构；扫描 PDF / 纯图片页面会标记 `needs_ocr`，缺少可靠文本时不形成正式需求结论。
+- 外部工具默认只读，写操作需单独审批。
 
 ## Security
 
-安全报告请参见 [SECURITY.md](SECURITY.md)。禁止在公开 Issue 中提交 API Key 和密码。
+安全报告请参见 [SECURITY.md](SECURITY.md)。请勿在公开 Issue 中提交 API Key 与密码。
 
 ## Contributing
 
@@ -258,4 +240,4 @@ pnpm build
 
 ## License
 
-MIT License。详见 [LICENSE](LICENSE)。
+[MIT License](LICENSE)
