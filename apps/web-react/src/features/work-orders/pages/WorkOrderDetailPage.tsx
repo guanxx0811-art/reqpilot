@@ -33,7 +33,7 @@ import {
   DecisionRadioCards, RegistryActionSelect, TargetRequirementSelect,
   AISuggestedTypeTag, FinalTypeSelect, RequirementTypeFields, VALID_FINAL_TYPES,
 } from '../components/ReviewDecisionCards';
-import { isDecisionComplete, getIncompleteNewDecisionIndices } from '../review-decisions';
+import { isDecisionComplete, getIncompleteNewDecisionIndices, buildCandidateTitleMap } from '../review-decisions';
 
 const { Text } = Typography;
 const PHASE_ORDER = ['document_preparation', 'ai_review', 'human_review', 'requirement_registration'];
@@ -631,7 +631,7 @@ function CandidateReviewContent({ candidate, decision: d, onDecisionChange, proj
         },
       });
     } else if (v === 'clarification_required') {
-      onDecisionChange({ decision: v, registry_action: null, edited_content: null });
+      onDecisionChange({ decision: v, registry_action: d?.registry_action ?? 'create_new', edited_content: null });
     } else if (v === 'rejected') {
       onDecisionChange({ decision: v, registry_action: null, edited_content: null });
     }
@@ -775,7 +775,7 @@ function CandidateReviewContent({ candidate, decision: d, onDecisionChange, proj
       )}
 
       {/* Section 4: Registry Action — flat section, no card container */}
-      {d?.decision && (d.decision === 'confirmed' || d.decision === 'confirmed_after_edit') && (
+      {d?.decision && (d.decision === 'confirmed' || d.decision === 'confirmed_after_edit' || d.decision === 'clarification_required') && (
         <>
           <Divider style={{ margin: '0 0 20px', borderColor: '#F0F1F3' }} />
           <div style={{ marginBottom: 0 }}>
@@ -827,6 +827,7 @@ function RegistrationPhase({ projectId, workOrderId, wo }: { projectId: string; 
   const { data: reviewDetail } = useReviewDetail(projectId, workOrderId);
   if (isLoading) return <LoadingState tip="加载登记结果…" />;
   const isFailed = wo.status === 'registration_failed';
+  const candidateTitleById = buildCandidateTitleMap(reviewDetail?.ai_candidates ?? []);
   return (
     <div>
       {isFailed && <Alert type="error" message="部分需求登记失败" description="人工审核结果已保留，以下需求未能成功登记。您可以重试登记。" showIcon style={{ marginBottom: 16 }} />}
@@ -845,7 +846,7 @@ function RegistrationPhase({ projectId, workOrderId, wo }: { projectId: string; 
           {reviewDetail?.saved_decisions && reviewDetail.saved_decisions.length > 0 && (
             <Table dataSource={reviewDetail.saved_decisions} rowKey="requirement_id" size="small" pagination={false} style={{ marginBottom: 16 }}
               columns={[
-                { title: '候选', dataIndex: 'requirement_id', key: 'id', ellipsis: true, render: (v: string) => v.slice(0, 8) + '…' },
+                { title: '候选需求', dataIndex: 'requirement_id', key: 'id', ellipsis: true, render: (v: string) => candidateTitleById.get(v) ?? '—' },
                 { title: '决定', dataIndex: 'decision', key: 'decision', width: 120, render: (v: string) => label.reviewDecision(v) },
                 { title: '登记动作', dataIndex: 'registry_action', key: 'action', width: 140, render: (v: string | null) => v ? label.registryAction(v) : '—' },
                 { title: '目标需求', dataIndex: 'target_requirement_id', key: 'target', width: 180, ellipsis: true, render: (v: string | null) => v ? v.slice(0, 8) + '…' : '—' },

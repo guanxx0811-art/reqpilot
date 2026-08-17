@@ -18,7 +18,10 @@ export function isDecisionComplete(d: { decision: string; registry_action: strin
       return true;
     }
     case 'clarification_required':
-      return !!(d.clarification_note?.trim());
+      if (!d.clarification_note?.trim()) return false;
+      if (!d.registry_action) return false;
+      if ((d.registry_action === 'update_existing' || d.registry_action === 'no_longer_applicable') && !d.target_requirement_id) return false;
+      return true;
     case 'rejected':
       return !!(d.rejection_reason?.trim());
     default:
@@ -46,4 +49,15 @@ export function getIncompleteNewDecisionIndices(
     }
   });
   return result;
+}
+
+/**
+ * Build a requirement_id → title lookup from AI candidate items so the
+ * registration result table can render human-readable candidate titles
+ * instead of internal candidate UUIDs.
+ */
+export function buildCandidateTitleMap(
+  aiCandidates: readonly { requirement_id: string; title: string }[],
+): Map<string, string> {
+  return new Map(aiCandidates.map((c) => [c.requirement_id, c.title]));
 }

@@ -21,3 +21,19 @@ Object.defineProperty(window, 'getComputedStyle', {
   writable: true,
   configurable: true,
 });
+
+// Stub matchMedia for Ant Design Table / Grid responsive observer in jsdom
+Object.defineProperty(window, 'matchMedia', {
+  value: (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  }),
+  writable: true,
+  configurable: true,
+});

@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Button, Table, Tag, Input, Select, Space, Typography } from 'antd';
+import { Button, Table, Tag, Input, Select } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import { useProjectContext } from '@/features/projects/context';
 import { useRequirements } from '../hooks';
+import type { RequirementSummary } from '../schemas';
 import { PageHeader } from '@/components/PageHeader';
 import { LoadingState } from '@/components/LoadingState';
 import { EmptyState } from '@/components/EmptyState';
@@ -10,8 +11,6 @@ import { ErrorState } from '@/components/ErrorState';
 import { label } from '@/lib/labels';
 import { getStatusStyle } from '@/lib/statusStyles';
 import dayjs from 'dayjs';
-
-const { Text } = Typography;
 
 const STATUS_OPTIONS = [
   { value: '', label: '全部状态' },
@@ -44,17 +43,11 @@ export function RequirementRegistryPage() {
   if (isLoading) { return <><PageHeader title="需求登记表" description="正式需求记录" /><LoadingState tip="加载需求列表…" /></>; }
 
   const columns = [
-    {
-      title: 'Requirement ID', dataIndex: 'id', key: 'id', width: 220,
-      render: (v: string) => (
-        <Space size={4}>
-          <Button type="link" size="small" onClick={() => navigate(`/requirements/${v}`)}>
-            <Text code style={{ fontSize: 12 }}>{v.slice(0, 12)}…</Text>
-          </Button>
-        </Space>
-      ),
-    },
-    { title: '标题', dataIndex: 'title', key: 'title', ellipsis: true, render: (v: string | null) => v || '(无标题)' },
+    { title: '标题', dataIndex: 'title', key: 'title', ellipsis: true, render: (v: string | null, record: RequirementSummary) => (
+      <Button type="link" size="small" onClick={() => navigate(`/requirements/${record.id}`)} style={{ padding: 0, height: 'auto' }}>
+        {v || '(无标题)'}
+      </Button>
+    ) },
     { title: '类型', dataIndex: 'requirement_type', key: 'type', width: 110, render: (v: string | null) => v ? <Tag>{label.requirementType(v)}</Tag> : '—' },
     { title: '版本', dataIndex: 'current_version', key: 'ver', width: 70, render: (v: number) => `v${v}` },
     { title: '状态', dataIndex: 'status', key: 'status', width: 100, render: (v: string) => { const s = getStatusStyle(v); return <Tag style={{ backgroundColor: s.bg, color: s.color, border: 'none' }}>{s.label}</Tag>; } },
