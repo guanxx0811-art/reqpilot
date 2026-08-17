@@ -17,6 +17,60 @@ ReqPilot 帮助产品经理与 BA 从分散的项目材料中提取候选需求�
 - **评估看板** — 提供确定性 baseline 指标与逐例结果，用于回归验证。
 - **后台 Worker** — 独立进程，支持 lease、heartbeat、stale takeover、checkpoint 恢复与有限重试。
 
+## 产品截图
+
+### 核心流程
+
+#### 项目中心
+
+![项目中心](docs/images/workflow/01-project-center.png)
+
+展示项目工作区入口，用户可以从这里进入文档管理、需求工作单、AI 评审记录、人工审核任务和需求登记表。
+
+#### AI 需求评审
+
+![AI 需求评审](docs/images/workflow/02-ai-review.png)
+
+展示系统基于文档内容自动生成候选需求、识别风险并给出 AI 评审结果。
+
+#### 人工审核
+
+![人工审核](docs/images/workflow/03-human-review.png)
+
+展示审核人员对 AI 候选需求进行确认、修改后确认、待澄清或驳回的人机协同审核流程。
+
+#### 审核完成并登记
+
+![审核完成并登记](docs/images/workflow/04-review-completed.png)
+
+展示人工审核完成后，系统自动汇总确认结果并写入需求登记表。
+
+#### 需求登记表
+
+![需求登记表](docs/images/workflow/05-requirement-registry.png)
+
+展示沉淀后的正式需求列表，包括标题、类型、版本、状态、风险和创建时间等核心字段。
+
+### AI 需求助手
+
+#### AI 需求助手入口
+
+![AI 需求助手入口](docs/images/ai-assistant/01-chat-empty-state.png)
+
+展示 AI 需求助手的初始对话页，用户可以在此输入需求描述，发起需求分析对话。
+
+#### 结构化结论生成
+
+![结构化结论生成](docs/images/ai-assistant/02-chat-structured-conclusion.png)
+
+展示 AI 对输入需求进行分析后生成结构化结论，并在右侧按约束类别进行整理，便于后续确认与沉淀。
+
+#### User Stories 工作区
+
+![User Stories 工作区](docs/images/ai-assistant/03-user-stories-workspace.png)
+
+展示基于已确认结论生成的 User Stories 列表与详情，支持查看故事陈述、验收标准、业务规则、约束和风险。
+
 ## 工作流
 
 ```text
