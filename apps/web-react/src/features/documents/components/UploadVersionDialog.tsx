@@ -60,7 +60,7 @@ export function UploadVersionDialog({
         onChange={({ fileList: fl }) => setFileList(fl)}
         beforeUpload={() => false}
         maxCount={1}
-        accept=".pdf,.docx,.pptx,.xlsx,.txt,.md"
+        accept=".pdf,.docx,.pptx,.xlsx,.txt"
         style={{ marginTop: 16 }}
       >
         <p className="ant-upload-drag-icon">
@@ -68,7 +68,7 @@ export function UploadVersionDialog({
         </p>
         <p className="ant-upload-text">点击或拖拽文件到此区域</p>
         <p className="ant-upload-hint">
-          支持 PDF、DOCX、PPTX、XLSX、TXT、MD 格式
+          支持 PDF、DOCX、PPTX、XLSX、TXT 格式
         </p>
       </Dragger>
     </Modal>
